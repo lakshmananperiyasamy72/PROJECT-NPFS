@@ -1,0 +1,61 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: nitinventory-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: nitinventory
+      POSTGRES_PASSWORD: nitinventory_secret
+      POSTGRES_DB: nitinventory
+    volumes:
+      - nitinventory_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nitinventory"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  nitinventory-backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: nitinventory-backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - ./backend/.env.example
+    environment:
+      DATABASE_URL: postgresql+asyncpg://nitinventory:nitinventory_secret@db:5432/nitinventory
+      FRONTEND_URL: http://localhost:5174
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend/storage:/app/storage
+      - ./backend/app:/app/app
+      - ./backend/seed.py:/app/seed.py
+      - ./backend/tests:/app/tests
+      - ./Data_Of_Users:/app/Data_Of_Users
+    command: >
+      bash -c "python seed.py && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
+
+  nitinventory-frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: nitinventory-frontend
+    restart: unless-stopped
+    depends_on:
+      - nitinventory-backend
+    ports:
+      - "5174:5173"
+    volumes:
+      - ./frontend/src:/app/src
+      - ./frontend/vite.config.ts:/app/vite.config.ts
+    environment:
+      VITE_API_URL: http://localhost:8000
+      VITE_API_PROXY_TARGET: http://nitinventory-backend:8000
+
+volumes:
+  nitinventory_pgdata:

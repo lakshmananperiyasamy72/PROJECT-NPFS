@@ -1,0 +1,3523 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="utf-8">
+    <title>Procurement Document - PR #{{ pr.id }}</title>
+    <style>
+        @page {
+            size: A4;
+            margin: 12mm 12mm 15mm 12mm;
+            background-image: url("file://{{ storage_dir }}/NITLOGO_watermark.png");
+            background-repeat: no-repeat;
+            background-position: center;
+            background-size: 450px;
+
+            @bottom-right {
+                content: "Page " counter(page) " of " counter(pages);
+                font-family: Arial, sans-serif;
+                font-size: 8pt;
+                color: #555;
+            }
+        }
+
+        tr {
+            page-break-inside: avoid;
+        }
+
+        thead {
+            display: table-header-group;
+        }
+
+        body {
+            font-family: Arial, sans-serif;
+            color: #333;
+            line-height: 1.4;
+            background-color: transparent;
+            margin: 0;
+            padding: 0;
+        }
+
+        .doc-title {
+            font-size: 13pt;
+            font-weight: bold;
+            text-align: center;
+            margin-bottom: 10px;
+            color: #1a3a6b;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            text-decoration: underline;
+        }
+
+        .section-title {
+            font-size: 10pt;
+            font-weight: bold;
+            color: #1a3a6b;
+            border-bottom: 1.5px solid #1a3a6b;
+            padding-bottom: 3px;
+            margin-top: 14px;
+            margin-bottom: 5px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 10px;
+            font-size: 9pt;
+        }
+
+        table.details-table th,
+        table.details-table td {
+            padding: 4px 6px;
+            border: 1px solid #ccc;
+            text-align: left;
+            vertical-align: top;
+        }
+
+        table.details-table th {
+            background-color: #f5f8fa;
+            font-weight: bold;
+            color: #1a3a6b;
+            width: 25%;
+        }
+
+        table.details-table td {
+            width: 25%;
+        }
+
+        table.data-table th,
+        table.data-table td {
+            padding: 4px 6px;
+            border: 1px solid #ccc;
+            text-align: left;
+            vertical-align: middle;
+        }
+
+        table.data-table th {
+            background-color: #1a3a6b;
+            color: #fff;
+            font-weight: bold;
+            text-transform: uppercase;
+            font-size: 8.5pt;
+        }
+
+        table.data-table tr:nth-child(even) td {
+            background-color: #fafbfc;
+        }
+
+        .text-right {
+            text-align: right;
+        }
+
+        .bold {
+            font-weight: bold;
+        }
+
+        .italic {
+            font-style: italic;
+        }
+
+        .footer-note {
+            margin-top: 15px;
+            font-size: 7.5pt;
+            color: #666;
+            text-align: center;
+            border-top: 1px solid #ddd;
+            padding-top: 8px;
+        }
+
+        .checkbox-container {
+            margin-top: 10px;
+            margin-bottom: 15px;
+            font-size: 8.5pt;
+        }
+
+        .checkbox-row {
+            margin-bottom: 5px;
+        }
+
+        .checkbox-box {
+            display: inline-block;
+            width: 12px;
+            height: 12px;
+            border: 1px solid #333;
+            margin-right: 6px;
+            vertical-align: middle;
+            text-align: center;
+            line-height: 10px;
+            font-weight: bold;
+        }
+    </style>
+</head>
+
+<body>
+
+    {% if module != 'po_cancel' %}
+    <!-- Header bar -->
+    <table
+        style="width: 100%; margin-bottom: 20px; border-bottom: 2px double #1a3a6b; padding-bottom: 10px; border-collapse: collapse;">
+        <tr>
+            <td style="width: 55px; padding: 0; border: none; vertical-align: middle;">
+                <img src="file://{{ storage_dir }}/NITLOGO.png"
+                    style="height: 50px; width: 50px; object-fit: contain;" />
+            </td>
+            <td style="text-align: left; padding: 0 0 0 12px; border: none; vertical-align: middle;">
+                <div
+                    style="font-size: 14pt; font-weight: bold; color: #1a3a6b; text-transform: uppercase; letter-spacing: 0.5px; margin: 0; line-height: 1.2;">
+                    National Institute of Technology Tiruchirappalli</div>
+                <div
+                    style="font-size: 9pt; color: #444; margin: 2px 0 0 0; font-weight: bold; text-transform: uppercase; line-height: 1.2;">
+                    Tiruchirappalli - 620015, Tamil Nadu, India</div>
+                <div style="font-size: 8pt; font-weight: bold; color: #555; margin-top: 2px; line-height: 1.2;">NIT
+                    Inventory — Institutional Resource & Inventory System</div>
+            </td>
+        </tr>
+    </table>
+
+    <div class="doc-title">
+        {% if module == 'indent' %}
+        Purchase Indent Form
+        {% elif module == 'office_document' %}
+        Purchase Indent Form (Office Copy)
+        {% elif module == 'everything_dossier' %}
+        Purchase Request Lifecycle Dossier &amp; Audit Log
+        {% elif module == 'specs' %}
+        Annexure – Specifications Finalized by TSC
+        {% elif module == 'pac_approval' %}
+        Basic Approval for PAC Purchase
+        {% elif module == 'pac_cert' %}
+        PAC Certificate
+        {% elif module == 'lpc_approval' %}
+        Basic Approval for LPC Purchase (GFR 155)
+        {% elif module == 'single_source' %}
+        Nomination on Single Source Basis (GFR 194)
+        {% elif module == 'bill_passing' %}
+        Goods Receipt, Inspection, Supplier, Payment & Stock Entry
+        {% elif module == 'po_cancel' %}
+        Minutes of the Purchase Committee Meeting for PO Cancellation
+        {% elif module == 'tech_comparative' %}
+        Technical Comparative Statement
+        {% elif module == 'tech_minutes' %}
+        Technical Evaluation Minutes
+        {% elif module == 'price_comparative' %}
+        Price Comparative Statement
+        {% elif module == 'techno_comm_comparative' %}
+        Techno-Commercial Comparative Statement
+        {% elif module == 'fin_approval_single' %}
+        Financial Approval (Single Bid)
+        {% elif module == 'fin_approval_two' %}
+        Financial Scrutiny & Approval (Two Bid System)
+        {% elif module == 'tender_cancel' %}
+        Tender Cancellation Minutes
+        {% else %}
+        Administrative Approval & Procurement Report
+        {% endif %}
+    </div>
+    {% endif %}
+
+    <!-- Resolve experts across all items' budgets -->
+    {% set expert1_ns = namespace(name='') %}
+    {% if pr.faculty1 %}
+    {% set expert1_ns.name = pr.faculty1.name %}
+    {% else %}
+    {% for item in pr.items %}
+    {% if item.budget_file and item.budget_file.expert1 and not expert1_ns.name %}
+    {% set expert1_ns.name = item.budget_file.expert1.name %}
+    {% endif %}
+    {% endfor %}
+    {% endif %}
+
+    {% set expert2_ns = namespace(name='') %}
+    {% if pr.faculty2 %}
+    {% set expert2_ns.name = pr.faculty2.name %}
+    {% else %}
+    {% for item in pr.items %}
+    {% if item.budget_file and item.budget_file.expert2 and not expert2_ns.name %}
+    {% set expert2_ns.name = item.budget_file.expert2.name %}
+    {% endif %}
+    {% endfor %}
+    {% endif %}
+
+    {% set expert3_ns = namespace(name='') %}
+    {% if pr.faculty3 %}
+    {% set expert3_ns.name = pr.faculty3.name %}
+    {% else %}
+    {% for item in pr.items %}
+    {% if item.budget_file and item.budget_file.director_faculty and not expert3_ns.name %}
+    {% set expert3_ns.name = item.budget_file.director_faculty.name %}
+    {% endif %}
+    {% endfor %}
+    {% endif %}
+
+    {% if module == 'indent' or module == 'office_document' or module == 'everything_dossier' or not module or module ==
+    none %}
+    {% set first_item = pr.items[0] if pr.items else none %}
+    {% set first_item_details = items_details[0] if items_details else none %}
+
+    <div style="font-weight: bold; font-size: 11pt; margin-bottom: 10px;">
+        File No: <span class="bold">{{ file_nos_str }}</span>
+    </div>
+
+    <table class="details-table" style="width: 100%; border-collapse: collapse; margin-bottom: 20px;">
+        <tr>
+            <td style="width: 35%; font-weight: bold; border: 1px solid #333; padding: 6px;">Name of the Department</td>
+            <td style="width: 65%; border: 1px solid #333; padding: 6px;">{{ pr.initiator.department.name if
+                (pr.initiator and pr.initiator.department) else 'Main Office' }}</td>
+        </tr>
+        <tr>
+            <td style="font-weight: bold; border: 1px solid #333; padding: 6px; vertical-align: top;">Name of the
+                Purchase Indentor</td>
+            <td style="border: 1px solid #333; padding: 6px;">
+                <strong>Name:</strong> {{ pr.initiator.name }}<br />
+                <strong>Designation:</strong> {{ pr.initiator.designation or 'Faculty' }}<br />
+                <strong>Contact:</strong> {{ pr.initiator.email }}
+            </td>
+        </tr>
+        <tr>
+            <td style="font-weight: bold; border: 1px solid #333; padding: 6px;">Name of the laboratory/office</td>
+            <td style="border: 1px solid #333; padding: 6px;">{{ pr.form_data.get('laboratory_office', '-') }}</td>
+        </tr>
+        <tr>
+            <td style="font-weight: bold; border: 1px solid #333; padding: 6px; vertical-align: top;">Source of fund
+            </td>
+            <td style="border: 1px solid #333; padding: 6px;">
+                {% set fund = pr.form_data.get('source_of_fund', '-') %}
+                {% set proj_code = pr.form_data.get('source_of_fund_project_code', '') %}
+
+                <strong>{{ fund }}</strong>
+                {% if proj_code %} (Project code: {{ proj_code }}){% endif %}
+                {% if fund == 'Others' and pr.form_data.get('source_of_fund_others') %}
+                - {{ pr.form_data.get('source_of_fund_others') }}
+                {% endif %}
+            </td>
+        </tr>
+        <tr>
+            <td style="font-weight: bold; border: 1px solid #333; padding: 6px;">Estimated amount (incl.GST)</td>
+            <td style="border: 1px solid #333; padding: 6px; font-weight: bold; color: #1a3a6b;">Rs. {{
+                "%.2f"|format(grand_total) }}</td>
+        </tr>
+        <tr>
+            <td style="font-weight: bold; border: 1px solid #333; padding: 6px;">BoG details (Resolution No.)</td>
+            <td style="border: 1px solid #333; padding: 6px;">{{ pr.form_data.get('bog_resolution_no', '-') }}</td>
+        </tr>
+        <tr>
+            <td style="font-weight: bold; border: 1px solid #333; padding: 6px;">FC details (Resolution No.)</td>
+            <td style="border: 1px solid #333; padding: 6px;">{{ pr.form_data.get('fc_resolution_no', '-') }}</td>
+        </tr>
+    </table>
+
+    <div class="section-title">a) <u>Details of the required items:</u></div>
+    <table class="data-table" style="width: 100%; border-collapse: collapse; margin-top: 8px;">
+        <thead>
+            <tr>
+                <th style="width: 5%; border: 1px solid #333; padding: 6px; text-align: center;">S.No</th>
+                <th style="width: 40%; border: 1px solid #333; padding: 6px; text-align: left;">Description of the item
+                </th>
+                <th style="width: 8%; border: 1px solid #333; padding: 6px; text-align: center;">Qty</th>
+                <th style="width: 12%; border: 1px solid #333; padding: 6px; text-align: right;">Unit Cost (Rs.)</th>
+                <th style="width: 8%; border: 1px solid #333; padding: 6px; text-align: center;">GST in %</th>
+                <th style="width: 12%; border: 1px solid #333; padding: 6px; text-align: right;">Total GST (Rs.)</th>
+                <th style="width: 15%; border: 1px solid #333; padding: 6px; text-align: right;">Total Cost (Rs.)</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in items_details %}
+            <tr>
+                <td style="text-align: center; border: 1px solid #333; padding: 6px;">{{ item.s_no }}</td>
+                <td style="border: 1px solid #333; padding: 6px;">{{ item.description }}</td>
+                <td style="text-align: center; border: 1px solid #333; padding: 6px;">{{ item.qty }}</td>
+                <td style="text-align: right; border: 1px solid #333; padding: 6px;">{{ "%.2f"|format(item.unit_cost) }}
+                </td>
+                <td style="text-align: center; border: 1px solid #333; padding: 6px;">{{ "%.1f"|format(item.gst_pct or
+                    0.0) }}%</td>
+                <td style="text-align: right; border: 1px solid #333; padding: 6px;">{{ "%.2f"|format(item.gst_amount)
+                    }}</td>
+                <td style="text-align: right; border: 1px solid #333; padding: 6px; font-weight: bold;">{{
+                    "%.2f"|format(item.total_cost) }}</td>
+            </tr>
+            {% endfor %}
+            <tr class="bold" style="background-color: #f9f9f9;">
+                <td colspan="6" style="text-align: right; border: 1px solid #333; padding: 6px;">Grand Total (Rs.)</td>
+                <td style="text-align: right; border: 1px solid #333; padding: 6px; color: #1a3a6b;">{{
+                    "%.2f"|format(grand_total) }}</td>
+            </tr>
+            <tr class="bold" style="background-color: #f9f9f9;">
+                <td colspan="7" style="border: 1px solid #333; padding: 6px;">Grand Total (in words): Rupees {{
+                    grand_total_words }} only</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <div style="margin-top: 15px; font-size: 10pt; line-height: 1.6;">
+        <div>
+            <strong>i. Category of the item:</strong> {{ pr.form_data.get('item_category', '-') }}
+            ({% for item in items_details %}{{ item.requirement_type|upper if item.requirement_type else '-' }}{% if not
+            loop.last %}, {% endif %}{% endfor %})
+        </div>
+        <div>
+            <strong>ii. Availability of the items in the department:</strong>
+            {% for item in items_details %}
+            <div style="margin-left: 20px; margin-top: 2px;">
+                <strong>Item {{ item.s_no }} ({{ item.description }}):</strong>
+                <span style="margin-left: 10px;">
+                    <span
+                        style="display: inline-block; width: 12px; height: 12px; border: 1px solid #333; text-align: center; line-height: 10px; margin-right: 5px; font-weight: bold; font-size: 8pt; vertical-align: middle;">
+                        {{ '✓' if item.availability == 'Yes' else '' }}
+                    </span> Yes
+                </span>
+                <span style="margin-left: 10px;">
+                    <span
+                        style="display: inline-block; width: 12px; height: 12px; border: 1px solid #333; text-align: center; line-height: 10px; margin-right: 5px; font-weight: bold; font-size: 8pt; vertical-align: middle;">
+                        {{ '✓' if item.availability != 'Yes' else '' }}
+                    </span> No
+                </span>
+                {% if item.availability == 'Yes' %}
+                <span style="margin-left: 15px; font-style: italic; font-size: 9pt; color: #444;">
+                    (Stock: {{ item.present_stock or '-' }}, Prev File: {{ item.previous_file_no_reference or '-' }},
+                    Justification: {{ item.justification_for_procurement or '-' }})
+                </span>
+                {% endif %}
+            </div>
+            {% endfor %}
+        </div>
+
+        <div style="margin-top: 4px;">
+            <strong>iii. Basis of Estimation (to be attached):</strong> {{ pr.basis_of_estimate_details or 'Budgetary
+            Quote/previous purchase/Market survey' }}
+        </div>
+    </div>
+
+    <div style="margin-top: 15px; font-size: 10pt;">
+        <strong>b) <u>Technical Specifications:</u></strong>
+        <p style="margin: 4px 0 0 15px;">Detailed Technical Specifications as finalized by the technical sub-committee
+            (TSC) is <strong>attached as Annexure</strong>.</p>
+    </div>
+
+    <div style="margin-top: 15px; font-size: 10pt;">
+        <strong>c) <u>Purpose:</u> Research / others</strong>
+        <p style="margin: 4px 0 4px 15px;">Justification in case of scientific equipment and consumables for research
+            purposes:</p>
+        <p style="margin: 0 0 0 15px; font-style: italic; color: #444;">{{ pr.form_data.get('purpose_justification',
+            pr.form_data.get('purpose', '-')) }}</p>
+    </div>
+
+    <div style="margin-top: 15px; font-size: 10pt; page-break-inside: avoid;">
+        <strong>d) <u>MII Clause (for above Rs.5 lakhs):</u></strong>
+        {% set mii = pr.form_data.get('mii_clause', 'Not Applicable') %}
+        <div style="margin-top: 6px; margin-left: 15px;">
+            <span
+                style="display: inline-block; width: 12px; height: 12px; border: 1px solid #333; text-align: center; line-height: 10px; margin-right: 5px; font-weight: bold; font-size: 8pt; vertical-align: middle;">
+                {{ '✓' if mii == 'Applicable' else '' }}
+            </span> Applicable
+        </div>
+        <div style="margin-top: 6px; margin-left: 15px;">
+            <span
+                style="display: inline-block; width: 12px; height: 12px; border: 1px solid #333; text-align: center; line-height: 10px; margin-right: 5px; font-weight: bold; font-size: 8pt; vertical-align: middle;">
+                {{ '✓' if (mii == 'Not Applicable' or mii == '' or mii == none) else '' }}
+            </span> Not Applicable
+            <span style="margin-left: 30px;">
+                <strong>Justification:</strong> {{ pr.form_data.get('mii_justification',
+                '__________________________________________________________________________') }}
+            </span>
+        </div>
+    </div>
+
+    <div style="margin-top: 15px; font-size: 10pt; page-break-inside: avoid;">
+        <strong>e) <u>Mode of procurement:</u></strong>
+        {% set proc_method = pr.procurement.name if pr.procurement else '' %}
+
+        <table style="width: 100%; border: none; margin-top: 8px; font-size: 9.5pt; border-collapse: collapse;">
+            <tr style="border: none;">
+                <td style="border: none; padding: 4px 0; width: 15%;">
+                    <span
+                        style="display: inline-block; width: 12px; height: 12px; border: 1px solid #333; text-align: center; line-height: 10px; margin-right: 5px; font-weight: bold; font-size: 8pt; vertical-align: middle;">
+                        {{ '✓' if 'GeM' in proc_method else '' }}
+                    </span> GeM
+                </td>
+                <td style="border: none; padding: 4px 0; width: 15%;">
+                    <span
+                        style="display: inline-block; width: 12px; height: 12px; border: 1px solid #333; text-align: center; line-height: 10px; margin-right: 5px; font-weight: bold; font-size: 8pt; vertical-align: middle;">
+                        {{ '✓' if 'CPPP' in proc_method else '' }}
+                    </span> CPPP
+                </td>
+                <td style="border: none; padding: 4px 0; width: 35%;">
+                    <span
+                        style="display: inline-block; width: 12px; height: 12px; border: 1px solid #333; text-align: center; line-height: 10px; margin-right: 5px; font-weight: bold; font-size: 8pt; vertical-align: middle;">
+                        {{ '✓' if ('GFR 154' in proc_method or 'Direct Purchase' in proc_method) else '' }}
+                    </span> Direct Purchase (GFR 154)
+                </td>
+                <td style="border: none; padding: 4px 0; width: 35%;">
+                    <span
+                        style="display: inline-block; width: 12px; height: 12px; border: 1px solid #333; text-align: center; line-height: 10px; margin-right: 5px; font-weight: bold; font-size: 8pt; vertical-align: middle;">
+                        {{ '✓' if ('GFR 155' in proc_method or 'Committee' in proc_method) else '' }}
+                    </span> Committee purchase (GFR 155)
+                </td>
+            </tr>
+            <tr style="border: none;">
+                <td style="border: none; padding: 4px 0; width: 15%;">
+                    <span
+                        style="display: inline-block; width: 12px; height: 12px; border: 1px solid #333; text-align: center; line-height: 10px; margin-right: 5px; font-weight: bold; font-size: 8pt; vertical-align: middle;">
+                        {{ '✓' if ('PAC' in proc_method or 'Proprietary' in proc_method) else '' }}
+                    </span> PAC
+                </td>
+                <td style="border: none; padding: 4px 0; width: 25%;">
+                    <span
+                        style="display: inline-block; width: 12px; height: 12px; border: 1px solid #333; text-align: center; line-height: 10px; margin-right: 5px; font-weight: bold; font-size: 8pt; vertical-align: middle;">
+                        {{ '✓' if 'Limited Tender' in proc_method else '' }}
+                    </span> Limited Tender Enquiry
+                </td>
+                <td style="border: none; padding: 4px 0; width: 25%;">
+                    <span
+                        style="display: inline-block; width: 12px; height: 12px; border: 1px solid #333; text-align: center; line-height: 10px; margin-right: 5px; font-weight: bold; font-size: 8pt; vertical-align: middle;">
+                        {{ '✓' if 'Nomination' in proc_method else '' }}
+                    </span> Nomination
+                </td>
+                <td style="border: none; padding: 4px 0; width: 35%;">
+                    <span
+                        style="display: inline-block; width: 12px; height: 12px; border: 1px solid #333; text-align: center; line-height: 10px; margin-right: 5px; font-weight: bold; font-size: 8pt; vertical-align: middle;">
+                        {{ '✓' if 'Global Tender' in proc_method else '' }}
+                    </span> Global Tender Enquiry
+                </td>
+            </tr>
+        </table>
+
+        <ul
+            style="margin: 8px 0 0 20px; padding: 0; font-size: 8.5pt; font-style: italic; color: #555; line-height: 1.4;">
+            <li>Please enclose the GeM Non-Availability report for procurement outside GeM.</li>
+            <li>For PAC, LPC, nomination, a separate basic approval from the competent authority has to be attached.
+            </li>
+            <li>In case of PAC, PAC certificate from the department and PAC from the vendor are to be attached.</li>
+        </ul>
+    </div>
+
+    <div
+        style="margin-top: 15px; border: 1px solid #333; padding: 10px; border-radius: 4px; font-size: 9pt; page-break-inside: avoid;">
+        <div style="text-align: center; font-weight: bold; text-decoration: underline; margin-bottom: 8px;">Declaration
+        </div>
+        <div style="line-height: 1.5;">
+            <div style="margin-bottom: 6px;">➢ Certified that the description of the item/equipment/service indented is
+                generic and does not indicate any particular trade mark, trade name and brand. The specifications are
+                generic and broad based without having any restrictive parameters to suit any particular source of
+                supply. (In case of Proprietary purchases or purchases from single source, the trade mark, trade name or
+                brand may be mentioned.)</div>
+            <div style="margin-bottom: 6px;">➢ The eligibility criteria is not unduly restrictive.</div>
+            <div>➢ The demand for goods is not divided into small quantities to make piecemeal purchases to avoid
+                tendering or the necessity of obtaining the sanction of higher authorities required with reference to
+                the estimated value of the total demand.</div>
+        </div>
+    </div>
+
+    <div style="margin-top: 15px; font-size: 10pt; page-break-inside: avoid;">
+        <strong>f) <u>The following committee may finalize the above purchase:</u></strong>
+        <table style="width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 9.5pt;">
+            <tbody>
+                <tr>
+                    <td style="width: 6%; border: 1px solid #333; padding: 6px; text-align: center; font-weight: bold;">
+                        1)</td>
+                    <td style="width: 49%; border: 1px solid #333; padding: 6px; font-weight: bold;">HoD, Chairperson
+                    </td>
+                    <td style="width: 45%; border: 1px solid #333; padding: 6px;">
+                        {% if hod_sig %}
+                        <img src="{{ hod_sig }}"
+                            style="max-height: 20px; vertical-align: middle; margin-right: 10px;" />
+                        {% endif %}
+                        {{ hod_user.name if hod_user else '' }}
+                        {% if hod_date_str %}<span style="font-size: 8pt; color: #555;"> ({{ hod_date_str }})</span>{%
+                        endif %}
+                    </td>
+                </tr>
+                <tr>
+                    <td style="border: 1px solid #333; padding: 6px; text-align: center; font-weight: bold;">2)</td>
+                    <td style="border: 1px solid #333; padding: 6px; font-weight: bold;">Purchase Indentor</td>
+                    <td style="border: 1px solid #333; padding: 6px;">
+                        {% if initiator_sig %}
+                        <img src="{{ initiator_sig }}"
+                            style="max-height: 20px; vertical-align: middle; margin-right: 10px;" />
+                        {% endif %}
+                        {{ pr.initiator.name }}
+                        {% if pr_created_at_str %}<span style="font-size: 8pt; color: #555;"> ({{ pr_created_at_str
+                            }})</span>{% endif %}
+                    </td>
+                </tr>
+                {% if nominees %}
+                {% for nom in nominees %}
+                <tr>
+                    <td style="border: 1px solid #333; padding: 6px; text-align: center; font-weight: bold;">{{
+                        loop.index + 2 }})</td>
+                    <td style="border: 1px solid #333; padding: 6px; font-weight: bold;">Technical Committee Nominee /
+                        Expert {{ loop.index }}</td>
+                    <td style="border: 1px solid #333; padding: 6px;">
+                        {% if nom.signature_url %}
+                        <img src="{{ nom.signature_url }}"
+                            style="max-height: 20px; vertical-align: middle; margin-right: 10px;" />
+                        {% endif %}
+                        {{ nom.name }} ({{ nom.dept }})
+                        {% if nom.acted_at_str and nom.acted_at_str != '-' %}<span style="font-size: 8pt; color: #555;">
+                            ({{ nom.acted_at_str }})</span>{% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+                {% else %}
+                <tr>
+                    <td style="border: 1px solid #333; padding: 6px; text-align: center; font-weight: bold;">3)</td>
+                    <td style="border: 1px solid #333; padding: 6px; font-weight: bold;">Dept.Faculty 1 / Technical
+                        expert nominated by HoD</td>
+                    <td style="border: 1px solid #333; padding: 6px;">
+                        {% if faculty1_sig %}
+                        <img src="{{ faculty1_sig }}"
+                            style="max-height: 20px; vertical-align: middle; margin-right: 10px;" />
+                        {% endif %}
+                        {{ expert1_ns.name }}
+                        {% if faculty1_date_str %}<span style="font-size: 8pt; color: #555;"> ({{ faculty1_date_str
+                            }})</span>{% endif %}
+                    </td>
+                </tr>
+                <tr>
+                    <td style="border: 1px solid #333; padding: 6px; text-align: center; font-weight: bold;">4)</td>
+                    <td style="border: 1px solid #333; padding: 6px; font-weight: bold;">Dept.Faculty 2 / Technical
+                        expert nominated by HoD</td>
+                    <td style="border: 1px solid #333; padding: 6px;">
+                        {% if faculty2_sig %}
+                        <img src="{{ faculty2_sig }}"
+                            style="max-height: 20px; vertical-align: middle; margin-right: 10px;" />
+                        {% endif %}
+                        {{ expert2_ns.name }}
+                        {% if faculty2_date_str %}<span style="font-size: 8pt; color: #555;"> ({{ faculty2_date_str
+                            }})</span>{% endif %}
+                    </td>
+                </tr>
+                <tr>
+                    <td style="border: 1px solid #333; padding: 6px; text-align: center; font-weight: bold;">5)</td>
+                    <td style="border: 1px solid #333; padding: 6px; font-weight: bold;">Faculty - Nominated by the
+                        Director</td>
+                    <td style="border: 1px solid #333; padding: 6px;">
+                        {% if faculty3_sig %}
+                        <img src="{{ faculty3_sig }}"
+                            style="max-height: 20px; vertical-align: middle; margin-right: 10px;" />
+                        {% endif %}
+                        {{ expert3_ns.name }}
+                        {% if faculty3_date_str %}<span style="font-size: 8pt; color: #555;"> ({{ faculty3_date_str
+                            }})</span>{% endif %}
+                    </td>
+                </tr>
+                {% endif %}
+                <tr>
+                    <td style="border: 1px solid #333; padding: 6px; text-align: center; font-weight: bold;">{{
+                        (nominees|length + 3) if nominees else 6 }})</td>
+                    <td style="border: 1px solid #333; padding: 6px; font-weight: bold;">
+                        DR/AR (S&amp;P)<br />
+                        DR (R&amp;C) for R&amp;C
+                    </td>
+                    <td style="border: 1px solid #333; padding: 6px;">
+                        {% if dr_ar_sp_sig %}
+                        <img src="{{ dr_ar_sp_sig }}"
+                            style="max-height: 20px; vertical-align: middle; margin-right: 10px;" />
+                        {% endif %}
+                        {% if dr_ar_sp_date_str %}<span style="font-size: 8pt; color: #555;">Stores &amp; Purchase
+                            Section ({{ dr_ar_sp_date_str }})</span>{% endif %}
+                    </td>
+                </tr>
+                <tr>
+                    <td style="border: 1px solid #333; padding: 6px; text-align: center; font-weight: bold;">{{
+                        (nominees|length + 4) if nominees else 7 }})</td>
+                    <td style="border: 1px solid #333; padding: 6px; font-weight: bold;">DR/AR (F&amp;A)</td>
+                    <td style="border: 1px solid #333; padding: 6px;">
+                        {% if dr_ar_fa_sig %}
+                        <img src="{{ dr_ar_fa_sig }}"
+                            style="max-height: 20px; vertical-align: middle; margin-right: 10px;" />
+                        {% endif %}
+                        {% if dr_ar_fa_date_str %}<span style="font-size: 8pt; color: #555;">F&amp;A Section ({{
+                            dr_ar_fa_date_str }})</span>{% endif %}
+                    </td>
+                </tr>
+                <tr>
+                    <td style="border: 1px solid #333; padding: 6px; text-align: center; font-weight: bold;">{{
+                        (nominees|length + 5) if nominees else 8 }})</td>
+                    <td style="border: 1px solid #333; padding: 6px; font-weight: bold;">IA</td>
+                    <td style="border: 1px solid #333; padding: 6px;">
+                        {% if ia_sig %}
+                        <img src="{{ ia_sig }}" style="max-height: 20px; vertical-align: middle; margin-right: 10px;" />
+                        {% endif %}
+                        {% if ia_date_str %}<span style="font-size: 8pt; color: #555;">Internal Auditor ({{ ia_date_str
+                            }})</span>{% endif %}
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <p style="margin-top: 25px; font-size: 10.5pt; font-weight: bold; text-align: justify; page-break-inside: avoid;">
+        It is requested that the competent authority may kindly provide administrative approval and committee approval
+        for the above proposal.
+    </p>
+
+    <table
+        style="width: 100%; border: none; border-collapse: collapse; margin-top: 30px; font-size: 10pt; page-break-inside: avoid;">
+        <!-- Row 1: PI (Left) and HoD (Right) -->
+        <tr style="border: none;">
+            <!-- PI signature space -->
+            <td
+                style="width: 45%; text-align: center; border: none; vertical-align: bottom; height: 60px; padding-bottom: 5px;">
+                {% if initiator_sig %}
+                <img src="{{ initiator_sig }}" style="max-height: 35px; display: block; margin: 0 auto;" />
+                {% endif %}
+            </td>
+            <td style="width: 10%; border: none;"></td>
+            <!-- HoD signature space -->
+            <td
+                style="width: 45%; text-align: center; border: none; vertical-align: bottom; height: 60px; padding-bottom: 5px;">
+                {% if hod_sig %}
+                <img src="{{ hod_sig }}" style="max-height: 35px; display: block; margin: 0 auto;" />
+                {% endif %}
+            </td>
+        </tr>
+        <tr style="border: none;">
+            <!-- PI label (Left) -->
+            <td
+                style="width: 45%; text-align: center; border-top: 1px solid #333; padding-top: 5px; vertical-align: top;">
+                <div style="font-weight: bold; margin-top: 15px;">PI name &amp; Signature</div>
+            </td>
+            <td style="width: 10%; border: none;"></td>
+            <!-- HoD label (Right) -->
+            <td
+                style="width: 45%; text-align: center; border-top: 1px solid #333; padding-top: 5px; vertical-align: top;">
+                <div
+                    style="font-size: 9pt; font-weight: bold; font-style: italic; color: #333; margin-bottom: 15px; text-align: center;">
+                    Forwarded &amp; Recommended/Approved</div>
+                <div style="font-weight: bold;">Head of the Department</div>
+            </td>
+        </tr>
+
+        <!-- Nominee Row (Only shown if nominees are present) -->
+        {% if nominees %}
+        <tr style="border: none; height: 30px;">
+            <td colspan="3" style="border: none;"></td>
+        </tr>
+        <tr style="border: none;">
+            <td colspan="3" style="border: none; padding: 0;">
+                <div
+                    style="font-weight: bold; font-size: 10pt; margin-bottom: 10px; text-transform: uppercase; border-bottom: 1px solid #ddd; padding-bottom: 3px;">
+                    Committee Nominee Approvals
+                </div>
+                <table style="width: 100%; border: none; border-collapse: collapse;">
+                    <tr style="border: none;">
+                        {% for nom in nominees %}
+                        <td
+                            style="width: 33%; text-align: center; border: none; vertical-align: bottom; height: 60px; padding-bottom: 5px;">
+                            {% if nom.signature_url %}
+                            <img src="{{ nom.signature_url }}"
+                                style="max-height: 35px; display: block; margin: 0 auto;" />
+                            {% else %}
+                            <div style="font-style: italic; font-size: 8pt; color: #777;">{{ nom.status }}</div>
+                            {% endif %}
+                        </td>
+                        {% endfor %}
+                    </tr>
+                    <tr style="border: none;">
+                        {% for nom in nominees %}
+                        <td
+                            style="width: 33%; text-align: center; border-top: 1px solid #333; padding-top: 5px; vertical-align: top;">
+                            <div style="font-weight: bold; font-size: 9pt;">{{ nom.name }}</div>
+                            <div style="font-size: 8pt; color: #555;">Committee Nominee {{ nom.step_order }}</div>
+                            <div style="font-size: 8pt; color: #777;">Dept: {{ nom.dept }}</div>
+                        </td>
+                        {% endfor %}
+                    </tr>
+                </table>
+            </td>
+        </tr>
+        {% endif %}
+
+        <!-- Spacer -->
+        <tr style="border: none; height: 30px;">
+            <td colspan="3" style="border: none;"></td>
+        </tr>
+
+        <!-- Row 2: Dean (Left) and Empty (Right) -->
+        <tr style="border: none;">
+            <!-- Dean signature space -->
+            <td
+                style="width: 45%; text-align: center; border: none; vertical-align: bottom; height: 60px; padding-bottom: 5px;">
+                {% if dean_sig %}
+                <img src="{{ dean_sig }}" style="max-height: 35px; display: block; margin: 0 auto;" />
+                {% endif %}
+            </td>
+            <td style="width: 10%; border: none;"></td>
+            <!-- Empty right cell -->
+            <td style="width: 45%; border: none;"></td>
+        </tr>
+        <tr style="border: none;">
+            <!-- Dean label (Left) -->
+            <td
+                style="width: 45%; text-align: center; border-top: 1px solid #333; padding-top: 5px; vertical-align: top;">
+                <div
+                    style="font-size: 9pt; font-weight: bold; font-style: italic; color: #333; margin-bottom: 15px; text-align: center;">
+                    Forwarded &amp; Recommended/Approved</div>
+                <div style="font-weight: bold;">Dean P&amp;D/Dean R&amp;C/Dean SW/Registrar</div>
+            </td>
+            <td style="width: 10%; border: none;"></td>
+            <!-- Empty right cell -->
+            <td style="width: 45%; border: none;"></td>
+        </tr>
+
+        <!-- Spacer -->
+        <tr style="border: none; height: 30px;">
+            <td colspan="3" style="border: none;"></td>
+        </tr>
+
+        <!-- Row 3: Empty (Left) and Director (Right) -->
+        <tr style="border: none;">
+            <!-- Empty left cell -->
+            <td style="width: 45%; border: none;"></td>
+            <td style="width: 10%; border: none;"></td>
+            <!-- Director signature space -->
+            <td
+                style="width: 45%; text-align: center; border: none; vertical-align: bottom; height: 60px; padding-bottom: 5px;">
+                {% if director_sig %}
+                <img src="{{ director_sig }}" style="max-height: 35px; display: block; margin: 0 auto;" />
+                {% endif %}
+            </td>
+        </tr>
+        <tr style="border: none;">
+            <!-- Empty left cell -->
+            <td style="width: 45%; border: none;"></td>
+            <td style="width: 10%; border: none;"></td>
+            <!-- Director label (Right) -->
+            <td
+                style="width: 45%; text-align: center; border-top: 1px solid #333; padding-top: 5px; vertical-align: top;">
+                <div
+                    style="font-size: 9pt; font-weight: bold; font-style: italic; color: #333; margin-bottom: 15px; text-align: center;">
+                    Approved/Not Approved</div>
+                <div style="font-weight: bold;">Director</div>
+            </td>
+        </tr>
+    </table>
+
+    <!-- ============================================== -->
+    <!-- DOSSIER EXTRA SECTIONS                         -->
+    <!-- ============================================== -->
+    {% if module == 'everything_dossier' or not module %}
+
+    <!-- Action/Approval Log -->
+    <div style="page-break-before: always;"></div>
+    <div class="section-title">Approval and Action Log</div>
+    <table class="data-table" style="width: 100%; border-collapse: collapse;">
+        <thead>
+            <tr>
+                <th style="width: 5%; border: 1px solid #333; padding: 6px; text-align: center; vertical-align: top;">
+                    S.No</th>
+                <th style="width: 15%; border: 1px solid #333; padding: 6px; text-align: left; vertical-align: top;">
+                    Acted By</th>
+                <th style="width: 15%; border: 1px solid #333; padding: 6px; text-align: left; vertical-align: top;">
+                    Action / Status</th>
+                <th style="width: 40%; border: 1px solid #333; padding: 6px; text-align: left; vertical-align: top;">
+                    Remarks / Comments</th>
+                <th style="width: 12%; border: 1px solid #333; padding: 6px; text-align: center; vertical-align: top;">
+                    Signature</th>
+                <th style="width: 13%; border: 1px solid #333; padding: 6px; text-align: center; vertical-align: top;">
+                    Date &amp; Time</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for h in history_serialized %}
+            <tr>
+                <td style="text-align: center; vertical-align: top;">{{ loop.index }}</td>
+                <td class="bold" style="vertical-align: top;">{{ h.actor_name }}</td>
+                <td style="vertical-align: top;">{{ h.status }}</td>
+                <td style="font-style: italic; vertical-align: top; white-space: pre-wrap; word-break: break-word;">{{
+                    h.remarks or '-' }}</td>
+                <td style="text-align: center; vertical-align: top;">
+                    {% if h.signature_url %}
+                    <img src="{{ h.signature_url }}" style="max-height: 25px; max-width: 90px; object-fit: contain;" />
+                    {% else %}
+                    -
+                    {% endif %}
+                </td>
+                <td style="text-align: center; vertical-align: top;">{{ h.acted_at_str }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <!-- Uploaded Files -->
+    {% if documents_serialized %}
+    <div class="section-title" style="margin-top: 25px;">Uploaded Files &amp; Documents</div>
+    <table class="data-table" style="width: 100%; border-collapse: collapse;">
+        <thead>
+            <tr>
+                <th style="width: 30%; border: 1px solid #333; padding: 6px; text-align: left;">Document Type</th>
+                <th style="width: 35%; border: 1px solid #333; padding: 6px; text-align: left;">Original Filename</th>
+                <th style="width: 20%; border: 1px solid #333; padding: 6px; text-align: left;">Uploaded By</th>
+                <th style="width: 15%; border: 1px solid #333; padding: 6px; text-align: center;">Date Uploaded</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for doc in documents_serialized %}
+            <tr>
+                <td class="bold">{{ doc.doc_label }}</td>
+                <td>
+                    {% if doc.path %}
+                    <a href="{{ doc.path }}" style="color: #1a3a6b; text-decoration: underline;">{{ doc.original_name
+                        }}</a>
+                    {% else %}
+                    {{ doc.original_name }}
+                    {% endif %}
+                </td>
+                <td>{{ doc.uploaded_by_name }}</td>
+                <td style="text-align: center;">{{ doc.uploaded_at_str }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+
+    <!-- Consultations/Referrals Log removed from separate section copy -->
+
+    {% endif %}
+
+    {% elif module == 'administrative_approval' %}
+
+    <!-- ===== SECTION 1 – Budget Information ===== -->
+    <div style="font-weight:bold;font-size:10pt;text-transform:uppercase;letter-spacing:0.4px;margin-bottom:6px;margin-top:4px;border-bottom:2px solid #1a3a6b;padding-bottom:3px;color:#1a3a6b;">Section 1 – Budget Information</div>
+    <table style="width:100%;border-collapse:collapse;font-size:9.5pt;margin-bottom:18px;">
+        <tr>
+            <td style="width:25%;font-weight:bold;border:1px solid #ccc;padding:5px 8px;background:#f7f9fc;">File No.</td>
+            <td style="width:25%;border:1px solid #ccc;padding:5px 8px;">{{ file_nos_str }}</td>
+            <td style="width:25%;font-weight:bold;border:1px solid #ccc;padding:5px 8px;background:#f7f9fc;">Name of Department</td>
+            <td style="width:25%;border:1px solid #ccc;padding:5px 8px;">{{ pr.initiator.department.name if (pr.initiator and pr.initiator.department) else '—' }}</td>
+        </tr>
+        <tr>
+            <td style="font-weight:bold;border:1px solid #ccc;padding:5px 8px;background:#f7f9fc;">Request Ref</td>
+            <td style="border:1px solid #ccc;padding:5px 8px;">{{ aa.aa_number if (aa.aa_number and aa.aa_number != '-') else ('REQ-' ~ aa.id) }}</td>
+            <td style="font-weight:bold;border:1px solid #ccc;padding:5px 8px;background:#f7f9fc;">Source of Fund</td>
+            <td style="border:1px solid #ccc;padding:5px 8px;">{{ aa.budget_file.source_of_fund if aa.budget_file else '—' }}</td>
+        </tr>
+        <tr>
+            <td style="font-weight:bold;border:1px solid #ccc;padding:5px 8px;background:#f7f9fc;">PI / Indentor</td>
+            <td style="border:1px solid #ccc;padding:5px 8px;">{{ pr.initiator.name if pr.initiator else '—' }}</td>
+            <td style="font-weight:bold;border:1px solid #ccc;padding:5px 8px;background:#f7f9fc;">Designation</td>
+            <td style="border:1px solid #ccc;padding:5px 8px;">{{ pr.initiator.designation if pr.initiator else '—' }}</td>
+        </tr>
+        <tr>
+            <td style="font-weight:bold;border:1px solid #ccc;padding:5px 8px;background:#f7f9fc;">Project Code</td>
+            <td style="border:1px solid #ccc;padding:5px 8px;">{{ aa.budget_file.project_code if (aa.budget_file and aa.budget_file.project_code) else '—' }}</td>
+            <td style="font-weight:bold;border:1px solid #ccc;padding:5px 8px;background:#f7f9fc;">Financial Year</td>
+            <td style="border:1px solid #ccc;padding:5px 8px;">{{ aa.budget_file.financial_year.label if (aa.budget_file and aa.budget_file.financial_year) else '—' }}</td>
+        </tr>
+        <tr>
+            <td style="font-weight:bold;border:1px solid #ccc;padding:5px 8px;background:#f7f9fc;">Estimated Amount (Incl. GST)</td>
+            <td colspan="3" style="border:1px solid #ccc;padding:5px 8px;font-weight:bold;color:#1a3a6b;">&#8377; {{ "%.2f"|format(grand_total) }}</td>
+        </tr>
+    </table>
+
+    <!-- ===== SECTION 2a – Details of the Required Items ===== -->
+    <div style="font-weight:bold;font-size:10pt;text-transform:uppercase;letter-spacing:0.4px;margin-bottom:6px;border-bottom:2px solid #1a3a6b;padding-bottom:3px;color:#1a3a6b;">Section 2a – Details of the Required Items</div>
+    <table style="width:100%;border-collapse:collapse;font-size:9pt;margin-bottom:6px;">
+        <thead>
+            <tr style="background:#1a3a6b;color:#fff;">
+                <th style="border:1px solid #ccc;padding:5px 7px;text-align:center;width:4%;">S.No.</th>
+                <th style="border:1px solid #ccc;padding:5px 7px;text-align:left;width:32%;">Description of the Item</th>
+                <th style="border:1px solid #ccc;padding:5px 7px;text-align:center;width:6%;">Qty</th>
+                <th style="border:1px solid #ccc;padding:5px 7px;text-align:right;width:14%;">Unit Cost (Rs.)</th>
+                <th style="border:1px solid #ccc;padding:5px 7px;text-align:center;width:8%;">GST %</th>
+                <th style="border:1px solid #ccc;padding:5px 7px;text-align:right;width:14%;">GST Amount (Rs.)</th>
+                <th style="border:1px solid #ccc;padding:5px 7px;text-align:right;width:14%;">Total Cost (Rs.)</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in items_details %}
+            <tr>
+                <td style="border:1px solid #ccc;padding:5px 7px;text-align:center;">{{ item.s_no }}</td>
+                <td style="border:1px solid #ccc;padding:5px 7px;">{{ item.description }}</td>
+                <td style="border:1px solid #ccc;padding:5px 7px;text-align:center;">{{ item.qty }}</td>
+                <td style="border:1px solid #ccc;padding:5px 7px;text-align:right;">{{ "%.2f"|format(item.unit_cost) }}</td>
+                <td style="border:1px solid #ccc;padding:5px 7px;text-align:center;">{{ "%.1f"|format(item.gst_pct or 0.0) }}%</td>
+                <td style="border:1px solid #ccc;padding:5px 7px;text-align:right;">{{ "%.2f"|format(item.gst_amount or 0.0) }}</td>
+                <td style="border:1px solid #ccc;padding:5px 7px;text-align:right;font-weight:bold;">{{ "%.2f"|format(item.total_cost) }}</td>
+            </tr>
+            {% endfor %}
+            <tr style="background:#f7f9fc;">
+                <td colspan="6" style="border:1px solid #ccc;padding:5px 8px;text-align:right;font-weight:bold;">Grand Total (Incl. GST):</td>
+                <td style="border:1px solid #ccc;padding:5px 8px;text-align:right;font-weight:bold;color:#1a3a6b;">{{ "%.2f"|format(grand_total) }}</td>
+            </tr>
+        </tbody>
+    </table>
+    <div style="border:1px solid #ccc;padding:6px 10px;font-size:9pt;margin-bottom:18px;">
+        <strong>Amount in Words:</strong> <span style="text-transform:capitalize;">{{ grand_total_words }} only</span>
+    </div>
+
+    <!-- ===== SECTION 2b – Compliance Information ===== -->
+    <div style="font-weight:bold;font-size:10pt;text-transform:uppercase;letter-spacing:0.4px;margin-bottom:6px;border-bottom:2px solid #1a3a6b;padding-bottom:3px;color:#1a3a6b;">Section 2b – Compliance Information</div>
+    <table style="width:100%;border-collapse:collapse;font-size:9.5pt;margin-bottom:18px;">
+        <tr>
+            <td style="width:25%;font-weight:bold;border:1px solid #ccc;padding:5px 8px;background:#f7f9fc;">Category of Item</td>
+            <td style="width:25%;border:1px solid #ccc;padding:5px 8px;">{{ aa.item_category or '—' }}</td>
+            <td style="width:25%;font-weight:bold;border:1px solid #ccc;padding:5px 8px;background:#f7f9fc;">Stock Availability</td>
+            <td style="width:25%;border:1px solid #ccc;padding:5px 8px;">{{ aa.stock_availability or '—' }}</td>
+        </tr>
+        {% if aa.stock_availability == 'Yes' %}
+        <tr>
+            <td style="font-weight:bold;border:1px solid #ccc;padding:5px 8px;background:#f7f9fc;">Present Stock Quantity</td>
+            <td style="border:1px solid #ccc;padding:5px 8px;">{{ aa.present_stock or '—' }}</td>
+            <td style="font-weight:bold;border:1px solid #ccc;padding:5px 8px;background:#f7f9fc;">Previous File No.</td>
+            <td style="border:1px solid #ccc;padding:5px 8px;">{{ aa.prev_file_no or '—' }}</td>
+        </tr>
+        <tr>
+            <td style="font-weight:bold;border:1px solid #ccc;padding:5px 8px;background:#f7f9fc;vertical-align:top;">Justification for Present Procurement</td>
+            <td colspan="3" style="border:1px solid #ccc;padding:5px 8px;white-space:pre-wrap;">{{ aa.justification_procurement or '—' }}</td>
+        </tr>
+        {% endif %}
+    </table>
+
+    <!-- ===== SECTION 3 – Procurement Information ===== -->
+    <div style="font-weight:bold;font-size:10pt;text-transform:uppercase;letter-spacing:0.4px;margin-bottom:6px;border-bottom:2px solid #1a3a6b;padding-bottom:3px;color:#1a3a6b;">Section 3 – Procurement Information</div>
+    <table style="width:100%;border-collapse:collapse;font-size:9.5pt;margin-bottom:18px;">
+        <tr>
+            <td style="width:28%;font-weight:bold;border:1px solid #ccc;padding:5px 8px;background:#f7f9fc;">Mode of Procurement</td>
+            <td style="border:1px solid #ccc;padding:5px 8px;">
+                {{ aa.mode_of_procurement }}
+                {% if sub_method_label %}&nbsp;<em style="color:#555;font-size:8.5pt;">({{ sub_method_label }})</em>{% endif %}
+            </td>
+        </tr>
+        <tr>
+            <td style="font-weight:bold;border:1px solid #ccc;padding:5px 8px;background:#f7f9fc;vertical-align:top;">Justification for Purchase</td>
+            <td style="border:1px solid #ccc;padding:5px 8px;white-space:pre-wrap;">{{ aa.justification or '—' }}</td>
+        </tr>
+    </table>
+
+    <!-- ===== SECTION 4 – Compliance Documents ===== -->
+    <div style="font-weight:bold;font-size:10pt;text-transform:uppercase;letter-spacing:0.4px;margin-bottom:6px;border-bottom:2px solid #1a3a6b;padding-bottom:3px;color:#1a3a6b;">Section 4 – Compliance Documents</div>
+    <div style="border:1px solid #ccc;padding:8px 12px;font-size:9pt;margin-bottom:18px;">
+        {% set doc_list = [] %}
+        {% if aa.basis_of_estimation_path %}{% set _ = doc_list.append('Basis of Estimation') %}{% endif %}
+        {% if aa.gem_non_availability_path %}{% set _ = doc_list.append('GeM Non-Availability Report') %}{% endif %}
+        {% if aa.authority_approval_path %}{% set _ = doc_list.append('Competent Authority / CPPP NIT Document') %}{% endif %}
+        {% if aa.pac_dept_cert_path %}{% set _ = doc_list.append('PAC Certificate – Department') %}{% endif %}
+        {% if aa.pac_vendor_cert_path %}{% set _ = doc_list.append('PAC Certificate – Vendor') %}{% endif %}
+        {% if aa.attachment_path %}{% set _ = doc_list.append('Other Supporting Attachment') %}{% endif %}
+        {% if aa.budget_file and aa.budget_file.attachment_path %}{% set _ = doc_list.append('Budget File Attachment') %}{% endif %}
+        {% if doc_list %}
+        <table style="width:100%;border-collapse:collapse;">
+            {% for doc in doc_list %}
+            <tr>
+                <td style="padding:3px 6px;width:24px;color:#1a7a3f;font-size:11pt;">&#10003;</td>
+                <td style="padding:3px 6px;">{{ doc }}</td>
+                <td style="padding:3px 6px;color:#888;font-size:8.5pt;">Uploaded</td>
+            </tr>
+            {% endfor %}
+        </table>
+        {% else %}
+        <span style="color:#888;font-style:italic;">No documents uploaded.</span>
+        {% endif %}
+    </div>
+
+    <!-- ===== SECTION 5 – Declaration ===== -->
+    <div style="font-weight:bold;font-size:10pt;text-transform:uppercase;letter-spacing:0.4px;margin-bottom:6px;border-bottom:2px solid #1a3a6b;padding-bottom:3px;color:#1a3a6b;">Section 5 – Declaration</div>
+    <div style="border:1px solid #ccc;padding:10px 12px;font-size:9.5pt;margin-bottom:18px;">
+        <div style="font-weight:bold;margin-bottom:6px;">Certified that:</div>
+        <div style="display:flex;align-items:flex-start;gap:8px;margin-bottom:6px;">
+            <span style="font-size:13pt;color:{% if aa.generic_specification_declaration %}#1a7a3f{% else %}#999{% endif %};">
+                {% if aa.generic_specification_declaration %}&#9745;{% else %}&#9744;{% endif %}
+            </span>
+            <span>The eligibility criteria is not unduly restrictive.</span>
+        </div>
+        <div style="display:flex;align-items:flex-start;gap:8px;">
+            <span style="font-size:13pt;color:{% if aa.generic_specification_declaration %}#1a7a3f{% else %}#999{% endif %};">
+                {% if aa.generic_specification_declaration %}&#9745;{% else %}&#9744;{% endif %}
+            </span>
+            <span>The demand for goods is not divided into small quantities to make piecemeal purchases to avoid tendering or the necessity of obtaining the sanction of higher authorities required with references to the estimated value of the total demand.</span>
+        </div>
+    </div>
+
+    <!-- ===== SECTION 6 / e) – Purchase Committee Note ===== -->
+    <div class="section-title" style="margin-top: 28px;">e) <u>Purchase Committee Composition:</u></div>
+    <table style="width: 100%; border-collapse: collapse; margin-bottom: 8px; font-size: 10pt;">
+        <thead>
+            <tr style="background-color: #f0f0f0;">
+                <th style="border: 1px solid #333; padding: 6px; text-align: left; width: 5%;">S.No</th>
+                <th style="border: 1px solid #333; padding: 6px; text-align: left; width: 40%;">Role / Slot</th>
+                <th style="border: 1px solid #333; padding: 6px; text-align: left; width: 55%;">Member Name</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for m in committee_members %}
+            <tr>
+                <td style="border: 1px solid #333; padding: 6px; text-align: center;">{{ loop.index }}</td>
+                <td style="border: 1px solid #333; padding: 6px;">{{ m.slot }}</td>
+                <td style="border: 1px solid #333; padding: 6px; font-weight: bold;">{{ m.name }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% if show_tsc_note %}
+    <div style="font-size: 9pt; color: #333; margin-top: 6px; padding: 6px 10px; border-left: 3px solid #1a3a6b; background: #f9f9f9; font-style: italic;">
+        <strong>Note:</strong> The onus of freezing the specification / technical parameters and evaluation of technical
+        parameters shall lie with the <strong>Technical Sub-Committee (TSC)</strong>. PI shall be the convener for such meetings.
+    </div>
+    {% endif %}
+
+    <!-- ===== Section f) Approval Audit Trail ===== -->
+    {% if history_serialized %}
+    <div class="section-title" style="margin-top: 28px;">f) <u>Approval Audit Trail:</u></div>
+
+    <!-- Part 1: Summary table — #, Name, Designation/Role, Action, Date & Time, Signature -->
+    <table style="width: 100%; border-collapse: collapse; font-size: 9pt; margin-top: 10px;">
+        <thead>
+            <tr style="background-color: #f0f4f8;">
+                <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; width: 4%; color: #555;">#</th>
+                <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: left; width: 22%; color: #555;">Approver Name</th>
+                <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: left; width: 20%; color: #555;">Designation / Role</th>
+                <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; width: 14%; color: #555;">Action</th>
+                <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; width: 18%; color: #555;">Date &amp; Time</th>
+                <th style="border: 1px solid #ccc; padding: 6px 8px; text-align: center; width: 22%; color: #555;">Signature</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for h in history_serialized %}
+            {% set status_color = '#1a7a3f' if h.status == 'Approved' else ('#b45309' if h.status in ('Returned', 'Send Back') else ('#b91c1c' if h.status == 'Rejected' else '#1d4ed8')) %}
+            {% set status_bg = '#edfbf2' if h.status == 'Approved' else ('#fff7e6' if h.status in ('Returned', 'Send Back') else ('#fff0f0' if h.status == 'Rejected' else '#eef4ff')) %}
+            <tr style="background-color: {{ '#fafafa' if loop.index is odd else '#ffffff' }}; vertical-align: middle;">
+                <td style="border: 1px solid #ddd; padding: 6px 8px; text-align: center; color: #888;">{{ loop.index }}</td>
+                <td style="border: 1px solid #ddd; padding: 6px 8px; font-weight: bold; color: #1a1a1a;">{{ h.actor_name }}</td>
+                <td style="border: 1px solid #ddd; padding: 6px 8px;">
+                    <div style="font-size: 8.5pt; color: #333;">{{ h.designation }}</div>
+                </td>
+                <td style="border: 1px solid #ddd; padding: 6px 8px; text-align: center;">
+                    <span style="display: inline-block; font-weight: bold; font-size: 8pt; color: {{ status_color }}; background: {{ status_bg }}; border: 1px solid {{ status_color }}; padding: 2px 8px; border-radius: 10px; white-space: nowrap;">{{ h.status }}</span>
+                </td>
+                <td style="border: 1px solid #ddd; padding: 6px 8px; text-align: center; font-size: 8.5pt; color: #444; white-space: nowrap;">{{ h.acted_at_str }}</td>
+                <td style="border: 1px solid #ddd; padding: 6px 8px; text-align: center; height: 44px;">
+                    {% if h.signature_url %}
+                    <img src="{{ h.signature_url }}" style="max-height: 38px; max-width: 90px; display: block; margin: 0 auto;" />
+                    {% else %}
+                    <span style="color: #bbb; font-size: 8pt;">—</span>
+                    {% endif %}
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <!-- Part 2: Remarks cards — one card per entry that has a non-empty remark -->
+    {% set has_remarks = history_serialized | selectattr('remarks') | list %}
+    {% if has_remarks %}
+    <div style="margin-top: 16px;">
+        <div style="font-size: 9pt; font-weight: bold; color: #444; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.4px;">Remarks</div>
+        {% for h in history_serialized %}
+        {% set clean_remarks = h.remarks if h.remarks and h.remarks != '-' else '' %}
+        {% if clean_remarks %}
+        {% set status_color = '#1a7a3f' if h.status == 'Approved' else ('#b45309' if h.status in ('Returned', 'Send Back') else ('#b91c1c' if h.status == 'Rejected' else '#1d4ed8')) %}
+        {% set border_color = '#c6e9d2' if h.status == 'Approved' else ('#fde8bb' if h.status in ('Returned', 'Send Back') else ('#fcd5d5' if h.status == 'Rejected' else '#d0e4fb')) %}
+        {% set bg_color = '#f6fdf8' if h.status == 'Approved' else ('#fffbf0' if h.status in ('Returned', 'Send Back') else ('#fff5f5' if h.status == 'Rejected' else '#f4f8fe')) %}
+        <div style="border: 1px solid {{ border_color }}; border-left: 4px solid {{ status_color }}; background: {{ bg_color }}; border-radius: 3px; padding: 8px 12px; margin-bottom: 8px; page-break-inside: avoid;">
+            <div style="font-size: 8.5pt; color: #555; margin-bottom: 5px;">
+                <strong style="color: #1a1a1a;">{{ h.actor_name }}</strong>
+                &nbsp;<span style="color: #888;">{{ h.designation }}</span>
+                &nbsp;&nbsp;<span style="font-weight: bold; color: {{ status_color }};">{{ h.status }}</span>
+                &nbsp;&nbsp;<span style="color: #aaa;">{{ h.acted_at_str }}</span>
+            </div>
+            <div style="font-size: 9pt; color: #222; white-space: pre-wrap; word-break: break-word; line-height: 1.6;">{{ clean_remarks }}</div>
+        </div>
+        {% endif %}
+        {% endfor %}
+    </div>
+    {% endif %}
+
+    <div style="margin-top: 10px; font-size: 8pt; color: #888; font-style: italic;">
+        This audit trail is immutable and cannot be modified once recorded.
+    </div>
+    {% endif %}
+
+    {% elif module == 'specs' %}
+    <!-- ====== NIT Official Annexure Header ====== -->
+    <div style="text-align: center; margin-bottom: 4px;">
+        <div style="font-size: 9pt; color: #333; margin-bottom: 2px; font-weight: bold;">
+            NATIONAL INSTITUTE OF TECHNOLOGY, TIRUCHIRAPPALLI 620015
+        </div>
+        <div
+            style="font-size: 9pt; font-weight: bold; color: #333; border-bottom: 1px solid #333; display: inline-block; padding-bottom: 1px; min-width: 200px;">
+            DEPARTMENT OF: {{ pr.initiator.department.name if (pr.initiator and pr.initiator.department) else
+            '___________________________' }}
+        </div>
+    </div>
+
+    <!-- Double-rule separator -->
+    <div style="border-top: 3px double #333; margin: 6px 0 8px 0;"></div>
+
+    <!-- Annexure Title Block -->
+    <div style="text-align: center; margin-bottom: 8px;">
+        <div style="font-size: 10pt; font-weight: bold; text-decoration: underline; margin-bottom: 3px;">Annexure</div>
+        <div
+            style="font-size: 10pt; font-weight: bold; text-decoration: underline; text-transform: uppercase; letter-spacing: 0.5px;">
+            SPECIFICATIONS FINALIZED BY THE TECHNICAL SUB-COMMITTEE
+        </div>
+    </div>
+
+    <!-- File No -->
+    <div style="font-size: 9.5pt; font-weight: bold; margin-bottom: 10px;">
+        File No: <span style="font-weight: bold;">{{ file_nos_str if file_nos_str != '-' else '' }}</span>
+    </div>
+
+    <!-- Details Table — exact layout as official form -->
+    <table style="width: 100%; border-collapse: collapse; font-size: 9pt; margin-bottom: 14px;">
+        <tr>
+            <td style="border: 1px solid #333; padding: 5px 7px; font-weight: normal; width: 42%;">Name of the
+                Department</td>
+            <td style="border: 1px solid #333; padding: 5px 7px;" colspan="2">{{ pr.initiator.department.name if
+                (pr.initiator and pr.initiator.department) else 'Main Office' }}</td>
+        </tr>
+        <tr>
+            <td style="border: 1px solid #333; padding: 5px 7px; vertical-align: top; font-weight: normal;">Name of the
+                Purchase Indentor</td>
+            <td style="border: 1px solid #333; padding: 5px 7px;" colspan="2">
+                <strong>Name:</strong> {{ pr.initiator.name }}<br />
+                <strong>Designation:</strong> {{ pr.initiator.designation or 'Faculty' }}<br />
+                <strong>Contact:</strong> {{ pr.initiator.email }}
+            </td>
+        </tr>
+        <tr>
+            <td style="border: 1px solid #333; padding: 5px 7px; font-weight: normal;">Name of the laboratory/office
+            </td>
+            <td style="border: 1px solid #333; padding: 5px 7px;" colspan="2">{{ pr.form_data.get('laboratory_office',
+                '') }}</td>
+        </tr>
+        <tr>
+            <td style="border: 1px solid #333; padding: 5px 7px; font-weight: normal; vertical-align: top;" rowspan="2">
+                Source of fund</td>
+            <td style="border: 1px solid #333; padding: 5px 7px; text-align: right; width: 35%;">
+                {% set fund = pr.form_data.get('source_of_fund', '') %}
+                <strong>
+                    {% if fund == 'OH-35' %}OH-35/{% elif fund == 'OH-31' %}OH-31/{% elif fund == 'SW' %}SW/{% else %}{{
+                    fund }}{% endif %}
+                </strong>
+            </td>
+            <td style="border: 1px solid #333; padding: 5px 7px; width: 23%;">
+                {% set proj = pr.form_data.get('source_of_fund_project_code', '') %}
+                {% if proj %}Project code: {{ proj }}{% endif %}
+            </td>
+        </tr>
+        <tr>
+            <td style="border: 1px solid #333; padding: 5px 7px;" colspan="2">
+                {% if pr.form_data.get('source_of_fund_others') %}Others (Specify): {{
+                pr.form_data.get('source_of_fund_others') }}{% endif %}
+            </td>
+        </tr>
+        <tr>
+            <td style="border: 1px solid #333; padding: 5px 7px; font-weight: normal;">Estimated amount (incl. GST)</td>
+            <td style="border: 1px solid #333; padding: 5px 7px; font-weight: bold;" colspan="2">Rs. {{
+                "%.2f"|format(grand_total) }}</td>
+        </tr>
+    </table>
+
+    <!-- SPECIFICATIONS heading -->
+    <div style="font-size: 10pt; font-weight: bold; text-decoration: underline; margin-bottom: 8px;">SPECIFICATIONS:
+    </div>
+
+    <!-- Specifications numbered tables for each item -->
+    {% for item in items_details %}
+    {% set spec = pr.form_data.get('specs', {}).get(item.budget_file_id|string, {}) if pr.form_data else {} %}
+    <div
+        style="font-size: 9.5pt; font-weight: bold; background-color: #f0f4f8; border: 1px solid #c3d4e6; padding: 4px 8px; margin-top: 10px; margin-bottom: 6px; page-break-inside: avoid;">
+        Item {{ item.s_no }}: {{ item.description }}
+    </div>
+    <table style="width: 100%; border-collapse: collapse; font-size: 9pt; margin-bottom: 14px;">
+        <!-- Row 1 -->
+        <tr>
+            <td
+                style="border: 1px solid #333; padding: 5px 7px; text-align: center; width: 8%; vertical-align: middle;">
+                1)</td>
+            <td style="border: 1px solid #333; padding: 5px 7px; width: 48%; vertical-align: middle;">Name of the
+                equipment/goods</td>
+            <td style="border: 1px solid #333; padding: 5px 7px; font-weight: bold;">{{ spec.get('equipment_name',
+                item.description) }}</td>
+        </tr>
+        <!-- Row 2 -->
+        <tr>
+            <td style="border: 1px solid #333; padding: 5px 7px; text-align: center; vertical-align: top;">2)</td>
+            <td style="border: 1px solid #333; padding: 5px 7px; vertical-align: top;">Specifications</td>
+            <td
+                style="border: 1px solid #333; padding: 5px 7px; white-space: pre-wrap; font-family: Arial, sans-serif; font-size: 8.5pt; min-height: 40px;">
+                {{ item.tech_specs_text or '' }}</td>
+        </tr>
+        <!-- Row 3 -->
+        <tr>
+            <td style="border: 1px solid #333; padding: 5px 7px; text-align: center; vertical-align: top;">3)</td>
+            <td style="border: 1px solid #333; padding: 5px 7px; vertical-align: top;">
+                Whether Pre-Dispatch Inspection (PDI) is required?
+                {% if spec.get('pdi_required') == 'Yes' %}
+                <div style="margin-top: 6px; font-style: italic; font-size: 8.5pt;">In case the answer to the above is
+                    'Yes', furnish detailed justification.</div>
+                {% endif %}
+            </td>
+            <td style="border: 1px solid #333; padding: 5px 7px; vertical-align: top;">
+                {{ spec.get('pdi_required', 'No') }}
+                {% if spec.get('pdi_required') == 'Yes' %}
+                <div
+                    style="margin-top: 6px; border-top: 1px solid #ccc; padding-top: 4px; font-style: italic; font-size: 8.5pt;">
+                    {{ spec.get('pdi_justification', '') }}</div>
+                {% endif %}
+            </td>
+        </tr>
+        <!-- Row 4 -->
+        <tr>
+            <td style="border: 1px solid #333; padding: 5px 7px; text-align: center; vertical-align: middle;">4)</td>
+            <td style="border: 1px solid #333; padding: 5px 7px; vertical-align: middle;">Whether Pre-bid meeting is
+                required?</td>
+            <td style="border: 1px solid #333; padding: 5px 7px; vertical-align: middle;">
+                {{ spec.get('pre_bid_required', 'No') }}
+                <span style="color: #555; font-size: 8pt;">(Yes/No)</span>
+            </td>
+        </tr>
+        <!-- Row 5 -->
+        <tr>
+            <td style="border: 1px solid #333; padding: 5px 7px; text-align: center; vertical-align: top;">5)</td>
+            <td style="border: 1px solid #333; padding: 5px 7px; vertical-align: top;">Whether item requires any
+                installation &amp; commissioning?</td>
+            <td style="border: 1px solid #333; padding: 5px 7px; vertical-align: top;">
+                {% if item.installation_required %}Yes{% else %}No{% endif %}
+                <span style="color: #555; font-size: 8pt;">(Yes/No)</span>
+            </td>
+        </tr>
+        <!-- Row 5a -->
+        <tr>
+            <td style="border: 1px solid #333; padding: 5px 7px; text-align: center; vertical-align: middle;">(a)</td>
+            <td style="border: 1px solid #333; padding: 5px 7px; vertical-align: middle; font-style: italic;">If Yes,
+                indicate in whose scope? <em>(Supplier/Department)</em></td>
+            <td style="border: 1px solid #333; padding: 5px 7px; vertical-align: middle;">{{
+                spec.get('installation_scope', '') }}</td>
+        </tr>
+        <!-- Row 5b -->
+        <tr>
+            <td style="border: 1px solid #333; padding: 5px 7px; text-align: center; vertical-align: middle;">(b)</td>
+            <td style="border: 1px solid #333; padding: 5px 7px; vertical-align: middle;">If installation &amp;
+                commissioning are required, confirm whether the site is ready.</td>
+            <td style="border: 1px solid #333; padding: 5px 7px; vertical-align: middle;">
+                {% if item.site_readiness %}Yes{% else %}No{% endif %}
+            </td>
+        </tr>
+        <!-- Row 6 -->
+        <tr>
+            <td style="border: 1px solid #333; padding: 5px 7px; text-align: center; vertical-align: middle;">6)</td>
+            <td style="border: 1px solid #333; padding: 5px 7px; vertical-align: middle;">Whether training is required?
+            </td>
+            <td style="border: 1px solid #333; padding: 5px 7px; vertical-align: middle;">
+                {{ spec.get('training_required', 'No') }}
+                <span style="color: #555; font-size: 8pt;">(Yes/No)</span>
+            </td>
+        </tr>
+        <!-- Row 6a -->
+        <tr>
+            <td style="border: 1px solid #333; padding: 5px 7px; text-align: center; vertical-align: middle;">(a)</td>
+            <td style="border: 1px solid #333; padding: 5px 7px; vertical-align: middle;">If Yes, please indicate the
+                place i.e., at purchaser's premises or at supplier's premises?</td>
+            <td style="border: 1px solid #333; padding: 5px 7px; vertical-align: middle;">{{
+                spec.get('training_location', '') }}</td>
+        </tr>
+        <!-- Row 7 -->
+        <tr>
+            <td style="border: 1px solid #333; padding: 5px 7px; text-align: center; vertical-align: middle;">7)</td>
+            <td style="border: 1px solid #333; padding: 5px 7px; vertical-align: middle;">
+                Warranty required<br />
+                <em style="font-size: 8.5pt;">(mention no. of months)</em>
+            </td>
+            <td style="border: 1px solid #333; padding: 5px 7px; vertical-align: middle;">{{ "%d"|format(item.warranty
+                or 12) }} months</td>
+        </tr>
+        <!-- Row 8 -->
+        <tr>
+            <td style="border: 1px solid #333; padding: 5px 7px; text-align: center; vertical-align: middle;">8)</td>
+            <td style="border: 1px solid #333; padding: 5px 7px; vertical-align: middle;">
+                Delivery <em style="font-size: 8.5pt;">(in weeks)</em>
+            </td>
+            <td style="border: 1px solid #333; padding: 5px 7px; vertical-align: middle;">{{
+                "%d"|format(item.delivery_period or 8) }} weeks</td>
+        </tr>
+        <!-- Row 9 -->
+        <tr>
+            <td style="border: 1px solid #333; padding: 5px 7px; text-align: center; vertical-align: middle;">9)</td>
+            <td style="border: 1px solid #333; padding: 5px 7px; vertical-align: middle;">Delivery location</td>
+            <td style="border: 1px solid #333; padding: 5px 7px; vertical-align: middle;">{{ pr.delivery_location or
+                'Department Lab, NIT Tiruchirappalli' }}</td>
+        </tr>
+        <!-- Row 10 -->
+        <tr>
+            <td style="border: 1px solid #333; padding: 5px 7px; text-align: center; vertical-align: middle;">10)</td>
+            <td style="border: 1px solid #333; padding: 5px 7px; vertical-align: middle;">Technical Eligibility criteria
+                <em style="font-size: 8.5pt;">(if any)</em></td>
+            <td style="border: 1px solid #333; padding: 5px 7px; vertical-align: middle;">{{
+                spec.get('tech_eligibility', '') }}</td>
+        </tr>
+        <!-- Row 11 -->
+        <tr>
+            <td style="border: 1px solid #333; padding: 5px 7px; text-align: center; vertical-align: middle;">11)</td>
+            <td style="border: 1px solid #333; padding: 5px 7px; vertical-align: middle;">Performance Security</td>
+            <td style="border: 1px solid #333; padding: 5px 7px; vertical-align: middle; font-weight: bold;">{{
+                "%.1f"|format(pr.performance_security) }}%</td>
+        </tr>
+        <!-- Row 12 -->
+        <tr>
+            <td style="border: 1px solid #333; padding: 5px 7px; text-align: center; vertical-align: middle;">12)</td>
+            <td style="border: 1px solid #333; padding: 5px 7px; vertical-align: middle;">EMD</td>
+            <td style="border: 1px solid #333; padding: 5px 7px; vertical-align: middle; font-weight: bold;">{{
+                "%.1f"|format(pr.emd) }}%</td>
+        </tr>
+    </table>
+    {% endfor %}
+
+    <!-- Certification bullets — exact text from official document -->
+    <div style="margin: 14px 0 12px 0; font-size: 9pt; line-height: 1.6;">
+        <div style="margin-bottom: 7px;">
+            &#x276F; Certified that the description of the item/equipment/service indented is generic and does not
+            indicate any particular trade mark, trade name and brand. The specifications are generic and broad based
+            without having any restrictive parameters to suit any particular source of supply. <em>(In case of
+                Proprietary purchases or purchases from single source, the trade mark, trade name or brand may be
+                mentioned.)</em>
+        </div>
+        <div style="margin-bottom: 7px;">
+            &#x276F; The eligibility criteria is not unduly restrictive.
+        </div>
+        <div>
+            &#x276F; The demand for goods is not divided into small quantities to make piecemeal purchases to avoid
+            tendering or the necessity of obtaining the sanction of higher authorities required with reference to the
+            estimated value of the total demand.
+        </div>
+    </div>
+
+    <!-- Signature of Technical Sub-Committee -->
+    <div style="font-size: 10pt; font-weight: bold; margin: 16px 0 8px 0;">Signature of Technical Sub-Committee:</div>
+    <table style="width: 100%; border-collapse: collapse; font-size: 9pt;">
+        <thead>
+            <tr style="background: #f5f8fa;">
+                <th style="border: 1px solid #333; padding: 6px 8px; text-align: center; width: 8%;">S.No</th>
+                <th style="border: 1px solid #333; padding: 6px 8px; text-align: center; width: 38%;">Member</th>
+                <th style="border: 1px solid #333; padding: 6px 8px; text-align: center; width: 27%;">Name</th>
+                <th style="border: 1px solid #333; padding: 6px 8px; text-align: center; width: 27%;">Signature</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td style="border: 1px solid #333; padding: 14px 8px; text-align: center;">1)</td>
+                <td style="border: 1px solid #333; padding: 14px 8px;">HoD, Chairperson</td>
+                <td style="border: 1px solid #333; padding: 14px 8px;">{{ hod_user.name if hod_user else '' }}</td>
+                <td style="border: 1px solid #333; padding: 14px 8px; text-align: center;">
+                    {% if hod_sig %}<img src="{{ hod_sig }}"
+                        style="max-height: 28px; max-width: 100px; object-fit: contain;" />{% endif %}
+                </td>
+            </tr>
+            <tr>
+                <td style="border: 1px solid #333; padding: 14px 8px; text-align: center;">2)</td>
+                <td style="border: 1px solid #333; padding: 14px 8px;">Purchase Indentor</td>
+                <td style="border: 1px solid #333; padding: 14px 8px;">{{ pr.initiator.name }}</td>
+                <td style="border: 1px solid #333; padding: 14px 8px; text-align: center;">
+                    {% if initiator_sig %}<img src="{{ initiator_sig }}"
+                        style="max-height: 28px; max-width: 100px; object-fit: contain;" />{% endif %}
+                </td>
+            </tr>
+            <tr>
+                <td style="border: 1px solid #333; padding: 14px 8px; text-align: center;">3)</td>
+                <td style="border: 1px solid #333; padding: 14px 8px;">Dept.Faculty 1/ Technical expert nominated by HoD
+                </td>
+                <td style="border: 1px solid #333; padding: 14px 8px;">{{ expert1_ns.name }}</td>
+                <td style="border: 1px solid #333; padding: 14px 8px; text-align: center;">
+                    {% if faculty1_sig %}<img src="{{ faculty1_sig }}"
+                        style="max-height: 28px; max-width: 100px; object-fit: contain;" />{% endif %}
+                </td>
+            </tr>
+            <tr>
+                <td style="border: 1px solid #333; padding: 14px 8px; text-align: center;">4)</td>
+                <td style="border: 1px solid #333; padding: 14px 8px;">Dept.Faculty 2/ Technical expert nominated by HoD
+                </td>
+                <td style="border: 1px solid #333; padding: 14px 8px;">{{ expert2_ns.name }}</td>
+                <td style="border: 1px solid #333; padding: 14px 8px; text-align: center;">
+                    {% if faculty2_sig %}<img src="{{ faculty2_sig }}"
+                        style="max-height: 28px; max-width: 100px; object-fit: contain;" />{% endif %}
+                </td>
+            </tr>
+            <tr>
+                <td style="border: 1px solid #333; padding: 14px 8px; text-align: center;">5)</td>
+                <td style="border: 1px solid #333; padding: 14px 8px;">Faculty - Nominated by the Director</td>
+                <td style="border: 1px solid #333; padding: 14px 8px;">{{ expert3_ns.name }}</td>
+                <td style="border: 1px solid #333; padding: 14px 8px; text-align: center;">
+                    {% if faculty3_sig %}<img src="{{ faculty3_sig }}"
+                        style="max-height: 28px; max-width: 100px; object-fit: contain;" />{% endif %}
+                </td>
+            </tr>
+        </tbody>
+    </table>
+
+    <!-- ============================================== -->
+    <!-- FORM 3: PAC BASIC APPROVAL                     -->
+    <!-- ============================================== -->
+    {% elif module == 'pac_approval' %}
+    <table class="details-table">
+        <tr>
+            <th>Department</th>
+            <td>{{ pr.initiator.department.name if (pr.initiator and pr.initiator.department) else 'Main Office' }}</td>
+            <th>Indentor Name</th>
+            <td>{{ pr.initiator.name }}</td>
+        </tr>
+        <tr>
+            <th>Designation / Lab</th>
+            <td>{{ pr.initiator.designation or 'Faculty' }} / Department Lab</td>
+            <th>Source of fund</th>
+            <td>
+                {% set fund = pr.form_data.get('source_of_fund') %}
+                {% if fund %}
+                {{ fund }}{% if fund == 'Project code' and pr.form_data.get('source_of_fund_project_code') %} ({{
+                pr.form_data.get('source_of_fund_project_code') }}){% elif fund == 'Others' and
+                pr.form_data.get('source_of_fund_others') %} - {{ pr.form_data.get('source_of_fund_others') }}{% endif
+                %}
+                {% else %}
+                {{ pr.items[0].budget_file.source_of_fund if (pr.items and pr.items[0].budget_file) else '-' }}
+                {% endif %}
+            </td>
+        </tr>
+        <tr>
+            <th>Estimated Amount</th>
+            <td class="bold">₹{{ "%.2f"|format(pr.amount) }}</td>
+            <th>Procurement Mode</th>
+            <td class="bold">Proprietary Article Certificate (PAC)</td>
+        </tr>
+    </table>
+
+    <div class="section-title">Proprietary Items Indented</div>
+    <table class="data-table">
+        <thead>
+            <tr>
+                <th>S.No</th>
+                <th>Description of the item</th>
+                <th>Category</th>
+                <th>Qty</th>
+                <th>Unit Cost</th>
+                <th>Total Cost</th>
+                <th>Make & Model</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in pr.items %}
+            <tr>
+                <td>{{ loop.index }}</td>
+                <td>{{ item.item_description }}</td>
+                <td>{{ item.requirement_type }}</td>
+                <td>{{ item.quantity }}</td>
+                <td>₹{{ "%.2f"|format(item.estimated_total / (item.quantity or 1)) }}</td>
+                <td>₹{{ "%.2f"|format(item.estimated_total) }}</td>
+                <td class="bold">{{ pr.form_data.get('manufacturer_name', 'OEM Specified') if pr.form_data else 'OEM' }}
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <div class="checkbox-container">
+        <p class="italic text-slate-700">"The department proposed to procure the following item(s) on Proprietary
+            Article Certificate (PAC) basis. The items are proprietary in nature. In case of discrepancy of proprietary
+            nature, the department shall be responsible."</p>
+        {% set pac_docs = namespace(dept=false, oem=false, auth=false) %}
+        {% for d in pr.documents %}
+        {% if d.doc_key == 'dept_pac_file' %}
+        {% set pac_docs.dept = true %}
+        {% elif d.doc_key == 'oem_pac_file' %}
+        {% set pac_docs.oem = true %}
+        {% elif d.doc_key == 'oem_auth_file' %}
+        {% set pac_docs.auth = true %}
+        {% endif %}
+        {% endfor %}
+        <div class="checkbox-row">
+            <div class="checkbox-box">{% if pac_docs.dept %}✓{% endif %}</div>
+            PAC executed by the Department is attached:
+            <strong>{% if pac_docs.dept %}Yes{% else %}No (Not Attached){% endif %}</strong>
+        </div>
+        <div class="checkbox-row">
+            <div class="checkbox-box">{% if pac_docs.oem %}✓{% endif %}</div>
+            PAC from the OEM is attached:
+            <strong>{% if pac_docs.oem %}Yes{% else %}No (Not Attached){% endif %}</strong>
+        </div>
+        <div class="checkbox-row">
+            <div class="checkbox-box">{% if pac_docs.auth %}✓{% endif %}</div>
+            Sole-authorization certificate from OEM is attached (if authorized dealer):
+            <strong>{% if pac_docs.auth %}Yes{% else %}No (Not Attached){% endif %}</strong>
+        </div>
+    </div>
+
+    <div class="section-title">Signatures</div>
+    <table style="width: 100%; margin-top: 30px; border: none; border-collapse: collapse;">
+        <tr style="border: none;">
+            <td style="width: 25%; text-align: center; border: none;">
+                {% if initiator_sig %}<img src="{{ initiator_sig }}" style="max-height: 35px;" />{% endif %}
+                <div style="border-top: 1px solid #333; font-weight: bold; margin-top: 10px;">Purchase Initiator</div>
+                <div>Date: {{ initiator_date_str }}</div>
+            </td>
+            <td style="width: 25%; text-align: center; border: none;">
+                {% if hod_sig %}<img src="{{ hod_sig }}" style="max-height: 35px;" />{% endif %}
+                <div style="border-top: 1px solid #333; font-weight: bold; margin-top: 10px;">HoD, Chairperson</div>
+                <div>Date: {{ hod_date_str }}</div>
+            </td>
+            <td style="width: 25%; text-align: center; border: none;">
+                {% if dean_sig %}<img src="{{ dean_sig }}" style="max-height: 35px;" />{% endif %}
+                <div style="border-top: 1px solid #333; font-weight: bold; margin-top: 10px;">Recommended (Dean P&D)
+                </div>
+                <div>Date: {{ dean_date_str }}</div>
+            </td>
+            <td style="width: 25%; text-align: center; border: none;">
+                {% if director_sig %}<img src="{{ director_sig }}" style="max-height: 35px;" />{% endif %}
+                <div style="border-top: 1px solid #333; font-weight: bold; margin-top: 10px;">Approved (Director)</div>
+                <div>Date: {{ director_date_str }}</div>
+            </td>
+        </tr>
+    </table>
+
+    <!-- ============================================== -->
+    <!-- FORM 4: PAC CERTIFICATE                        -->
+    <!-- ============================================== -->
+    {% elif module == 'pac_cert' %}
+    <table class="details-table">
+        <tr>
+            <th style="width: 30%">File Number & Date Reference</th>
+            <td style="width: 70%" class="bold">{{ file_nos_str }} · {{ pr_created_at_str }}</td>
+        </tr>
+        <tr>
+            <th>Description of article</th>
+            <td class="bold">{{ pr.items[0].item_description if pr.items else '-' }}</td>
+        </tr>
+        <tr>
+            <th>Forecast of quantity / annual requirement</th>
+            <td>{{ pr.items[0].quantity if pr.items else '-' }} unit(s)</td>
+        </tr>
+        <tr>
+            <th>Approximate estimated value</th>
+            <td class="bold">₹{{ "%.2f"|format(pr.amount) }}</td>
+        </tr>
+        <tr>
+            <th>Maker's name and address</th>
+            <td>{{ pr.form_data.get('manufacturer_name', 'OEM Manufacturer') if pr.form_data else 'OEM' }}</td>
+        </tr>
+        <tr>
+            <th>Name of authorized dealers</th>
+            <td>OEM Authorized Channel Partners</td>
+        </tr>
+    </table>
+
+    <div class="section-title">I approve the purchase on a PAC basis and certify that:</div>
+    <div class="checkbox-container" style="font-size: 9.5pt;">
+        <div class="checkbox-row">
+            <div class="checkbox-box">✓</div> <strong>6(a):</strong> This is the only firm that manufactures/stocks this
+            item.
+        </div>
+        <div class="checkbox-row">
+            <div class="checkbox-box">✓</div> <strong>6(b):</strong> No other make or model is acceptable (for reasons
+            of OEM compatibility, standard parts, or warranty spares).
+        </div>
+        <div class="checkbox-row">
+            <div class="checkbox-box">✓</div> <strong>6(c):</strong> A similar article is not manufactured or sold by
+            any other firm, which could be used in lieu.
+        </div>
+    </div>
+
+    <div class="section-title">History of PAC purchase of this item for the past three years:</div>
+    <table class="data-table">
+        <thead>
+            <tr>
+                <th>Name of the Supplier</th>
+                <th>Order/Tender Reference & Date</th>
+                <th>Quantity Ordered</th>
+                <th>Basic Rate on Order (Rs.)</th>
+                <th>Adverse Performance Reported if Any</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td>{{ pr.form_data.get('manufacturer_name', 'OEM Manufacturer') if pr.form_data else 'OEM' }}</td>
+                <td>NITT/{{ pr.initiator.department.short_code if pr.initiator and pr.initiator.department else 'CSE'
+                    }}/Prev-PAC</td>
+                <td>1</td>
+                <td>₹{{ "%.2f"|format(pr.amount) }}</td>
+                <td>Nil / Satisfactory</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <div style="margin-top: 40px; text-align: right;">
+        {% if initiator_sig %}<img src="{{ initiator_sig }}" style="max-height: 40px;" />{% endif %}
+        <div style="font-weight: bold;">Signature & Date of Purchase Initiator</div>
+        <div>{{ pr.initiator.name }} ({{ pr.initiator.designation }})</div>
+    </div>
+
+    <!-- ============================================== -->
+    <!-- FORM 5: BASIC APPROVAL FOR LPC PURCHASE       -->
+    <!-- ============================================== -->
+    {% elif module == 'lpc_approval' %}
+    <table class="details-table">
+        <tr>
+            <th>Name of Department</th>
+            <td>{{ pr.initiator.department.name if (pr.initiator and pr.initiator.department) else 'Main Office' }}</td>
+            <th>Indentor Name</th>
+            <td>{{ pr.initiator.name }}</td>
+        </tr>
+        <tr>
+            <th>Designation / Contact</th>
+            <td>{{ pr.initiator.designation or 'Faculty' }} / {{ pr.initiator.email }}</td>
+            <th>Source of Fund</th>
+            <td>
+                {% set fund = pr.form_data.get('source_of_fund') %}
+                {% if fund %}
+                {{ fund }}{% if fund == 'Project code' and pr.form_data.get('source_of_fund_project_code') %} ({{
+                pr.form_data.get('source_of_fund_project_code') }}){% elif fund == 'Others' and
+                pr.form_data.get('source_of_fund_others') %} - {{ pr.form_data.get('source_of_fund_others') }}{% endif
+                %}
+                {% else %}
+                {{ pr.items[0].budget_file.source_of_fund if (pr.items and pr.items[0].budget_file) else '-' }}
+                {% endif %}
+            </td>
+        </tr>
+        <tr>
+            <th>Estimated Amount</th>
+            <td class="bold">₹{{ "%.2f"|format(pr.amount) }}</td>
+            <th>Procurement Mode</th>
+            <td class="bold">Local Purchase Committee (LPC) - GFR 155</td>
+        </tr>
+    </table>
+
+    <div class="section-title">Details of items indented</div>
+    <table class="data-table">
+        <thead>
+            <tr>
+                <th>S.No</th>
+                <th>Description of the item</th>
+                <th>Category</th>
+                <th>Qty</th>
+                <th>Unit Cost</th>
+                <th>Total Cost</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in pr.items %}
+            <tr>
+                <td>{{ loop.index }}</td>
+                <td>{{ item.item_description }}</td>
+                <td>{{ item.requirement_type }}</td>
+                <td>{{ item.quantity }}</td>
+                <td>₹{{ "%.2f"|format(item.estimated_total / (item.quantity or 1)) }}</td>
+                <td>₹{{ "%.2f"|format(item.estimated_total) }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <div class="checkbox-container">
+        <p class="italic text-slate-700">"The department proposed to procure the above item(s) through Local Purchase
+            Committee (LPC) as per GFR 155. It will be ensured that the indented item(s) are not available in GeM portal
+            before processing the LPC. Further, the committee shall survey the market and record the certificate as per
+            GFR 155 before placing the PO."</p>
+        <div class="checkbox-row">
+            <div class="checkbox-box">✓</div> GFR 155 LPC Committee of 5 members is proposed and approved below.
+        </div>
+    </div>
+
+    <div class="section-title">Proposed LPC Committee Members</div>
+    <ol style="font-size: 9pt;">
+        <li>HoD, Chairperson ({{ hod_user.name if hod_user else 'Chairperson' }})</li>
+        <li>Purchase Indentor ({{ pr.initiator.name }})</li>
+        <li>Dept. Faculty 1 / Expert ({{ pr.faculty1.name if pr.faculty1 else 'Expert 1' }})</li>
+        <li>S&P Nominee</li>
+        <li>F&A Nominee</li>
+    </ol>
+
+    <div class="section-title">Signatures</div>
+    <table style="width: 100%; margin-top: 30px; border: none; border-collapse: collapse;">
+        <tr style="border: none;">
+            <td style="width: 25%; text-align: center; border: none;">
+                {% if initiator_sig %}<img src="{{ initiator_sig }}" style="max-height: 35px;" />{% endif %}
+                <div style="border-top: 1px solid #333; font-weight: bold; margin-top: 10px;">Purchase Initiator</div>
+                <div>Date: {{ initiator_date_str }}</div>
+            </td>
+            <td style="width: 25%; text-align: center; border: none;">
+                {% if hod_sig %}<img src="{{ hod_sig }}" style="max-height: 35px;" />{% endif %}
+                <div style="border-top: 1px solid #333; font-weight: bold; margin-top: 10px;">HoD, Chairperson</div>
+                <div>Date: {{ hod_date_str }}</div>
+            </td>
+            <td style="width: 25%; text-align: center; border: none;">
+                {% if dean_sig %}<img src="{{ dean_sig }}" style="max-height: 35px;" />{% endif %}
+                <div style="border-top: 1px solid #333; font-weight: bold; margin-top: 10px;">Recommended (Dean P&D)
+                </div>
+                <div>Date: {{ dean_date_str }}</div>
+            </td>
+            <td style="width: 25%; text-align: center; border: none;">
+                {% if director_sig %}<img src="{{ director_sig }}" style="max-height: 35px;" />{% endif %}
+                <div style="border-top: 1px solid #333; font-weight: bold; margin-top: 10px;">Approved (Director)</div>
+                <div>Date: {{ director_date_str }}</div>
+            </td>
+        </tr>
+    </table>
+
+    <!-- ============================================== -->
+    <!-- FORM 6: SINGLE SOURCE NOMINATION               -->
+    <!-- ============================================== -->
+    {% elif module == 'single_source' %}
+    <table class="details-table">
+        <tr>
+            <th>File No</th>
+            <td class="bold">{{ file_nos_str }}</td>
+            <th>Name of Department</th>
+            <td>{{ pr.initiator.department.name if (pr.initiator and pr.initiator.department) else 'Main Office' }}</td>
+        </tr>
+        <tr>
+            <th>Indentor Name</th>
+            <td>{{ pr.initiator.name }}</td>
+            <th>Designation / Lab</th>
+            <td>{{ pr.initiator.designation or 'Faculty' }} / Department Lab</td>
+        </tr>
+        <tr>
+            <th>Contact / Email</th>
+            <td>{{ pr.initiator.email }}</td>
+            <th>Source of Fund</th>
+            <td>
+                {% set fund = pr.form_data.get('source_of_fund') %}
+                {% if fund %}
+                {{ fund }}{% if fund == 'Project code' and pr.form_data.get('source_of_fund_project_code') %} ({{
+                pr.form_data.get('source_of_fund_project_code') }}){% elif fund == 'Others' and
+                pr.form_data.get('source_of_fund_others') %} - {{ pr.form_data.get('source_of_fund_others') }}{% endif
+                %}
+                {% else %}
+                {{ pr.items[0].budget_file.source_of_fund if (pr.items and pr.items[0].budget_file) else '-' }}
+                {% endif %}
+            </td>
+        </tr>
+        <tr>
+            <th>Estimated Amount</th>
+            <td class="bold">₹{{ "%.2f"|format(pr.amount) }}</td>
+            <th>Procurement Mode</th>
+            <td class="bold">Nomination on Single Source Basis - GFR 194</td>
+        </tr>
+    </table>
+
+    <div class="section-title">Details of items indented</div>
+    <table class="data-table">
+        <thead>
+            <tr>
+                <th>S.No</th>
+                <th>Description of the item</th>
+                <th>Category</th>
+                <th>Qty</th>
+                <th>Unit Cost</th>
+                <th>Total Cost</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in pr.items %}
+            <tr>
+                <td>{{ loop.index }}</td>
+                <td>{{ item.item_description }}</td>
+                <td>{{ item.requirement_type }}</td>
+                <td>{{ item.quantity }}</td>
+                <td>₹{{ "%.2f"|format(item.estimated_total / (item.quantity or 1)) }}</td>
+                <td>₹{{ "%.2f"|format(item.estimated_total) }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <div class="checkbox-container">
+        <p class="italic text-slate-700">"The department proposed to procure the above item(s) through nomination on
+            single source basis as per GFR 194. It is certified that these goods proposed to purchase are of the
+            requisite quality and specification, the prices are reasonable, and the supplier is reliable."</p>
+        <p><strong>Justification / Reasons:</strong> {{ pr.single_bid_justification or 'OEM propriety compatibility or
+            specialized technical nature' }}</p>
+    </div>
+
+    <div class="section-title">Signatures</div>
+    <table style="width: 100%; margin-top: 30px; border: none; border-collapse: collapse;">
+        <tr style="border: none;">
+            <td style="width: 25%; text-align: center; border: none;">
+                {% if initiator_sig %}<img src="{{ initiator_sig }}" style="max-height: 35px;" />{% endif %}
+                <div style="border-top: 1px solid #333; font-weight: bold; margin-top: 10px;">Purchase Initiator</div>
+                <div>Date: {{ initiator_date_str }}</div>
+            </td>
+            <td style="width: 25%; text-align: center; border: none;">
+                {% if hod_sig %}<img src="{{ hod_sig }}" style="max-height: 35px;" />{% endif %}
+                <div style="border-top: 1px solid #333; font-weight: bold; margin-top: 10px;">HoD, Chairperson</div>
+                <div>Date: {{ hod_date_str }}</div>
+            </td>
+            <td style="width: 25%; text-align: center; border: none;">
+                {% if dean_sig %}<img src="{{ dean_sig }}" style="max-height: 35px;" />{% endif %}
+                <div style="border-top: 1px solid #333; font-weight: bold; margin-top: 10px;">Recommended (Dean P&D)
+                </div>
+                <div>Date: {{ dean_date_str }}</div>
+            </td>
+            <td style="width: 25%; text-align: center; border: none;">
+                {% if director_sig %}<img src="{{ director_sig }}" style="max-height: 35px;" />{% endif %}
+                <div style="border-top: 1px solid #333; font-weight: bold; margin-top: 10px;">Approved (Director)</div>
+                <div>Date: {{ director_date_str }}</div>
+            </td>
+        </tr>
+    </table>
+
+    <!-- ============================================== -->
+    <!-- FORM 7 & 8: GOODS RECEIPT & BILL PASSING       -->
+    <!-- ============================================== -->
+    {% elif module == 'bill_passing' %}
+    {% set bp = pr.bill_passing %}
+    {% set info = bp.extra_info if (bp and bp.extra_info) else {} %}
+
+    <!-- Bilingual Institutional Header for Bill Passing -->
+    <table style="width: 100%; border-collapse: collapse; margin-bottom: 5px; border: none;">
+        <tr style="border: none;">
+            <td style="width: 65px; padding: 0; border: none; vertical-align: middle;">
+                <img src="file://{{ storage_dir }}/NITLOGO.png"
+                    style="height: 60px; width: 60px; object-fit: contain;" />
+            </td>
+            <td style="text-align: center; padding: 0 0 0 10px; border: none; vertical-align: middle;">
+                <div
+                    style="font-size: 14pt; font-weight: bold; font-family: 'Times New Roman', Times, serif; margin: 0; line-height: 1.2;">
+                    राष्ट्रीय प्रौद्योगिकी संस्थान तिरुच्चिरापल्ली - 620015</div>
+                <div
+                    style="font-size: 11pt; font-weight: bold; font-family: 'Times New Roman', Times, serif; margin: 2px 0 0 0; line-height: 1.2;">
+                    NATIONAL INSTITUTE OF TECHNOLOGY, TIRUCHIRAPPALLI 620015</div>
+                <div
+                    style="font-size: 10pt; font-weight: bold; margin-top: 4px; line-height: 1.2; letter-spacing: 0.5px;">
+                    DEPARTMENT OF {{ pr.initiator.department.name|upper if (pr.initiator and pr.initiator.department)
+                    else '____________________' }}</div>
+            </td>
+        </tr>
+    </table>
+
+    <div
+        style="border-top: 2px double #000; border-bottom: 2px double #000; padding: 4px 0; margin-top: 5px; margin-bottom: 15px; text-align: center; font-weight: bold; font-size: 10.5pt; text-transform: uppercase; letter-spacing: 0.5px;">
+        PURCHASE BILL PASSING CERTIFICATE
+    </div>
+
+    <table class="details-table" style="width: 100%; margin-bottom: 15px;">
+        <tr>
+            <th style="width: 20%">File No:</th>
+            <td style="width: 30%">{{ file_nos_str }}</td>
+            <th style="width: 20%">Date:</th>
+            <td style="width: 30%">{{ bp.passed_at.strftime('%d/%m/%Y') if bp else '-' }}</td>
+        </tr>
+        <tr>
+            <th>Department / Office:</th>
+            <td>{{ pr.initiator.department.name if (pr.initiator and pr.initiator.department) else 'Main Office' }}</td>
+            <th>Laboratory / Section:</th>
+            <td>{{ info.get('lab_office_name', '-') }}</td>
+        </tr>
+        <tr>
+            <th>Date of Purchase order:</th>
+            <td>{{ pr.po_approved_at.strftime('%d/%m/%Y') if pr.po_approved_at else '-' }}</td>
+            <th>Date of delivery (Received date):</th>
+            <td>{{ info.get('actual_date_of_delivery', '-') }}</td>
+        </tr>
+    </table>
+
+    <div
+        style="font-size: 9.5pt; line-height: 1.5; margin-top: 10px; margin-bottom: 15px; text-align: justify; font-style: italic; background-color: #f8fafc; padding: 8px; border: 1px solid #e2e8f0; border-radius: 4px;">
+        "I, <strong>{{ pr.initiator.name }}</strong>, personally satisfied that the equipment / goods purchased through
+        the Purchase Order <strong>{{ pr.form_data.get('po_number', 'NITT/PO/' ~ pr.id) }}</strong> dated <strong>{{
+            pr.po_approved_at.strftime('%d/%m/%Y') if pr.po_approved_at else '-' }}</strong> are of the requisite
+        quality and specification and have been purchased from a reliable supplier at a reasonable price as per
+        GFR-154."
+    </div>
+
+    <div class="section-title">Details of Accepted Items</div>
+    <table class="data-table" style="width: 100%; margin-bottom: 15px; font-size: 8.5pt;">
+        <thead>
+            <tr>
+                <th style="width: 6%">S. No.</th>
+                <th style="width: 34%">Name of the Equipment / Item</th>
+                <th style="width: 8%">Qty PO</th>
+                <th style="width: 10%">Qty Received</th>
+                <th style="width: 10%">Qty Accepted</th>
+                <th style="width: 10%">Unit Cost (Rs.)</th>
+                <th style="width: 10%">GST (Rs.)</th>
+                <th style="width: 12%">Total Cost (incl. GST)</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in pr.items %}
+            {% set qty = item.quantity or 1 %}
+            {% set unit_cost = item.estimated_total / qty %}
+            {% set gst_pct = item.charges or 0.0 %}
+            {% set gst_amount = item.estimated_total * gst_pct / 100.0 %}
+            {% set total_cost = item.estimated_total + gst_amount %}
+            <tr>
+                <td style="text-align: center;">{{ loop.index }}</td>
+                <td class="bold">{{ item.item_description }}</td>
+                <td style="text-align: center;">{{ qty }}</td>
+                <td style="text-align: center;">{{ qty }}</td>
+                <td style="text-align: center;">{{ qty }}</td>
+                <td style="text-align: right;">₹{{ "%.2f"|format(unit_cost) }}</td>
+                <td style="text-align: right;">₹{{ "%.2f"|format(gst_amount / qty) }}</td>
+                <td style="text-align: right; font-weight: bold;">₹{{ "%.2f"|format(total_cost) }}</td>
+            </tr>
+            {% endfor %}
+            <tr>
+                <td colspan="7" style="text-align: right; font-weight: bold;">Packing and Forwarding charges (extra, if
+                    any):</td>
+                <td style="text-align: right; font-weight: bold;">₹{{
+                    "%.2f"|format(info.get('packing_and_forwarding_charges', 0.0)) }}</td>
+            </tr>
+            <tr>
+                <td colspan="7" style="text-align: right; font-weight: bold;">Other Charges ({{
+                    info.get('other_charges_specification') or 'extra if any' }}):</td>
+                <td style="text-align: right; font-weight: bold;">₹{{ "%.2f"|format(info.get('other_charges', 0.0)) }}
+                </td>
+            </tr>
+            <tr style="background-color: #f1f5f9;">
+                <td colspan="7" style="text-align: right; font-weight: bold; color: #1a3a6b;">Total Cost (Rs.):</td>
+                <td style="text-align: right; font-weight: bold; color: #1a3a6b;">₹{{
+                    "%.2f"|format(info.get('total_accepted_value', pr.amount)) }}</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <div style="page-break-inside: avoid;">
+        <div class="section-title">Delivery Details</div>
+        <table class="details-table" style="width: 100%; margin-bottom: 15px;">
+            <tr>
+                <th style="width: 45%">Due date of Supply (As per P.O.):</th>
+                <td style="width: 55%">{{ info.get('due_date_of_supply', '-') }}</td>
+            </tr>
+            <tr>
+                <th>Actual date of delivery:</th>
+                <td>{{ info.get('actual_date_of_delivery', '-') }}</td>
+            </tr>
+            <tr>
+                <th>Whether item delivered within due date:</th>
+                <td>
+                    {% if info.get('delay_days', 0) > 0 %}
+                    <span style="color: red; font-weight: bold;">Delayed by {{ info.get('delay_days') }} days</span>.
+                    Reason: {{ info.get('delay_reason') }}
+                    {% else %}
+                    Yes (Delivered within due date)
+                    {% endif %}
+                </td>
+            </tr>
+            <tr>
+                <th>Liquidity damages (delayed delivery) to be deducted:</th>
+                <td>{{ info.get('liquidity_damages_deducted', 'No') }}</td>
+            </tr>
+            {% if info.get('liquidity_damages_deducted') == 'Yes' or info.get('justification_for_ld') %}
+            <tr>
+                <th>Justification for L.D (Delayed Delivery):</th>
+                <td style="font-style: italic;">{{ info.get('justification_for_ld', '-') }}</td>
+            </tr>
+            {% endif %}
+        </table>
+    </div>
+
+    <div style="page-break-inside: avoid;">
+        <div class="section-title">Performance Security & Warranties</div>
+        <table class="details-table" style="width: 100%; margin-bottom: 15px;">
+            <tr>
+                <th style="width: 25%">PS terms:</th>
+                <td style="width: 25%">{{ info.get('ps_terms', '-') }}</td>
+                <th style="width: 25%">Bank Guarantee:</th>
+                <td style="width: 25%">{% if info.get('mode_of_ps') == 'Bank Guarantee' %}Value: ₹{{
+                    "%.2f"|format(info.get('value_of_ps', 0.0)) }} · Expiry: {{ info.get('validity_of_ps', '-') }}{%
+                    else %}-{% endif %}</td>
+            </tr>
+            <tr>
+                <th>Payment terms:</th>
+                <td>{{ info.get('payment_terms', bp.payment_terms if bp else '-') }}</td>
+                <th>Bank Deposit Receipt:</th>
+                <td>{% if info.get('mode_of_ps') == 'Bank Deposit Receipt' %}Value: ₹{{
+                    "%.2f"|format(info.get('value_of_ps', 0.0)) }}{% else %}-{% endif %}</td>
+            </tr>
+            <tr>
+                <th>Warranty terms:</th>
+                <td>{{ info.get('warranty_terms', '-') }}</td>
+                <th>Demand Draft:</th>
+                <td>{% if info.get('mode_of_ps') == 'Demand Draft' %}Value: ₹{{ "%.2f"|format(info.get('value_of_ps',
+                    0.0)) }}{% else %}-{% endif %}</td>
+            </tr>
+            <tr>
+                <th>Warranty Period:</th>
+                <td>{{ info.get('warranty_period_required', 'No') }} {% if info.get('warranty_period_required') == 'Yes'
+                    %}({{ info.get('warranty_period_months') }} months){% endif %}</td>
+                <th>To be deducted Bill Payment:</th>
+                <td>{% if info.get('mode_of_ps') == 'To be deducted Bill Payment' %}Value: ₹{{
+                    "%.2f"|format(info.get('value_of_ps', 0.0)) }}{% else %}-{% endif %}</td>
+            </tr>
+            <tr>
+                <th>Installation Required:</th>
+                <td>{{ info.get('installation_required', 'No') }}</td>
+                <th>Installation Cert Enclosed:</th>
+                <td>{{ info.get('installation_certificate_enclosed', 'No') }}</td>
+            </tr>
+        </table>
+    </div>
+
+    <div style="page-break-inside: avoid;">
+        <div class="section-title">Supplier & Payment Details</div>
+        <table class="details-table" style="width: 100%; margin-bottom: 15px;">
+            <tr>
+                <th style="width: 25%">Supplier Name:</th>
+                <td style="width: 25%">{{ info.get('supplier_name', pr.financial_evaluations[0].vendor_name if
+                    pr.financial_evaluations else '-') }}</td>
+                <th style="width: 25%">Firm Name:</th>
+                <td style="width: 25%">{{ info.get('firm_name', '-') }}</td>
+            </tr>
+            <tr>
+                <th>Supplier GST No:</th>
+                <td>{{ info.get('supplier_gst', '-') }}</td>
+                <th>Account Number:</th>
+                <td class="bold">{{ info.get('account_number', '-') }}</td>
+            </tr>
+            <tr>
+                <th>Invoice No / Date:</th>
+                <td>{{ bp.invoice_number if bp else '-' }} / {{ bp.invoice_date.strftime('%d/%m/%Y') if (bp and
+                    bp.invoice_date) else '-' }}</td>
+                <th>Account Holder:</th>
+                <td>{{ info.get('account_holder_name', '-') }}</td>
+            </tr>
+            <tr>
+                <th>Invoice Amount:</th>
+                <td class="bold">₹{{ "%.2f"|format(info.get('invoice_amount', 0.0)) }}</td>
+                <th>Bank / Branch:</th>
+                <td>{{ info.get('bank_name', '-') }} · {{ info.get('branch_name', '-') }}</td>
+            </tr>
+            <tr>
+                <th>Bill No / Justification:</th>
+                <td>{{ bp.challan_number or '-' }} / {{ info.get('justification', '-') }}</td>
+                <th>IFSC Code:</th>
+                <td class="bold">{{ info.get('ifsc_code', '-') }}</td>
+            </tr>
+        </table>
+    </div>
+
+    <div style="page-break-inside: avoid;">
+        <div class="section-title">Stock Register Details (Department)</div>
+        <table class="details-table" style="width: 100%; margin-bottom: 15px;">
+            <tr>
+                <th style="width: 35%">Name of the Laboratory / Office:</th>
+                <td style="width: 65%" class="bold">{{ info.get('lab_office_name', '-') }}</td>
+            </tr>
+            <tr>
+                <th>Non-Consumable Register Volume & Page:</th>
+                <td>Volume: <strong>{{ info.get('non_consumable_vol', '-') }}</strong> · Page Number: <strong>{{
+                        info.get('non_consumable_page', '-') }}</strong></td>
+            </tr>
+            <tr>
+                <th>Consumable Register Volume & Page:</th>
+                <td>Volume: <strong>{{ info.get('consumable_vol', '-') }}</strong> · Page Number: <strong>{{
+                        info.get('consumable_page', '-') }}</strong></td>
+            </tr>
+        </table>
+    </div>
+
+    <div style="page-break-inside: avoid;">
+        <div class="section-title">Stores & Purchase Section (S&P Verification)</div>
+        <table class="details-table" style="width: 100%; margin-bottom: 15px;">
+            <tr>
+                <th style="width: 35%">Asset Register Volume & Page:</th>
+                <td style="width: 65%">Volume: <strong>{{ info.get('asset_register_volume', '-') }}</strong> · Page
+                    Number: <strong>{{ info.get('asset_register_page', '-') }}</strong></td>
+            </tr>
+            <tr>
+                <th>Received by Stores Section on:</th>
+                <td>{{ info.get('received_stores_date', '-') }}</td>
+            </tr>
+        </table>
+    </div>
+
+    <div style="page-break-inside: avoid;">
+        <div class="section-title">Bill Breakdown & Recommendation (Net Passed)</div>
+        <table class="details-table" style="width: 50%; margin-left: 0; margin-bottom: 25px;">
+            <tr>
+                <th>Total Accepted Items Value:</th>
+                <td style="text-align: right;">₹{{ "%.2f"|format(info.get('total_accepted_value', 0.0)) }}</td>
+            </tr>
+            <tr>
+                <th>PS Withheld (if any):</th>
+                <td style="text-align: right; color: red;">- ₹{{ "%.2f"|format(info.get('ps_withheld', 0.0)) }}</td>
+            </tr>
+            <tr>
+                <th>LD Imposed (if any):</th>
+                <td style="text-align: right; color: red;">- ₹{{ "%.2f"|format(info.get('ld_imposed', 0.0)) }}</td>
+            </tr>
+            <tr>
+                <th>Advance Paid (if any):</th>
+                <td style="text-align: right; color: red;">- ₹{{ "%.2f"|format(info.get('advance_paid', 0.0)) }}</td>
+            </tr>
+            <tr>
+                <th>LC Amount Released (if any):</th>
+                <td style="text-align: right;">₹{{ "%.2f"|format(info.get('lc_released', 0.0)) }}</td>
+            </tr>
+            <tr>
+                <th>Part Payment:</th>
+                <td style="text-align: right;">₹{{ "%.2f"|format(info.get('part_payment', 0.0)) }}</td>
+            </tr>
+            <tr style="background-color: #f1f5f9; border-top: 1.5px solid #334155;">
+                <th class="bold" style="color: #1a3a6b;">Net Payable Amount:</th>
+                <td class="bold" style="text-align: right; color: #1a3a6b;">₹{{ "%.2f"|format(info.get('net_amount',
+                    bp.bill_amount if bp else 0.0)) }}</td>
+            </tr>
+        </table>
+    </div>
+
+    <div style="page-break-inside: avoid; margin-top: 35px;">
+        <div class="section-title">Approvals and Signatures</div>
+        <table style="width: 100%; border: none; border-collapse: collapse;">
+            <tr style="border: none;">
+                <td
+                    style="width: 33%; text-align: center; border: none; padding-bottom: 5px; vertical-align: bottom; height: 50px;">
+                    {% if initiator_sig %}<img src="{{ initiator_sig }}"
+                        style="max-height: 45px; max-width: 120px; object-fit: contain;" />{% endif %}
+                </td>
+                <td
+                    style="width: 33%; text-align: center; border: none; padding-bottom: 5px; vertical-align: bottom; height: 50px;">
+                    {% if hod_sig %}<img src="{{ hod_sig }}"
+                        style="max-height: 45px; max-width: 120px; object-fit: contain;" />{% endif %}
+                </td>
+                <td
+                    style="width: 33%; text-align: center; border: none; padding-bottom: 5px; vertical-align: bottom; height: 50px;">
+                    {% if dr_ar_sp_sig %}<img src="{{ dr_ar_sp_sig }}"
+                        style="max-height: 45px; max-width: 120px; object-fit: contain;" />{% endif %}
+                </td>
+            </tr>
+            <tr style="border: none;">
+                <td
+                    style="width: 33%; text-align: center; border: none; border-top: 1px solid #333; padding-top: 5px; font-weight: bold; font-size: 8.5pt;">
+                    Purchase Initiator
+                </td>
+                <td
+                    style="width: 33%; text-align: center; border: none; border-top: 1px solid #333; padding-top: 5px; font-weight: bold; font-size: 8.5pt;">
+                    Head of the Department (HOD)
+                </td>
+                <td
+                    style="width: 33%; text-align: center; border: none; border-top: 1px solid #333; padding-top: 5px; font-weight: bold; font-size: 8.5pt;">
+                    Superintendent (S&P)
+                </td>
+            </tr>
+        </table>
+    </div>
+
+    <!-- ============================================== -->
+    <!-- FORM 9: MINUTES FOR PO CANCELLATION            -->
+    <!-- ============================================== -->
+    {% elif module == 'po_cancel' %}
+    <!-- Bilingual Institutional Header for PO Cancellation -->
+    <table style="width: 100%; border-collapse: collapse; margin-bottom: 5px; border: none;">
+        <tr style="border: none;">
+            <td style="width: 65px; padding: 0; border: none; vertical-align: middle;">
+                <img src="file://{{ storage_dir }}/NITLOGO.png"
+                    style="height: 60px; width: 60px; object-fit: contain;" />
+            </td>
+            <td style="text-align: center; padding: 0 0 0 10px; border: none; vertical-align: middle;">
+                <div
+                    style="font-size: 14pt; font-weight: bold; font-family: 'Times New Roman', Times, serif; margin: 0; line-height: 1.2;">
+                    राष्ट्रीय प्रौद्योगिकी संस्थान तिरुच्चिरापल्ली - 620015</div>
+                <div
+                    style="font-size: 11pt; font-weight: bold; font-family: 'Times New Roman', Times, serif; margin: 2px 0 0 0; line-height: 1.2;">
+                    NATIONAL INSTITUTE OF TECHNOLOGY, TIRUCHIRAPPALLI 620015</div>
+                <div
+                    style="font-size: 10pt; font-weight: bold; margin-top: 4px; line-height: 1.2; letter-spacing: 0.5px;">
+                    DEPARTMENT OF {{ pr.initiator.department.name|upper if (pr.initiator and pr.initiator.department)
+                    else '____________________' }}</div>
+            </td>
+        </tr>
+    </table>
+    <div
+        style="border-top: 2px double #000; border-bottom: 2px double #000; padding: 4px 0; margin-top: 5px; margin-bottom: 15px; text-align: center; font-weight: bold; font-size: 10.5pt;">
+        MINUTES OF THE PURCHASE COMMITTEE MEETING FOR PO CANCELLATION
+    </div>
+
+    <table class="details-table"
+        style="width: 100%; border-collapse: collapse; margin-bottom: 15px; border: 1px solid #333;">
+        {% set first_item = pr.items[0] if pr.items else none %}
+        <tr>
+            <td style="width: 35%; font-weight: bold; border: 1px solid #333; padding: 6px;">File No:</td>
+            <td style="width: 65%; border: 1px solid #333; padding: 6px;">{{ file_nos_str }}</td>
+        </tr>
+        <tr>
+            <td style="font-weight: bold; border: 1px solid #333; padding: 6px;">Name of the Department</td>
+            <td style="border: 1px solid #333; padding: 6px;">{{ pr.initiator.department.name if (pr.initiator and
+                pr.initiator.department) else 'Main Office' }}</td>
+        </tr>
+        <tr>
+            <td style="font-weight: bold; border: 1px solid #333; padding: 6px; vertical-align: top;">Name of the
+                Purchase Indentor</td>
+            <td style="border: 1px solid #333; padding: 6px; vertical-align: top;">
+                <table
+                    style="width: 100%; border: none; margin: 0; padding: 0; font-size: 9pt; border-collapse: collapse;">
+                    <tr style="border: none;">
+                        <td
+                            style="border: none; padding: 2px 0; font-weight: bold; width: 90px; background: transparent;">
+                            Name:</td>
+                        <td style="border: none; padding: 2px 0; background: transparent;">{{ pr.initiator.name }}</td>
+                    </tr>
+                    <tr style="border: none;">
+                        <td style="border: none; padding: 2px 0; font-weight: bold; background: transparent;">
+                            Designation:</td>
+                        <td style="border: none; padding: 2px 0; background: transparent;">{{ pr.initiator.designation
+                            or 'Faculty' }}</td>
+                    </tr>
+                    <tr style="border: none;">
+                        <td style="border: none; padding: 2px 0; font-weight: bold; background: transparent;">Contact:
+                        </td>
+                        <td style="border: none; padding: 2px 0; background: transparent;">{{ pr.initiator.email }}</td>
+                    </tr>
+                </table>
+            </td>
+        </tr>
+        <tr>
+            <td style="font-weight: bold; border: 1px solid #333; padding: 6px;">Name of the laboratory/office</td>
+            <td style="border: 1px solid #333; padding: 6px;">{{ pr.form_data.get('laboratory_office', '-') }}</td>
+        </tr>
+        <tr>
+            <td style="font-weight: bold; border: 1px solid #333; padding: 6px; vertical-align: top;">Source of fund
+            </td>
+            <td style="border: 1px solid #333; padding: 6px; line-height: 1.6;">
+                {% set selected_fund = pr.form_data.get('source_of_fund', '') %}
+                <span
+                    style="display: inline-block; width: 12px; height: 12px; border: 1px solid #333; margin-right: 4px; vertical-align: middle; text-align: center; line-height: 10px; font-weight: bold; font-size: 8pt; background-color: #fff;">{%
+                    if selected_fund == 'OH-35' %}✓{% endif %}</span> OH-35 /
+                <span
+                    style="display: inline-block; width: 12px; height: 12px; border: 1px solid #333; margin-right: 4px; vertical-align: middle; text-align: center; line-height: 10px; font-weight: bold; font-size: 8pt; background-color: #fff;">{%
+                    if selected_fund == 'OH-31' %}✓{% endif %}</span> OH-31 /
+                <span
+                    style="display: inline-block; width: 12px; height: 12px; border: 1px solid #333; margin-right: 4px; vertical-align: middle; text-align: center; line-height: 10px; font-weight: bold; font-size: 8pt; background-color: #fff;">{%
+                    if selected_fund == 'SW' %}✓{% endif %}</span> SW /
+                <span
+                    style="display: inline-block; width: 12px; height: 12px; border: 1px solid #333; margin-right: 4px; vertical-align: middle; text-align: center; line-height: 10px; font-weight: bold; font-size: 8pt; background-color: #fff;">{%
+                    if selected_fund == 'SEED' %}✓{% endif %}</span> SEED
+                <br />
+                <span
+                    style="display: inline-block; width: 12px; height: 12px; border: 1px solid #333; margin-right: 4px; vertical-align: middle; text-align: center; line-height: 10px; font-weight: bold; font-size: 8pt; background-color: #fff;">{%
+                    if selected_fund == 'Project code' %}✓{% endif %}</span> Project code: {{
+                pr.form_data.get('source_of_fund_project_code', '_______________') }} /
+                <span
+                    style="display: inline-block; width: 12px; height: 12px; border: 1px solid #333; margin-right: 4px; vertical-align: middle; text-align: center; line-height: 10px; font-weight: bold; font-size: 8pt; background-color: #fff;">{%
+                    if selected_fund == 'Others' %}✓{% endif %}</span> Others (Specify): {{
+                pr.form_data.get('source_of_fund_others', '_______________') }}
+            </td>
+        </tr>
+        <tr>
+            <td style="font-weight: bold; border: 1px solid #333; padding: 6px;">Estimated amount (incl.GST)</td>
+            <td style="border: 1px solid #333; padding: 6px; font-weight: bold; color: #1a3a6b;">Rs. {{
+                "%.2f"|format(grand_total) }}</td>
+        </tr>
+    </table>
+
+    <div style="font-weight: bold; margin-bottom: 5px; margin-top: 15px; font-size: 10pt;"><u>PO details:</u></div>
+    <table class="details-table"
+        style="width: 100%; border-collapse: collapse; border: 1px solid #333; margin-bottom: 15px;">
+        {% set awarded_vendor = pr.financial_evaluations|selectattr("is_awarded", "equalto", true)|first %}
+        <tr>
+            <td style="width: 35%; font-weight: bold; border: 1px solid #333; padding: 6px;">Purchase Order No and Date
+            </td>
+            <td style="width: 65%; border: 1px solid #333; padding: 6px;">{{ pr.form_data.get('po_number', 'NITT/PO/' ~
+                pr.id) }} &amp; {{ pr.po_approved_at.strftime('%d/%m/%Y') if pr.po_approved_at else '-' }}</td>
+        </tr>
+        <tr>
+            <td style="font-weight: bold; border: 1px solid #333; padding: 6px;">Purchase Order value</td>
+            <td style="border: 1px solid #333; padding: 6px; font-weight: bold;">Rs. {{
+                "%.2f"|format(awarded_vendor.quoted_amount) if awarded_vendor else "%.2f"|format(pr.amount) }}</td>
+        </tr>
+        <tr>
+            <td style="font-weight: bold; border: 1px solid #333; padding: 6px;">Mode of Purchase</td>
+            <td style="border: 1px solid #333; padding: 6px;">{{ pr.procurement.name if pr.procurement else '-' }}</td>
+        </tr>
+        <tr>
+            <td style="font-weight: bold; border: 1px solid #333; padding: 6px;">PO issued to (Company Name)</td>
+            <td style="border: 1px solid #333; padding: 6px;">{{ awarded_vendor.vendor_name if awarded_vendor else '-'
+                }}</td>
+        </tr>
+        <tr>
+            <td style="font-weight: bold; border: 1px solid #333; padding: 6px;">Name of the Item</td>
+            <td style="border: 1px solid #333; padding: 6px;">{{ pr.items|map(attribute='item_description')|join(', ')
+                }}</td>
+        </tr>
+        <tr>
+            <td style="font-weight: bold; border: 1px solid #333; padding: 6px;">Quantity</td>
+            <td style="border: 1px solid #333; padding: 6px;">{{ pr.items|map(attribute='quantity')|join(', ') }}</td>
+        </tr>
+        <tr>
+            <td style="font-weight: bold; border: 1px solid #333; padding: 6px;">Last Date of Delivery</td>
+            <td style="border: 1px solid #333; padding: 6px;">
+                {% set del_period = awarded_vendor.delivery_period if (awarded_vendor and
+                awarded_vendor.delivery_period) else (pr.items[0].delivery_period if (pr.items and
+                pr.items[0].delivery_period) else '-') %}
+                {% if pr.po_approved_at and del_period and del_period != '-' %}
+                {{ del_period }} days from PO date
+                {% else %}
+                {{ del_period }}
+                {% endif %}
+            </td>
+        </tr>
+    </table>
+
+    <table
+        style="width: 100%; border-collapse: collapse; margin-top: 15px; border: 1px solid #333; margin-bottom: 15px;">
+        <tr>
+            <th colspan="2"
+                style="text-align: center; font-weight: bold; background-color: #f5f8fa; color: #1a3a6b; border: 1px solid #333; padding: 6px;">
+                Reason for Cancellation of Purchase Order
+            </th>
+        </tr>
+        {% if pr.po_cancellations and pr.po_cancellations[0].reason %}
+        {% set reasons = pr.po_cancellations[0].reason.split('\n') %}
+        {% for r in reasons if r.strip() %}
+        <tr>
+            <td style="width: 8%; text-align: center; border: 1px solid #333; padding: 6px; font-weight: bold;">{{
+                loop.index }}.</td>
+            <td style="border: 1px solid #333; padding: 6px;">{{ r.strip() }}</td>
+        </tr>
+        {% endfor %}
+        {% else %}
+        <tr>
+            <td style="width: 8%; text-align: center; border: 1px solid #333; padding: 6px; font-weight: bold;">1.</td>
+            <td style="border: 1px solid #333; padding: 6px;">Supplier failed to deliver within the stipulated timeline
+                and defaults on contract terms.</td>
+        </tr>
+        {% endif %}
+    </table>
+
+    <div style="font-size: 9.5pt; line-height: 1.5; margin-top: 15px; margin-bottom: 15px; text-align: justify;">
+        Due to above mentioned reason, members of the purchase committee jointly recommend to cancel the purchase Order
+        issued to the vendor M/s <strong>{{ awarded_vendor.vendor_name if awarded_vendor else '____________________'
+            }}</strong> for the value of Rs. <strong>{{ "%.2f"|format(awarded_vendor.quoted_amount) if awarded_vendor
+            else "%.2f"|format(pr.amount) }}/-</strong> (Rupees <strong>{{ grand_total_words }}</strong> only).
+        <br /><br />
+        And recommends to reinitiate the purchase through <span
+            style="text-decoration: underline; font-weight: bold;">{{ pr.po_cancellations[0].reinitiation_method|upper
+            if pr.po_cancellations else 'DIRECT / GeM / LIMITED TENDER / CPPP' }}</span>.
+        <br /><br />
+        Hence the competent authority is requested to approve the cancellation of purchase order and reinitiate the
+        procurement. The Dean P&D office is requested to reallocate the sanctioned amount for the above mentioned File
+        No: <strong>{{ file_nos_str if file_nos_str != '-' else '_______________' }}</strong> to enable reinitiating the
+        procurement for the same item.
+    </div>
+
+    <table style="width: 100%; border-collapse: collapse; margin-top: 20px; border: 1px solid #333; font-size: 8.5pt;">
+        <thead>
+            <tr style="background-color: #f5f8fa;">
+                <th style="width: 8%; border: 1px solid #333; padding: 6px; text-align: center; color: #1a3a6b;">S.No
+                </th>
+                <th style="width: 42%; border: 1px solid #333; padding: 6px; text-align: left; color: #1a3a6b;">
+                    Authority / Member Role</th>
+                <th style="width: 50%; border: 1px solid #333; padding: 6px; text-align: left; color: #1a3a6b;">
+                    Signature &amp; Date</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td style="text-align: center; border: 1px solid #333; padding: 6px; font-weight: bold;">1)</td>
+                <td style="border: 1px solid #333; padding: 6px; font-weight: bold;">HoD, Chairperson</td>
+                <td style="border: 1px solid #333; padding: 6px; min-height: 40px; vertical-align: middle;">
+                    {% if hod_sig %}
+                    <div style="display: inline-block; vertical-align: middle;">
+                        <img src="{{ hod_sig }}" style="max-height: 30px;" /><br />
+                        <span style="font-size: 7.5pt; color: #555;">{{ hod_user.name if hod_user else '' }} (Date: {{
+                            hod_date_str }})</span>
+                    </div>
+                    {% else %}
+                    <span style="color: #999;">Pending Signature</span>
+                    {% endif %}
+                </td>
+            </tr>
+            <tr>
+                <td style="text-align: center; border: 1px solid #333; padding: 6px; font-weight: bold;">2)</td>
+                <td style="border: 1px solid #333; padding: 6px; font-weight: bold;">Purchase Initiator</td>
+                <td style="border: 1px solid #333; padding: 6px; min-height: 40px; vertical-align: middle;">
+                    {% if initiator_sig %}
+                    <div style="display: inline-block; vertical-align: middle;">
+                        <img src="{{ initiator_sig }}" style="max-height: 30px;" /><br />
+                        <span style="font-size: 7.5pt; color: #555;">{{ pr.initiator.name }} (Date: {{
+                            initiator_date_str }})</span>
+                    </div>
+                    {% else %}
+                    <span style="color: #999;">Pending Signature</span>
+                    {% endif %}
+                </td>
+            </tr>
+            <tr>
+                <td style="text-align: center; border: 1px solid #333; padding: 6px; font-weight: bold;">3)</td>
+                <td style="border: 1px solid #333; padding: 6px; font-weight: bold;">Dept.Faculty 1/ Technical expert
+                    nominated by HoD</td>
+                <td style="border: 1px solid #333; padding: 6px; min-height: 40px; vertical-align: middle;">
+                    {% if faculty1_sig %}
+                    <div style="display: inline-block; vertical-align: middle;">
+                        <img src="{{ faculty1_sig }}" style="max-height: 30px;" /><br />
+                        <span style="font-size: 7.5pt; color: #555;">{{ pr.faculty1.name if pr.faculty1 else '' }}
+                            (Date: {{ faculty1_date_str }})</span>
+                    </div>
+                    {% else %}
+                    <span style="color: #999;">Pending Signature</span>
+                    {% endif %}
+                </td>
+            </tr>
+            <tr>
+                <td style="text-align: center; border: 1px solid #333; padding: 6px; font-weight: bold;">4)</td>
+                <td style="border: 1px solid #333; padding: 6px; font-weight: bold;">Dept.Faculty 2/ Technical expert
+                    nominated by HoD</td>
+                <td style="border: 1px solid #333; padding: 6px; min-height: 40px; vertical-align: middle;">
+                    {% if faculty2_sig %}
+                    <div style="display: inline-block; vertical-align: middle;">
+                        <img src="{{ faculty2_sig }}" style="max-height: 30px;" /><br />
+                        <span style="font-size: 7.5pt; color: #555;">{{ pr.faculty2.name if pr.faculty2 else '' }}
+                            (Date: {{ faculty2_date_str }})</span>
+                    </div>
+                    {% else %}
+                    <span style="color: #999;">Pending Signature</span>
+                    {% endif %}
+                </td>
+            </tr>
+            <tr>
+                <td style="text-align: center; border: 1px solid #333; padding: 6px; font-weight: bold;">5)</td>
+                <td style="border: 1px solid #333; padding: 6px; font-weight: bold;">Faculty - Nominated by the Director
+                </td>
+                <td style="border: 1px solid #333; padding: 6px; min-height: 40px; vertical-align: middle;">
+                    {% if faculty3_sig %}
+                    <div style="display: inline-block; vertical-align: middle;">
+                        <img src="{{ faculty3_sig }}" style="max-height: 30px;" /><br />
+                        <span style="font-size: 7.5pt; color: #555;">{{ pr.faculty3.name if pr.faculty3 else '' }}
+                            (Date: {{ faculty3_date_str }})</span>
+                    </div>
+                    {% else %}
+                    <span style="color: #999;">Pending Signature</span>
+                    {% endif %}
+                </td>
+            </tr>
+            <tr>
+                <td style="text-align: center; border: 1px solid #333; padding: 6px; font-weight: bold;">6)</td>
+                <td style="border: 1px solid #333; padding: 6px; font-weight: bold;">
+                    DR/AR (S&P)<br />
+                    DR (R&C) for R&C
+                </td>
+                <td style="border: 1px solid #333; padding: 6px; min-height: 40px; vertical-align: middle;">
+                    {% if dr_ar_sp_sig %}
+                    <div style="display: inline-block; vertical-align: middle;">
+                        <img src="{{ dr_ar_sp_sig }}" style="max-height: 30px;" /><br />
+                        <span style="font-size: 7.5pt; color: #555;">Date: {{ dr_ar_sp_date_str }}</span>
+                    </div>
+                    {% else %}
+                    <span style="color: #999;">Pending Signature</span>
+                    {% endif %}
+                </td>
+            </tr>
+            <tr>
+                <td style="text-align: center; border: 1px solid #333; padding: 6px; font-weight: bold;">7)</td>
+                <td style="border: 1px solid #333; padding: 6px; font-weight: bold;">DR/AR (F&A)</td>
+                <td style="border: 1px solid #333; padding: 6px; min-height: 40px; vertical-align: middle;">
+                    {% if dr_ar_fa_sig %}
+                    <div style="display: inline-block; vertical-align: middle;">
+                        <img src="{{ dr_ar_fa_sig }}" style="max-height: 30px;" /><br />
+                        <span style="font-size: 7.5pt; color: #555;">Date: {{ dr_ar_fa_date_str }}</span>
+                    </div>
+                    {% else %}
+                    <span style="color: #999;">Pending Signature</span>
+                    {% endif %}
+                </td>
+            </tr>
+            <tr>
+                <td style="text-align: center; border: 1px solid #333; padding: 6px; font-weight: bold;">8)</td>
+                <td style="border: 1px solid #333; padding: 6px; font-weight: bold;">IA</td>
+                <td style="border: 1px solid #333; padding: 6px; min-height: 40px; vertical-align: middle;">
+                    {% if ia_sig %}
+                    <div style="display: inline-block; vertical-align: middle;">
+                        <img src="{{ ia_sig }}" style="max-height: 30px;" /><br />
+                        <span style="font-size: 7.5pt; color: #555;">Date: {{ ia_date_str }}</span>
+                    </div>
+                    {% else %}
+                    <span style="color: #999;">Pending Signature</span>
+                    {% endif %}
+                </td>
+            </tr>
+        </tbody>
+    </table>
+
+    <p class="italic" style="font-size: 8.5pt; margin-top: 15px;"><strong>Note:</strong> The department has to get the
+        approval of the competent authority as per DFPR through DDFS.</p>
+
+    <!-- ============================================== -->
+    <!-- MODULE 9: TECHNICAL COMPARATIVE STATEMENT      -->
+    <!-- ============================================== -->
+    {% elif module == 'tech_comparative' %}
+    <div class="section-title">Technical Bid Scrutiny / Scase-by-case Scrutiny</div>
+    <table class="data-table">
+        <thead>
+            <tr>
+                <th>S.No</th>
+                <th>Participated Bidder Name</th>
+                <th>Status of Scrutiny (Qualified / Disqualified)</th>
+                <th>Scrutiny Notes</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for te in pr.technical_evaluations %}
+            <tr>
+                <td>{{ loop.index }}</td>
+                <td class="bold">{{ te.vendor_name }}</td>
+                <td class="bold" style="color: {{ 'green' if te.is_qualified else 'red' }};">
+                    {{ 'QUALIFIED' if te.is_qualified else 'DISQUALIFIED' }}
+                </td>
+                <td>{{ te.remarks or 'Complies with all technical specification parameters' }}</td>
+            </tr>
+            {% else %}
+            <tr>
+                <td colspan="4" class="italic text-center">No bidders technical logs available.</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <div class="section-title">TSC Committee Signatures</div>
+    <table style="width: 100%; margin-top: 30px; border: none; border-collapse: collapse;">
+        <tr style="border: none;">
+            <td style="text-align: center; border: none;">
+                {% if initiator_sig %}<img src="{{ initiator_sig }}" style="max-height: 30px;" />{% endif %}
+                <div style="border-top: 1px solid #333; font-weight: bold; margin-top: 5px;">PI / Indentor</div>
+            </td>
+            <td style="text-align: center; border: none;">
+                {% if hod_sig %}<img src="{{ hod_sig }}" style="max-height: 30px;" />{% endif %}
+                <div style="border-top: 1px solid #333; font-weight: bold; margin-top: 5px;">HoD, Chairperson</div>
+            </td>
+            <td style="text-align: center; border: none;">
+                {% if faculty1_sig %}<img src="{{ faculty1_sig }}" style="max-height: 30px;" />{% endif %}
+                <div style="border-top: 1px solid #333; font-weight: bold; margin-top: 5px;">Expert 1</div>
+            </td>
+            <td style="text-align: center; border: none;">
+                {% if faculty3_sig %}<img src="{{ faculty3_sig }}" style="max-height: 30px;" />{% endif %}
+                <div style="border-top: 1px solid #333; font-weight: bold; margin-top: 5px;">Director Nominee</div>
+            </td>
+        </tr>
+    </table>
+
+    <!-- ============================================== -->
+    <!-- FORM 10: TECHNICAL EVALUATION MINUTES          -->
+    <!-- ============================================== -->
+    {% elif module == 'tech_minutes' %}
+    <table class="details-table">
+        <tr>
+            <th>Tender / Bid Reference</th>
+            <td class="bold">{{ pr.tender_reference_number or 'GeM Bid / CPPP' }}</td>
+            <th>Technical Bid Opening Date</th>
+            <td>{{ pr.date_of_tech_bid_opening if pr.date_of_tech_bid_opening else '-' }}</td>
+        </tr>
+        <tr>
+            <th>Department</th>
+            <td>{{ pr.initiator.department.name if (pr.initiator and pr.initiator.department) else 'Main Office' }}</td>
+            <th>No. of Bids Received</th>
+            <td class="bold">{{ pr.technical_evaluations|length }}</td>
+        </tr>
+    </table>
+
+    <div class="section-title">Technically Scrutinized Bidders</div>
+    <table class="data-table">
+        <thead>
+            <tr>
+                <th style="width: 10%">S.No</th>
+                <th style="width: 50%">Name of the bidder</th>
+                <th style="width: 40%">Status of Technical Scrutiny</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for te in pr.technical_evaluations %}
+            <tr>
+                <td>{{ loop.index }}</td>
+                <td class="bold">{{ te.vendor_name }}</td>
+                <td class="bold" style="color: {{ 'green' if te.is_qualified else 'red' }};">
+                    {{ 'QUALIFIED' if te.is_qualified else 'DISQUALIFIED' }}
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <div class="section-title">Bidders Disqualified Scrutiny Notes</div>
+    <table class="data-table">
+        <thead>
+            <tr>
+                <th style="width: 10%">S.No</th>
+                <th style="width: 50%">Name of the bidder</th>
+                <th style="width: 40%">Reasons for Disqualification</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for te in pr.technical_evaluations if not te.is_qualified %}
+            <tr>
+                <td>{{ loop.index }}</td>
+                <td class="bold">{{ te.vendor_name }}</td>
+                <td>{{ te.remarks or 'Failed to meet specified eligibility parameters.' }}</td>
+            </tr>
+            {% else %}
+            <tr>
+                <td colspan="3" class="italic text-center">No bidders disqualified. All passed scrutiny.</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <div class="section-title">Signatures of the Committee</div>
+    <table class="data-table">
+        <thead>
+            <tr>
+                <th>Member Role</th>
+                <th>Name</th>
+                <th>Signature</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td class="bold">HoD, Chairperson</td>
+                <td>{{ hod_user.name if hod_user else 'Chairperson' }}</td>
+                <td>{% if hod_sig %}<img src="{{ hod_sig }}" style="max-height: 25px;" />{% endif %}</td>
+            </tr>
+            <tr>
+                <td class="bold">Purchase Indentor / PI</td>
+                <td>{{ pr.initiator.name }}</td>
+                <td>{% if initiator_sig %}<img src="{{ initiator_sig }}" style="max-height: 25px;" />{% endif %}</td>
+            </tr>
+            <tr>
+                <td class="bold">Dept. Faculty 1 / Expert</td>
+                <td>{{ pr.faculty1.name if pr.faculty1 else 'Expert 1' }}</td>
+                <td>{% if faculty1_sig %}<img src="{{ faculty1_sig }}" style="max-height: 25px;" />{% endif %}</td>
+            </tr>
+            <tr>
+                <td class="bold">Faculty - Nominated by Director</td>
+                <td>{{ pr.faculty3.name if pr.faculty3 else 'Director Nominee' }}</td>
+                <td>{% if faculty3_sig %}<img src="{{ faculty3_sig }}" style="max-height: 25px;" />{% endif %}</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <!-- ============================================== -->
+    <!-- MODULE 11: PRICE COMPARATIVE STATEMENT         -->
+    <!-- ============================================== -->
+    {% elif module == 'price_comparative' %}
+    <div class="section-title">Price Scrutiny / Comparative Statement</div>
+    <table class="data-table">
+        <thead>
+            <tr>
+                <th style="width: 5%">S.No</th>
+                <th style="width: 40%">Bidders Name</th>
+                <th style="width: 20%">Total Quoted Price</th>
+                <th style="width: 15%">Rank Status</th>
+                <th style="width: 20%">Remarks</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for fe in pr.financial_evaluations %}
+            <tr style="{{ 'background-color: #e6f4ea;' if fe.ranking == 'L1' else '' }}">
+                <td>{{ loop.index }}</td>
+                <td class="bold">{{ fe.vendor_name }}</td>
+                <td class="bold">{{ fe.quoted_amount | format_inr }}</td>
+                <td class="bold">{{ fe.ranking }}</td>
+                <td>{{ fe.remarks or 'L1 bidder matches terms' if fe.ranking == 'L1' else '-' }}</td>
+            </tr>
+            {% else %}
+            <tr>
+                <td colspan="5" class="italic text-center">No bidders financial price logs available.</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <div class="section-title">Committee Verification Signatures</div>
+    <table style="width: 100%; margin-top: 30px; border: none; border-collapse: collapse;">
+        <tr style="border: none;">
+            <td style="text-align: center; border: none;">
+                {% if initiator_sig %}<img src="{{ initiator_sig }}" style="max-height: 30px;" />{% endif %}
+                <div style="border-top: 1px solid #333; font-weight: bold; margin-top: 5px;">PI / Indentor</div>
+            </td>
+            <td style="text-align: center; border: none;">
+                {% if hod_sig %}<img src="{{ hod_sig }}" style="max-height: 30px;" />{% endif %}
+                <div style="border-top: 1px solid #333; font-weight: bold; margin-top: 5px;">HoD, Chairperson</div>
+            </td>
+            <td style="text-align: center; border: none;">
+                {% if faculty1_sig %}<img src="{{ faculty1_sig }}" style="max-height: 30px;" />{% endif %}
+                <div style="border-top: 1px solid #333; font-weight: bold; margin-top: 5px;">Expert 1</div>
+            </td>
+        </tr>
+    </table>
+
+    <!-- ============================================== -->
+    <!-- MODULE 12: TECHNO-COMMERCIAL COMPARATIVE       -->
+    <!-- ============================================== -->
+    {% elif module == 'techno_comm_comparative' %}
+    <div class="section-title">Techno-Commercial Summary Scrutiny</div>
+    <table class="data-table">
+        <thead>
+            <tr>
+                <th style="width: 10%">S.No</th>
+                <th style="width: 40%">Bidder Name</th>
+                <th style="width: 25%">Technical Scrutiny Status</th>
+                <th style="width: 25%">Financial Bid / Rank</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for te in pr.technical_evaluations %}
+            {% set fe = pr.financial_evaluations|selectattr("vendor_name", "equalto", te.vendor_name)|first %}
+            <tr>
+                <td>{{ loop.index }}</td>
+                <td class="bold">{{ te.vendor_name }}</td>
+                <td class="bold" style="color: {{ 'green' if te.is_qualified else 'red' }};">
+                    {{ 'QUALIFIED' if te.is_qualified else 'DISQUALIFIED' }}
+                </td>
+                <td class="bold">
+                    {% if te.is_qualified and fe %}
+                    {{ fe.quoted_amount | format_inr }} · {{ fe.ranking }}
+                    {% else %}
+                    N/A (Disqualified)
+                    {% endif %}
+                </td>
+            </tr>
+            {% else %}
+            <tr>
+                <td colspan="4" class="italic text-center">No bidder evaluations available.</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <div class="section-title">Committee Verification Signatures</div>
+    <table style="width: 100%; margin-top: 30px; border: none; border-collapse: collapse;">
+        <tr style="border: none;">
+            <td style="text-align: center; border: none;">
+                {% if initiator_sig %}<img src="{{ initiator_sig }}" style="max-height: 30px;" />{% endif %}
+                <div style="border-top: 1px solid #333; font-weight: bold; margin-top: 5px;">PI / Indentor</div>
+            </td>
+            <td style="text-align: center; border: none;">
+                {% if hod_sig %}<img src="{{ hod_sig }}" style="max-height: 30px;" />{% endif %}
+                <div style="border-top: 1px solid #333; font-weight: bold; margin-top: 5px;">HoD, Chairperson</div>
+            </td>
+            <td style="text-align: center; border: none;">
+                {% if faculty1_sig %}<img src="{{ faculty1_sig }}" style="max-height: 30px;" />{% endif %}
+                <div style="border-top: 1px solid #333; font-weight: bold; margin-top: 5px;">Expert 1</div>
+            </td>
+        </tr>
+    </table>
+
+    <!-- ============================================== -->
+    <!-- MODULE 13: FINANCIAL APPROVAL (SINGLE BID)     -->
+    <!-- ============================================== -->
+    {% elif module == 'fin_approval_single' %}
+    <div class="section-title">Financial Scrutiny & Sanction Request</div>
+    <p>Financial approval is requested for the purchase of indented items from the successful L1 bidder listed below:
+    </p>
+
+    <table class="details-table">
+        <tr>
+            <th>Recommended Supplier</th>
+            <td class="bold">{{ pr.financial_evaluations[0].vendor_name if pr.financial_evaluations else 'Contracted OEM
+                / Supplier' }}</td>
+        </tr>
+        <tr>
+            <th>Total Sanction Value</th>
+            <td class="bold">{{ pr.amount | format_inr }}</td>
+        </tr>
+        <tr>
+            <th>Single Source Justification</th>
+            <td>{{ pr.single_bid_justification or 'Item is proprietary in nature or recommended as LPC/Single bidder GFR
+                155.' }}</td>
+        </tr>
+    </table>
+
+    <div class="section-title">Internal Audit Comments</div>
+    <p class="italic text-slate-500">"Scrutinized. The calculations are verified and the file is found inline with
+        financial limits. Recommended for approval."</p>
+
+    <div class="section-title">Financial Sanction Accorded By:</div>
+    <table style="width: 100%; margin-top: 30px; border: none; border-collapse: collapse;">
+        <tr style="border: none;">
+            <td style="width: 33%; text-align: center; border: none;">
+                {% if dean_sig %}<img src="{{ dean_sig }}" style="max-height: 35px;" />{% endif %}
+                <div style="border-top: 1px solid #333; font-weight: bold; margin-top: 10px;">Recommended (Dean P&D)
+                </div>
+            </td>
+            <td style="width: 33%; text-align: center; border: none;">
+                {% if ia_sig %}<img src="{{ ia_sig }}" style="max-height: 35px;" />{% endif %}
+                <div style="border-top: 1px solid #333; font-weight: bold; margin-top: 10px;">Internal Auditor (IA)
+                </div>
+            </td>
+            <td style="width: 33%; text-align: center; border: none;">
+                {% if director_sig %}<img src="{{ director_sig }}" style="max-height: 35px;" />{% endif %}
+                <div style="border-top: 1px solid #333; font-weight: bold; margin-top: 10px;">Approved (Director)</div>
+            </td>
+        </tr>
+    </table>
+
+    <!-- ============================================== -->
+    <!-- FORM 11: FINANCIAL APPROVAL (TWO BID SYSTEM)   -->
+    <!-- ============================================== -->
+    {% elif module == 'fin_approval_two' %}
+    <table class="details-table">
+        <tr>
+            <th>File No</th>
+            <td class="bold">{{ file_nos_str }}</td>
+            <th>Tender Reference</th>
+            <td class="bold">{{ pr.tender_reference_number or 'N/A' }}</td>
+        </tr>
+        <tr>
+            <th>Technical Bid Opening</th>
+            <td>{{ pr.date_of_tech_bid_opening if pr.date_of_tech_bid_opening else '-' }}</td>
+            <th>Financial Bid Opening</th>
+            <td>{{ pr.date_of_financial_bid_opening if pr.date_of_financial_bid_opening else '-' }}</td>
+        </tr>
+    </table>
+
+    <div class="section-title">Participated and Technically Qualified Scrutiny</div>
+    <table class="data-table">
+        <thead>
+            <tr>
+                <th>Bidder Name</th>
+                <th>Scrutiny Qualification Status</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for te in pr.technical_evaluations %}
+            <tr>
+                <td class="bold">{{ te.vendor_name }}</td>
+                <td class="bold" style="color: {{ 'green' if te.is_qualified else 'red' }};">
+                    {{ 'QUALIFIED' if te.is_qualified else 'DISQUALIFIED' }}
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <div class="section-title">Financial Bid Tabulation</div>
+    <table class="data-table">
+        <thead>
+            <tr>
+                <th>Bidder Name</th>
+                <th>Quoted Price</th>
+                <th>Rank Status</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for fe in pr.financial_evaluations %}
+            <tr style="{{ 'background-color: #e6f4ea;' if fe.ranking == 'L1' else '' }}">
+                <td class="bold">{{ fe.vendor_name }}</td>
+                <td class="bold">{{ fe.quoted_amount | format_inr }}</td>
+                <td class="bold">{{ fe.ranking }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <div class="section-title">Internal Audit (IA) Scrutiny Remarks</div>
+    <p class="italic text-slate-500">"Verified calculations, tender terms, and L1 bidder ranking. Found in order. Put up
+        for competent authority sanction."</p>
+
+    <div class="section-title">Financial Sanction Accorded By:</div>
+    <table style="width: 100%; margin-top: 30px; border: none; border-collapse: collapse;">
+        <tr style="border: none;">
+            <td style="width: 33%; text-align: center; border: none;">
+                {% if dean_sig %}<img src="{{ dean_sig }}" style="max-height: 35px;" />{% endif %}
+                <div style="border-top: 1px solid #333; font-weight: bold; margin-top: 10px;">Recommended (Dean P&D)
+                </div>
+            </td>
+            <td style="width: 33%; text-align: center; border: none;">
+                {% if ia_sig %}<img src="{{ ia_sig }}" style="max-height: 35px;" />{% endif %}
+                <div style="border-top: 1px solid #333; font-weight: bold; margin-top: 10px;">Internal Auditor (IA)
+                </div>
+            </td>
+            <td style="width: 33%; text-align: center; border: none;">
+                {% if director_sig %}<img src="{{ director_sig }}" style="max-height: 35px;" />{% endif %}
+                <div style="border-top: 1px solid #333; font-weight: bold; margin-top: 10px;">Approved (Director)</div>
+            </td>
+        </tr>
+    </table>
+
+    <!-- ============================================== -->
+    <!-- FORM 12: TENDER CANCELLATION                   -->
+    <!-- ============================================== -->
+    {% elif module == 'tender_cancel' %}
+    <table class="details-table">
+        <tr>
+            <th>Tender Reference No.</th>
+            <td class="bold">{{ pr.tender_reference_number or 'N/A' }}</td>
+            <th>Date of Tender</th>
+            <td>{{ pr.date_of_tender if pr.date_of_tender else '-' }}</td>
+        </tr>
+        <tr>
+            <th>Department</th>
+            <td>{{ pr.initiator.department.name if (pr.initiator and pr.initiator.department) else 'Main Office' }}</td>
+            <th>Estimated Value</th>
+            <td class="bold">₹{{ "%.2f"|format(pr.amount) }}</td>
+        </tr>
+    </table>
+
+    <div class="section-title">Reason for Tender Cancellation</div>
+    <p class="italic text-slate-700">"Due to insufficient qualified bids (less than three effective bids), bid defaults,
+        or administrative reasons, the committee recommends to cancel the tender and re-publish."</p>
+    <table class="details-table">
+        <tr>
+            <th>Primary Reason</th>
+            <td>No technically qualified bids were received / Administrative requirements not met.</td>
+        </tr>
+        <tr>
+            <th>Re-publication Method Preference</th>
+            <td class="bold">GeM Bidding / CPPP Open Tender</td>
+        </tr>
+    </table>
+
+    <div class="section-title">Committee Signatures</div>
+    <table class="data-table">
+        <thead>
+            <tr>
+                <th>Member Role</th>
+                <th>Name</th>
+                <th>Signature</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td class="bold">HoD, Chairperson</td>
+                <td>{{ hod_user.name if hod_user else 'Chairperson' }}</td>
+                <td>{% if hod_sig %}<img src="{{ hod_sig }}" style="max-height: 25px;" />{% endif %}</td>
+            </tr>
+            <tr>
+                <td class="bold">Purchase Initiator</td>
+                <td>{{ pr.initiator.name }}</td>
+                <td>{% if initiator_sig %}<img src="{{ initiator_sig }}" style="max-height: 25px;" />{% endif %}</td>
+            </tr>
+            <tr>
+                <td class="bold">Dept. Faculty 1 / Expert</td>
+                <td>{{ pr.faculty1.name if pr.faculty1 else 'Expert 1' }}</td>
+                <td>{% if faculty1_sig %}<img src="{{ faculty1_sig }}" style="max-height: 25px;" />{% endif %}</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <!-- ============================================== -->
+    <!-- ORIGINAL COMPREHENSIVE COMBINED LAYOUT         -->
+    <!-- ============================================== -->
+    {% else %}
+    <div class="section-title">Purchase Request General Details</div>
+    <table class="details-table">
+        <tr>
+            <th>Purchase Request ID</th>
+            <td>#{{ pr.id }}</td>
+            <th>ICR Number</th>
+            <td class="bold">{{ pr.icr_number or 'N/A' }}</td>
+        </tr>
+        <tr>
+            <th>Initiator Name</th>
+            <td>{{ pr.initiator.name if pr.initiator else 'N/A' }}</td>
+            <th>Department</th>
+            <td>{{ pr.initiator.department.name if (pr.initiator and pr.initiator.department) else 'Main Office' }}</td>
+        </tr>
+        <tr>
+            <th>Estimated Amount</th>
+            <td class="bold" style="color: #1a3a6b;">{{ pr.amount | format_inr }}</td>
+            <th>Procurement Method</th>
+            <td>{{ pr.procurement.name if pr.procurement else 'N/A' }}</td>
+        </tr>
+        <tr>
+            <th>Purchase Category</th>
+            <td>{{ pr.purchase_category.title if pr.purchase_category else 'N/A' }}</td>
+            <th>Purchase Type</th>
+            <td class="bold" style="text-transform: uppercase;">{{ pr.purchase_type or 'N/A' }}</td>
+        </tr>
+        <tr>
+            <th>EMD Requirement</th>
+            <td>{{ "%.2f"|format(pr.emd) if pr.emd is not none else "0.00" }}%</td>
+            <th>Performance Security</th>
+            <td>{{ "%.2f"|format(pr.performance_security) if pr.performance_security is not none else "0.00" }}%</td>
+        </tr>
+        <tr>
+            <th>Delivery Mode / Location</th>
+            <td>{{ pr.delivery_mode or 'N/A' }} / {{ pr.delivery_location or 'N/A' }}</td>
+            <th>Current Status</th>
+            <td class="bold" style="color: #1a3a6b;">{{ pr.current_status.upper() }}</td>
+        </tr>
+    </table>
+
+    <div class="section-title">Items Requested</div>
+    <table class="data-table">
+        <thead>
+            <tr>
+                <th style="width: 8%">S.No</th>
+                <th style="width: 55%">Item Description</th>
+                <th style="width: 12%" class="text-right">Quantity</th>
+                <th style="width: 25%" class="text-right">Estimated Cost</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in pr.items %}
+            <tr>
+                <td>{{ loop.index }}</td>
+                <td>{{ item.item_description }}</td>
+                <td class="text-right">{{ item.quantity or 1 }}</td>
+                <td class="text-right">{{ item.estimated_total | format_inr }}</td>
+            </tr>
+            {% endfor %}
+            <tr class="bold" style="background-color: #f5f8fa !important;">
+                <td colspan="3" class="text-right">Grand Total:</td>
+                <td class="text-right" style="color: #1a3a6b;">{{ pr.amount | format_inr }}</td>
+            </tr>
+        </tbody>
+    </table>
+
+    <div class="section-title">Compliance and Special Approvals</div>
+    <table class="details-table">
+        <tr>
+            <th>Basis of Estimate</th>
+            <td>{{ pr.basis_of_estimate_details or 'N/A' }}</td>
+            <th>Southern Region Service Centre</th>
+            <td>
+                {{ 'Yes' if pr.is_service_center_in_south else 'No' }}
+                {% if pr.is_service_center_in_south and pr.service_center_south_desc %}
+                <br /><span style="font-size: 8pt; color: #555;">({{ pr.service_center_south_desc }})</span>
+                {% endif %}
+            </td>
+        </tr>
+        <tr>
+            <th>Quantity Split Purchase</th>
+            <td>
+                {{ 'Yes' if pr.is_quantity_split else 'No' }}
+                {% if pr.is_quantity_split and pr.quantity_split_details %}
+                <br /><span style="font-size: 8pt; color: #555;">Reason: {{ pr.quantity_split_details }}</span>
+                {% endif %}
+            </td>
+            <th>Item Split Purchase</th>
+            <td>
+                {{ 'Yes' if pr.is_item_split else 'No' }}
+                {% if pr.is_item_split and pr.item_split_justification %}
+                <br /><span style="font-size: 8pt; color: #555;">Reason: {{ pr.item_split_justification }}</span>
+                {% endif %}
+            </td>
+        </tr>
+        <tr>
+            <th>Proprietary Exemption / MSE</th>
+            <td>
+                {{ 'Yes' if pr.exemption else 'No' }}
+                {% if pr.exemption and pr.exemption_remarks %}
+                <br /><span style="font-size: 8pt; color: #555;">Remarks: {{ pr.exemption_remarks }}</span>
+                {% endif %}
+            </td>
+            <th>Training Requirements</th>
+            <td>
+                {{ 'Yes' if pr.is_training_required else 'No' }}
+                {% if pr.is_training_required %}
+                <br /><span style="font-size: 8.5pt; color: #333;">
+                    Type: {{ pr.training_type or 'N/A' }}<br />
+                    Vendor: {{ pr.training_vendor or 'N/A' }}
+                </span>
+                {% endif %}
+            </td>
+        </tr>
+    </table>
+
+    <div class="section-title">Item-wise Specifications & Procurement Details</div>
+    {% for item in pr.items %}
+    <div style="margin-bottom: 12px; page-break-inside: avoid;">
+        <div
+            style="font-size: 9pt; font-weight: bold; color: #1a3a6b; background-color: #f5f8fa; padding: 4px 8px; border: 1px solid #ccc; border-bottom: none;">
+            Item {{ loop.index }}: {{ item.item_description }}
+        </div>
+        <table class="details-table" style="margin-bottom: 0;">
+            <tr>
+                <th>GST & Charges (%)</th>
+                <td>{{ "%.2f"|format(item.charges) if item.charges is not none else "0.00" }}%</td>
+                <th>Nature of Requirement</th>
+                <td>{{ item.requirement_type or 'N/A' }}</td>
+            </tr>
+            <tr>
+                <th>Warranty</th>
+                <td>{{ "%d"|format(item.warranty) if item.warranty is not none else "0" }} months</td>
+                <th>Delivery Period</th>
+                <td>{{ "%d"|format(item.delivery_period) if item.delivery_period is not none else "0" }} weeks</td>
+            </tr>
+            <tr>
+                <th>Installation Required</th>
+                <td>{{ 'Yes' if item.installation_required else 'No' }}</td>
+                <th>Site Readiness</th>
+                <td>
+                    {{ 'Yes' if item.site_readiness else 'No' }}
+                    {% if not item.site_readiness and item.site_readiness_remarks %}
+                    <br /><span style="font-size: 8pt; color: #555;">Remarks: {{ item.site_readiness_remarks }}</span>
+                    {% endif %}
+                </td>
+            </tr>
+            <tr>
+                <th>Availability in GeM</th>
+                <td>
+                    {{ item.availability or 'N/A' }}
+                    {% if item.availability_remarks %}
+                    <br /><span style="font-size: 8pt; color: #555;">Remarks: {{ item.availability_remarks }}</span>
+                    {% endif %}
+                </td>
+                <th>Present Stock</th>
+                <td>{{ item.present_stock or 'N/A' }}</td>
+            </tr>
+            <tr>
+                <th>Previous Reference File</th>
+                <td>{{ item.previous_file_no_reference or 'N/A' }}</td>
+                <th>Justification</th>
+                <td>{{ item.justification_for_procurement or 'N/A' }}</td>
+            </tr>
+            {% if item.gem_link %}
+            <tr>
+                <th>GeM Product Link</th>
+                <td colspan="3"><a href="{{ item.gem_link }}" style="color: #1a3a6b; text-decoration: underline;">{{
+                        item.gem_link }}</a></td>
+            </tr>
+            {% endif %}
+            {% if item.tech_specs_text %}
+            <tr>
+                <th>Technical Specifications</th>
+                <td colspan="3" style="font-family: monospace; white-space: pre-wrap; font-size: 8.5pt;">{{
+                    item.tech_specs_text }}</td>
+            </tr>
+            {% endif %}
+        </table>
+    </div>
+    {% endfor %}
+
+    {% if pr.tender_reference_number %}
+    <div class="section-title">Tendering Information</div>
+    <table class="details-table">
+        <tr>
+            <th>Tender Ref Number</th>
+            <td class="bold">{{ pr.tender_reference_number }}</td>
+            <th>Date of Tender</th>
+            <td>{{ pr.date_of_tender if pr.date_of_tender else 'N/A' }}</td>
+        </tr>
+        <tr>
+            <th>Tech Bid Opening</th>
+            <td>{{ pr.date_of_tech_bid_opening if pr.date_of_tech_bid_opening else 'N/A' }}</td>
+            <th>Financial Bid Opening</th>
+            <td>{{ pr.date_of_financial_bid_opening if pr.date_of_financial_bid_opening else 'N/A' }}</td>
+        </tr>
+        {% if pr.vendor_list_link %}
+        <tr>
+            <th>Vendor Link Document</th>
+            <td colspan="3"><a href="{{ pr.vendor_list_link }}" style="color: #1a3a6b; text-decoration: underline;">{{
+                    pr.vendor_list_link }}</a></td>
+        </tr>
+        {% endif %}
+    </table>
+    {% endif %}
+
+    {% if pr.commercial_evaluations %}
+    <div class="section-title">Commercial Bidders List</div>
+    <table class="data-table">
+        <thead>
+            <tr>
+                <th style="width: 10%">S.No</th>
+                <th style="width: 50%">Vendor Name</th>
+                <th style="width: 40%">Remarks</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for ce in pr.commercial_evaluations %}
+            <tr>
+                <td>{{ loop.index }}</td>
+                <td class="bold">{{ ce.vendor_name }}</td>
+                <td>{{ ce.remarks or '-' }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+
+    {% if pr.technical_evaluations %}
+    <div class="section-title">Technical Evaluation Status</div>
+    <table class="data-table">
+        <thead>
+            <tr>
+                <th style="width: 10%">S.No</th>
+                <th style="width: 50%">Vendor Name</th>
+                <th style="width: 20%">Tech Qualification</th>
+                <th style="width: 20%">Remarks</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for te in pr.technical_evaluations %}
+            <tr>
+                <td>{{ loop.index }}</td>
+                <td class="bold">{{ te.vendor_name }}</td>
+                <td class="bold" style="color: {{ 'green' if te.is_qualified else 'red' }};">
+                    {{ 'QUALIFIED' if te.is_qualified else 'DISQUALIFIED' }}
+                </td>
+                <td>{{ te.remarks or '-' }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+
+    {% if pr.lpc_remarks %}
+    <div class="section-title">Limited Purchase Committee Approval</div>
+    <table class="details-table">
+        <tr>
+            <th style="width: 25%">LPC Committee Members</th>
+            <td style="width: 25%">{{ pr.lpc_committee_members or 'N/A' }}</td>
+            <th style="width: 25%">Minutes Reference</th>
+            <td style="width: 25%">{{ pr.lpc_minutes_reference or 'N/A' }}</td>
+        </tr>
+        <tr>
+            <th>LPC Remarks / Decision</th>
+            <td colspan="3" style="font-style: italic;">{{ pr.lpc_remarks }}</td>
+        </tr>
+    </table>
+    {% endif %}
+
+    {% if pr.single_bid_justification %}
+    <div class="section-title">Single Bid Justification</div>
+    <table class="details-table">
+        <tr>
+            <th style="width: 25%">Justification</th>
+            <td colspan="3" style="font-style: italic;">{{ pr.single_bid_justification }}</td>
+        </tr>
+    </table>
+    {% endif %}
+
+    {% if pr.financial_evaluations %}
+    <div class="section-title">Price Comparative Statement</div>
+    <table class="data-table">
+        <thead>
+            <tr>
+                <th style="width: 5%">S.No</th>
+                <th style="width: 25%">Vendor Name</th>
+                <th style="width: 12%">Unit Price</th>
+                <th style="width: 10%">Taxes</th>
+                <th style="width: 15%">Total Quoted</th>
+                <th style="width: 10%">Delivery</th>
+                <th style="width: 10%">Warranty</th>
+                <th style="width: 5%">Rank</th>
+                <th style="width: 8%">Remarks</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for fe in pr.financial_evaluations %}
+            {% set is_l1 = fe.ranking == 'L1' %}
+            {% set is_l2 = fe.ranking == 'L2' %}
+            <tr style="{{ 'background-color: #e6f4ea;' if is_l1 else 'background-color: #fffde6;' if is_l2 else '' }}">
+                <td>{{ loop.index }}</td>
+                <td class="bold">
+                    {{ fe.vendor_name }}
+                    {% if is_l1 %} <span style="color: green; font-size: 7.5pt;">(L1)</span>{% endif %}
+                    {% if fe.is_awarded %} <span style="color: #1a3a6b; font-weight: bold; font-size: 7.5pt;">[★
+                        AWARDED]</span>{% endif %}
+                </td>
+                <td>{{ fe.unit_price | format_inr if fe.unit_price is not none else "-" }}</td>
+                <td>{{ "%.1f"|format(fe.taxes) if fe.taxes is not none else "0" }}%</td>
+                <td class="bold" style="color: #1a3a6b;">{{ fe.quoted_amount | format_inr }}</td>
+                <td>{{ fe.delivery_period if fe.delivery_period is not none else "-" }} weeks</td>
+                <td>{{ fe.warranty if fe.warranty is not none else "-" }} months</td>
+                <td class="bold" style="color: {{ 'green' if is_l1 else 'orange' if is_l2 else 'black' }}">{{ fe.ranking
+                    }}</td>
+                <td>{{ fe.remarks or '-' }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+
+    {% if pr.bill_passing %}
+    <div class="section-title">Purchase Bill Passing Certificate</div>
+    <table class="details-table">
+        <tr>
+            <th style="width: 25%">Invoice Number / Date</th>
+            <td style="width: 25%">{{ pr.bill_passing.invoice_number }} / {{ pr.bill_passing.invoice_date }}</td>
+            <th style="width: 25%">Challan Number / Date</th>
+            <td style="width: 25%">{{ pr.bill_passing.challan_number or 'N/A' }} / {{ pr.bill_passing.challan_date or
+                'N/A' }}</td>
+        </tr>
+        <tr>
+            <th>Passed Bill Amount</th>
+            <td class="bold" style="color: #1a3a6b;">{{ pr.bill_passing.bill_amount | format_inr }}</td>
+            <th>Passed GST Amount</th>
+            <td>{{ pr.bill_passing.gst_amount | format_inr }}</td>
+        </tr>
+        <tr>
+            <th>Payment Terms</th>
+            <td>{{ pr.bill_passing.payment_terms or 'N/A' }}</td>
+            <th>Remarks</th>
+            <td>{{ pr.bill_passing.remarks or 'N/A' }}</td>
+        </tr>
+    </table>
+    {% endif %}
+
+    {% if committee_sigs or (pr.faculty1_id or pr.faculty2_id or pr.faculty3_id) %}
+    <div class="section-title">Purchase Committee</div>
+    <table class="data-table">
+        <thead>
+            <tr>
+                <th style="width: 25%">Role</th>
+                <th style="width: 30%">Name</th>
+                <th style="width: 25%">Designation / Department</th>
+                <th style="width: 20%">Signature</th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td class="bold">Purchase Initiator</td>
+                <td>{{ pr.initiator.name if pr.initiator else 'N/A' }}</td>
+                <td>{{ pr.initiator.designation or 'Faculty' }} / {{ pr.initiator.department.name if (pr.initiator and
+                    pr.initiator.department) else 'N/A' }}</td>
+                <td>
+                    {% if initiator_sig %}
+                    <img src="{{ initiator_sig }}" style="max-height: 30px; max-width: 100px; object-fit: contain;" />
+                    {% else %}
+                    -
+                    {% endif %}
+                </td>
+            </tr>
+            {% if committee_sigs %}
+            {% for sig in committee_sigs %}
+            {% if pr.initiator and sig.name != pr.initiator.name %}
+            <tr>
+                <td class="bold">{{ sig.role or ('Committee Nominee ' ~ loop.index) }}</td>
+                <td>{{ sig.name }}</td>
+                <td>{{ sig.dept }}</td>
+                <td>
+                    {% if sig.signature_url %}
+                    <img src="{{ sig.signature_url }}"
+                        style="max-height: 30px; max-width: 100px; object-fit: contain;" />
+                    {% else %}
+                    -
+                    {% endif %}
+                </td>
+            </tr>
+            {% endif %}
+            {% endfor %}
+            {% else %}
+            {% if pr.faculty1 %}
+            <tr>
+                <td class="bold">Committee Member 1 (Dept Faculty)</td>
+                <td>{{ pr.faculty1.name }}</td>
+                <td>{{ pr.faculty1.designation or 'Faculty' }} / {{ pr.faculty1.department.name if
+                    pr.faculty1.department else 'N/A' }}</td>
+                <td>
+                    {% if faculty1_sig %}
+                    <img src="{{ faculty1_sig }}" style="max-height: 30px; max-width: 100px; object-fit: contain;" />
+                    {% else %}
+                    -
+                    {% endif %}
+                </td>
+            </tr>
+            {% endif %}
+            {% if pr.faculty2 %}
+            <tr>
+                <td class="bold">Committee Member 2 (Dept Faculty)</td>
+                <td>{{ pr.faculty2.name }}</td>
+                <td>{{ pr.faculty2.designation or 'Faculty' }} / {{ pr.faculty2.department.name if
+                    pr.faculty2.department else 'N/A' }}</td>
+                <td>
+                    {% if faculty2_sig %}
+                    <img src="{{ faculty2_sig }}" style="max-height: 30px; max-width: 100px; object-fit: contain;" />
+                    {% else %}
+                    -
+                    {% endif %}
+                </td>
+            </tr>
+            {% endif %}
+            {% if pr.faculty3 %}
+            <tr>
+                <td class="bold">Committee Member 3 (Director Nominee)</td>
+                <td>{{ pr.faculty3.name }}</td>
+                <td>{{ pr.faculty3.designation or 'Faculty' }} / {{ pr.faculty3.department.name if
+                    pr.faculty3.department else 'N/A' }}</td>
+                <td>
+                    {% if faculty3_sig %}
+                    <img src="{{ faculty3_sig }}" style="max-height: 30px; max-width: 100px; object-fit: contain;" />
+                    {% else %}
+                    -
+                    {% endif %}
+                </td>
+            </tr>
+            {% endif %}
+            {% endif %}
+        </tbody>
+    </table>
+    {% endif %}
+
+    {% if module != 'administrative_approval' %}
+    <div class="section-title">Approval and Action Log</div>
+    <table class="data-table" style="width: 100%; border-collapse: collapse;">
+        <thead>
+            <tr>
+                <th style="width: 5%; padding: 6px; text-align: center; vertical-align: top;">S.No</th>
+                <th style="width: 15%; padding: 6px; text-align: left; vertical-align: top;">Acted By</th>
+                <th style="width: 15%; padding: 6px; text-align: left; vertical-align: top;">Action / Status</th>
+                <th style="width: 40%; padding: 6px; text-align: left; vertical-align: top;">Remarks / Comments</th>
+                <th style="width: 12%; padding: 6px; text-align: center; vertical-align: top;">Signature</th>
+                <th style="width: 13%; padding: 6px; text-align: center; vertical-align: top;">Date &amp; Time</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for h in history_serialized %}
+            <tr>
+                <td style="text-align: center; vertical-align: top;">{{ loop.index }}</td>
+                <td class="bold" style="vertical-align: top;">{{ h.actor_name }}</td>
+                <td style="vertical-align: top;">{{ h.status }}</td>
+                <td style="font-style: italic; vertical-align: top; white-space: pre-wrap; word-break: break-word;">{{
+                    h.remarks or '-' }}</td>
+                <td style="text-align: center; vertical-align: top;">
+                    {% if h.signature_url %}
+                    <img src="{{ h.signature_url }}" style="max-height: 25px; max-width: 90px; object-fit: contain;" />
+                    {% else %}
+                    -
+                    {% endif %}
+                </td>
+                <td style="text-align: center; vertical-align: top;">{{ h.acted_at_str }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <table style="width: 100%; border: none; margin-top: 15px; page-break-inside: avoid; border-collapse: collapse;">
+        <!-- Row 1: Signature Images -->
+        <tr style="border: none;">
+            <td
+                style="width: 45%; text-align: center; border: none; padding: 0 0 5px 0; vertical-align: bottom; height: 50px;">
+                {% if initiator_sig %}
+                <img src="{{ initiator_sig }}"
+                    style="max-height: 45px; max-width: 130px; object-fit: contain; display: block; margin: 0 auto;" />
+                {% endif %}
+            </td>
+            <td style="width: 10%; border: none; padding: 0;"></td>
+            <td
+                style="width: 45%; text-align: center; border: none; padding: 0 0 5px 0; vertical-align: bottom; height: 50px;">
+                {% if sanction_authority_sig %}
+                <img src="{{ sanction_authority_sig }}"
+                    style="max-height: 45px; max-width: 130px; object-fit: contain; display: block; margin: 0 auto;" />
+                {% endif %}
+            </td>
+        </tr>
+        <!-- Row 2: Signature Lines & Names -->
+        <tr style="border: none;">
+            <td
+                style="width: 45%; text-align: center; border: none; border-top: 1.5px solid #333; padding-top: 6px; vertical-align: top;">
+                <div
+                    style="font-weight: bold; color: #1a3a6b; font-size: 9pt; text-transform: uppercase; letter-spacing: 0.5px;">
+                    Initiator Signature</div>
+                <div style="font-size: 8.5pt; color: #333; margin-top: 3px; font-weight: bold;">
+                    Date: {{ pr_created_at_str }}
+                </div>
+            </td>
+            <td style="width: 10%; border: none; padding: 0;"></td>
+            <td
+                style="width: 45%; text-align: center; border: none; border-top: 1.5px solid #333; padding-top: 6px; vertical-align: top;">
+                {% if sanction_authority_name and sanction_authority_date_str %}
+                <div
+                    style="font-weight: bold; color: #1a3a6b; font-size: 9pt; text-transform: uppercase; letter-spacing: 0.5px;">
+                    Sanctioning Authority ({{ sanction_authority_name }})</div>
+                <div style="font-size: 8.5pt; color: #333; margin-top: 3px; font-weight: bold;">
+                    Date: {{ sanction_authority_date_str }}
+                </div>
+                {% else %}
+                <div
+                    style="font-weight: bold; color: #1a3a6b; font-size: 9pt; text-transform: uppercase; letter-spacing: 0.5px;">
+                    Sanctioning Authority</div>
+                <div style="font-size: 8pt; color: #555; margin-top: 3px;">Date: ______________</div>
+                {% endif %}
+            </td>
+        </tr>
+    </table>
+    {% endif %}
+    {% endif %}
+
+    <div class="footer-note">
+        This document is system-generated by NIT Inventory on behalf of NIT Tiruchirappalli.
+    </div>
+
+</body>
+
+</html>
