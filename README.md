@@ -1,4 +1,4 @@
-# NIT Inventory — Institutional Resource & Inventory System
+# NIT Inventory
 **NIT Tiruchirappalli** | v1.0
 
 A full-stack procurement workflow, budget allocation, and asset tracking system built for academic departments and central administration.
