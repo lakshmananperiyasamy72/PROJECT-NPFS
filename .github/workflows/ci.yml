@@ -1,0 +1,107 @@
+name: NPFS CI
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend Tests & Migrations
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_test_password
+          POSTGRES_DB: nitinventory_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build backend CI image
+        run: docker build -f backend/Dockerfile -t npfs-backend-ci ./backend
+
+      - name: Bootstrap synthetic test DB, verify Alembic migrations, and run pytest
+        run: |
+          docker run --rm --network host \
+            -e DATABASE_URL=postgresql+asyncpg://postgres:ci_test_password@localhost:5432/nitinventory_test \
+            -e TEST_DATABASE_URL=postgresql+asyncpg://postgres:ci_test_password@localhost:5432/nitinventory_test \
+            -e JWT_SECRET=ci-ephemeral-jwt-secret-not-for-production \
+            -e STORAGE_PATH=/tmp/npfs_ci_storage \
+            -e RESET_DEMO_DATA=false \
+            npfs-backend-ci sh -c '
+              set -e
+              mkdir -p /tmp/npfs_ci_storage/qr /tmp/npfs_ci_storage/attachments /tmp/npfs_ci_storage/pdfs /tmp/npfs_ci_storage/aa_attachments /tmp/npfs_ci_storage/budget_attachments /tmp/npfs_ci_storage/signatures
+              python seed.py
+              alembic upgrade head
+              alembic current
+              python seed.py
+              alembic upgrade head
+              pip install --no-cache-dir -q pytest pytest-asyncio
+              set +e
+              pytest -v --tb=short 2>&1 | tee /tmp/pytest.log
+              rc=$?
+              if [ "$rc" -ne 0 ]; then
+                echo "=== Pytest failures ==="
+                grep -E "^(FAILED|ERROR) " /tmp/pytest.log | head -n 10 | while IFS= read -r line; do
+                  echo "::error title=PytestFailure::$line"
+                done
+              fi
+              exit "$rc"
+            '
+
+  frontend:
+    name: Frontend Lockfile Install & Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies and build production bundle
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+  docker:
+    name: Docker Compose & Image Build Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate Docker Compose configuration
+        run: docker compose config -q
+
+      - name: Build backend and frontend images
+        run: |
+          docker build -f backend/Dockerfile ./backend
+          docker build -f frontend/Dockerfile ./frontend
