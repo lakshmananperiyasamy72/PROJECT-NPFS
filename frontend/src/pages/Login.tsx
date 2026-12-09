@@ -44,16 +44,16 @@ export const LoginPage: React.FC = () => {
       <div className="login-ambient-orb orb-3" />
 
       {/* Main Content */}
-      <div className="w-full max-w-md relative z-10">
+      <div className="w-full max-w-md relative z-10 my-auto px-2 sm:px-0">
         {/* Header */}
-        <div className="text-center mb-6">
+        <div className="text-center mb-4 sm:mb-5">
           <img
             src="/NITLOGO.png"
             alt="NIT Logo"
-            className="w-20 h-20 object-contain mx-auto mb-4 drop-shadow-sm"
+            className="w-14 h-14 sm:w-16 sm:h-16 object-contain mx-auto mb-2.5 drop-shadow-sm"
           />
-          <h1 className="text-3xl font-bold text-[#1a3a6b]">
-            STORES AND PURCHASE MANAGEMENT{" "}
+          <h1 className="text-2xl sm:text-3xl font-bold text-[#1a3a6b] leading-tight">
+            STORES AND PURCHASE MANAGEMENT
           </h1>
 
           <p className="text-xs text-slate-500 mt-0.5">
