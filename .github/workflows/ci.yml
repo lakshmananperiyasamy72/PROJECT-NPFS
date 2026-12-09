@@ -59,7 +59,25 @@ jobs:
               python seed.py
               alembic upgrade head
               pip install --no-cache-dir -q pytest pytest-asyncio
-              pytest -v
+              set +e
+              pytest -v --tb=short 2>&1 | tee /tmp/pytest.log
+              rc=$?
+              if [ "$rc" -ne 0 ]; then
+                echo "=== Pytest failures ==="
+                python -c '
+with open("/tmp/pytest.log") as f:
+    text = f.read()
+marker = "=================================== FAILURES ==================================="
+tail = text.split(marker, 1)[-1] if marker in text else text[-3000:]
+for line in tail.splitlines()[:10]:
+    if line.strip():
+        print(f"::error title=PytestFailure::{line}")
+for line in text.splitlines():
+    if line.startswith(("FAILED ", "ERROR ")):
+        print(f"::error title=PytestSummary::{line}")
+'
+              fi
+              exit "$rc"
             '
 
   frontend:
