@@ -39,56 +39,28 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-          cache-dependency-path: backend/requirements.txt
+      - name: Build backend CI image
+        run: docker build -f backend/Dockerfile -t npfs-backend-ci ./backend
 
-      - name: Install WeasyPrint system dependencies
+      - name: Bootstrap synthetic test DB, verify Alembic migrations, and run pytest
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libcairo2 \
-            libpango-1.0-0 \
-            libpangocairo-1.0-0 \
-            libpangoft2-1.0-0 \
-            libffi-dev \
-            shared-mime-info
-          sudo apt-get install -y --no-install-recommends libgdk-pixbuf-2.0-0 \
-            || sudo apt-get install -y --no-install-recommends libgdk-pixbuf2.0-0
-
-      - name: Install backend dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install --no-cache-dir -r backend/requirements.txt
-          pip install --no-cache-dir pytest pytest-asyncio
-
-      - name: Bootstrap synthetic test DB and verify Alembic migrations
-        working-directory: backend
-        env:
-          DATABASE_URL: postgresql+asyncpg://postgres:ci_test_password@localhost:5432/nitinventory_test
-          TEST_DATABASE_URL: postgresql+asyncpg://postgres:ci_test_password@localhost:5432/nitinventory_test
-          JWT_SECRET: ci-ephemeral-jwt-secret-not-for-production
-          STORAGE_PATH: ${{ runner.temp }}/npfs_ci_storage
-          RESET_DEMO_DATA: "false"
-        run: |
-          mkdir -p "$STORAGE_PATH"/{qr,attachments,pdfs,aa_attachments,budget_attachments,signatures}
-          python seed.py
-          alembic upgrade head
-          alembic current
-          python seed.py
-          alembic upgrade head
-
-      - name: Run pytest regression suite
-        working-directory: backend
-        env:
-          DATABASE_URL: postgresql+asyncpg://postgres:ci_test_password@localhost:5432/nitinventory_test
-          TEST_DATABASE_URL: postgresql+asyncpg://postgres:ci_test_password@localhost:5432/nitinventory_test
-          JWT_SECRET: ci-ephemeral-jwt-secret-not-for-production
-          STORAGE_PATH: ${{ runner.temp }}/npfs_ci_storage
-        run: pytest -v
+          docker run --rm --network host \
+            -e DATABASE_URL=postgresql+asyncpg://postgres:ci_test_password@localhost:5432/nitinventory_test \
+            -e TEST_DATABASE_URL=postgresql+asyncpg://postgres:ci_test_password@localhost:5432/nitinventory_test \
+            -e JWT_SECRET=ci-ephemeral-jwt-secret-not-for-production \
+            -e STORAGE_PATH=/tmp/npfs_ci_storage \
+            -e RESET_DEMO_DATA=false \
+            npfs-backend-ci sh -c '
+              set -e
+              mkdir -p /tmp/npfs_ci_storage/qr /tmp/npfs_ci_storage/attachments /tmp/npfs_ci_storage/pdfs /tmp/npfs_ci_storage/aa_attachments /tmp/npfs_ci_storage/budget_attachments /tmp/npfs_ci_storage/signatures
+              python seed.py
+              alembic upgrade head
+              alembic current
+              python seed.py
+              alembic upgrade head
+              pip install --no-cache-dir -q pytest pytest-asyncio
+              pytest -v
+            '
 
   frontend:
     name: Frontend Lockfile Install & Build
