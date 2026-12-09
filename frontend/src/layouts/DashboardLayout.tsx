@@ -152,14 +152,14 @@ export const DashboardLayout: React.FC<{ children: React.ReactNode }> = ({
       className={`flex flex-col h-full sidebar-bg ${mobile ? "w-72" : collapsed ? "w-16" : "w-64"} transition-all duration-300`}
     >
       {/* Drawer header */}
-      <div className="flex items-center justify-between pl-5 pr-4 py-3 border-b border-slate-200 bg-white">
+      <div className="relative flex items-center justify-center px-4 py-3 border-b border-slate-200 bg-white">
         <span className="text-sm font-extrabold tracking-wider uppercase text-[#1a3a6b]">
           CONTROL PANEL
         </span>
         <button
           type="button"
           onClick={() => setMobileOpen(false)}
-          className="p-1 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors"
+          className="absolute right-4 p-1 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors"
           aria-label="Close navigation menu"
         >
           <X size={18} />
