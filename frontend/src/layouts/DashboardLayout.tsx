@@ -201,6 +201,8 @@ export const DashboardLayout: React.FC<{ children: React.ReactNode }> = ({
             }
           }
 
+          const Icon = item.icon;
+
           return (
             <Link
               key={item.href}
@@ -209,6 +211,7 @@ export const DashboardLayout: React.FC<{ children: React.ReactNode }> = ({
               className={`${active ? "nav-item-active" : "nav-item"} ${collapsed && !mobile ? "justify-center px-2" : ""}`}
               title={collapsed && !mobile ? item.label : undefined}
             >
+              <Icon size={18} className="shrink-0" />
               {!collapsed || mobile ? (
                 <span>{displayLabel}</span>
               ) : (
