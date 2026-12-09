@@ -1619,6 +1619,7 @@ async def upload_aa_attachment(
 @router.get("/{aa_id}/print")
 async def print_aa(
     aa_id: int,
+    download: bool = True,
     db: AsyncSession = Depends(get_db),
     user: User = Depends(get_current_user)
 ):
@@ -1666,11 +1667,22 @@ async def print_aa(
     if is_fallback:
         return HTMLResponse(
             content=html_content,
-            status_code=200
+            status_code=200,
+            headers={"Content-Disposition": "inline" if not download else "attachment"},
         )
 
+    from urllib.parse import quote
+    fallback_filename = filename.encode("ascii", "ignore").decode("ascii").replace('"', "")
+    disposition = "attachment" if download else "inline"
     return StreamingResponse(
         io.BytesIO(pdf_bytes),
         media_type="application/pdf",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'}
+        headers={
+            "Content-Disposition": (
+                f'{disposition}; filename="{fallback_filename}"; '
+                f"filename*=UTF-8''{quote(filename, safe='')}"
+            ),
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, no-store",
+        },
     )

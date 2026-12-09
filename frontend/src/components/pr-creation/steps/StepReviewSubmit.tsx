@@ -4,6 +4,7 @@ import type { PRCommonFormState, PRItemFormState } from '../../../types/prCreati
 import { PR_TERMS } from '../../../config/prCreationQuestions';
 import { formatCurrency, formatFileNo } from '../../../utils/format';
 import { useAuth } from '../../../context/AuthContext';
+import { DocumentActions } from '../../common/DocumentViewer';
 
 interface Props {
   files: BudgetFile[];
@@ -89,101 +90,45 @@ export const StepReviewSubmit: React.FC<Props> = ({
           {common.quotation_file ? (
             <div className="flex items-center justify-between p-2 bg-white rounded border border-slate-200 hover:shadow-sm transition-all">
               <span className="font-medium text-slate-700">📄 Basis of Estimation: {common.quotation_file.name}</span>
-              <a
-                href={URL.createObjectURL(common.quotation_file)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-blue-600 hover:text-blue-800 text-xs font-semibold underline"
-              >
-                View PDF
-              </a>
+              <DocumentActions source={common.quotation_file} name={common.quotation_file.name} compact />
             </div>
           ) : common.replicated_quotation_path ? (
             <div className="flex items-center justify-between p-2 bg-white rounded border border-slate-200 hover:shadow-sm transition-all">
               <span className="font-medium text-slate-700">📄 Basis of Estimation: [Replicated from Administrative Approval]</span>
-              <a
-                href={`/static/uploads/${common.replicated_quotation_path}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-blue-600 hover:text-blue-800 text-xs font-semibold underline"
-              >
-                View PDF
-              </a>
+              <DocumentActions source={`/static/uploads/${common.replicated_quotation_path}`} name="Basis of Estimation" compact />
             </div>
           ) : null}
           {isPac && (common.dept_pac_file ? (
             <div className="flex items-center justify-between p-2 bg-white rounded border border-slate-200 hover:shadow-sm transition-all">
               <span className="font-medium text-slate-700">📄 Department PAC: {common.dept_pac_file.name}</span>
-              <a
-                href={URL.createObjectURL(common.dept_pac_file)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-blue-600 hover:text-blue-800 text-xs font-semibold underline"
-              >
-                View PDF
-              </a>
+              <DocumentActions source={common.dept_pac_file} name={common.dept_pac_file.name} compact />
             </div>
           ) : common.replicated_dept_pac_path ? (
             <div className="flex items-center justify-between p-2 bg-white rounded border border-slate-200 hover:shadow-sm transition-all">
               <span className="font-medium text-slate-700">📄 Department PAC: [Replicated from Administrative Approval]</span>
-              <a
-                href={`/static/uploads/${common.replicated_dept_pac_path}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-blue-600 hover:text-blue-800 text-xs font-semibold underline"
-              >
-                View PDF
-              </a>
+              <DocumentActions source={`/static/uploads/${common.replicated_dept_pac_path}`} name="Department PAC Certificate" compact />
             </div>
           ) : null)}
           {isPac && (common.oem_pac_file ? (
             <div className="flex items-center justify-between p-2 bg-white rounded border border-slate-200 hover:shadow-sm transition-all">
               <span className="font-medium text-slate-700">📄 OEM PAC Certificate: {common.oem_pac_file.name}</span>
-              <a
-                href={URL.createObjectURL(common.oem_pac_file)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-blue-600 hover:text-blue-800 text-xs font-semibold underline"
-              >
-                View PDF
-              </a>
+              <DocumentActions source={common.oem_pac_file} name={common.oem_pac_file.name} compact />
             </div>
           ) : common.replicated_oem_pac_path ? (
             <div className="flex items-center justify-between p-2 bg-white rounded border border-slate-200 hover:shadow-sm transition-all">
               <span className="font-medium text-slate-700">📄 OEM PAC Certificate: [Replicated from Administrative Approval]</span>
-              <a
-                href={`/static/uploads/${common.replicated_oem_pac_path}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-blue-600 hover:text-blue-800 text-xs font-semibold underline"
-              >
-                View PDF
-              </a>
+              <DocumentActions source={`/static/uploads/${common.replicated_oem_pac_path}`} name="OEM PAC Certificate" compact />
             </div>
           ) : null)}
           {isPac && (common.oem_auth_file ? (
             <div className="flex items-center justify-between p-2 bg-white rounded border border-slate-200 hover:shadow-sm transition-all">
               <span className="font-medium text-slate-700">📄 OEM Authorization Certificate: {common.oem_auth_file.name}</span>
-              <a
-                href={URL.createObjectURL(common.oem_auth_file)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-blue-600 hover:text-blue-800 text-xs font-semibold underline"
-              >
-                View PDF
-              </a>
+              <DocumentActions source={common.oem_auth_file} name={common.oem_auth_file.name} compact />
             </div>
           ) : common.replicated_oem_auth_path ? (
             <div className="flex items-center justify-between p-2 bg-white rounded border border-slate-200 hover:shadow-sm transition-all">
               <span className="font-medium text-slate-700">📄 OEM Authorization Certificate: [Replicated from Administrative Approval]</span>
-              <a
-                href={`/static/uploads/${common.replicated_oem_auth_path}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-blue-600 hover:text-blue-800 text-xs font-semibold underline"
-              >
-                View PDF
-              </a>
+              <DocumentActions source={`/static/uploads/${common.replicated_oem_auth_path}`} name="OEM Authorization Certificate" compact />
             </div>
           ) : null)}
           {files.map((f) => {
@@ -194,51 +139,23 @@ export const StepReviewSubmit: React.FC<Props> = ({
                 {item.tech_specs_file ? (
                   <div className="flex items-center justify-between p-2 bg-white rounded border border-slate-200 hover:shadow-sm transition-all">
                     <span className="font-medium text-slate-700">📄 {f.item_name} Tech Specs: {item.tech_specs_file.name}</span>
-                    <a
-                      href={URL.createObjectURL(item.tech_specs_file)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-blue-600 hover:text-blue-800 text-xs font-semibold underline"
-                    >
-                      View PDF
-                    </a>
+                    <DocumentActions source={item.tech_specs_file} name={item.tech_specs_file.name} compact />
                   </div>
                 ) : item.replicated_tech_specs_path ? (
                   <div className="flex items-center justify-between p-2 bg-white rounded border border-slate-200 hover:shadow-sm transition-all">
                     <span className="font-medium text-slate-700">📄 {f.item_name} Tech Specs: [Replicated from Administrative Approval]</span>
-                    <a
-                      href={`/static/uploads/${item.replicated_tech_specs_path}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-blue-600 hover:text-blue-800 text-xs font-semibold underline"
-                    >
-                      View PDF
-                    </a>
+                    <DocumentActions source={`/static/uploads/${item.replicated_tech_specs_path}`} name="Technical Specification" compact />
                   </div>
                 ) : null}
                 {item.gem_nac_file ? (
                   <div className="flex items-center justify-between p-2 bg-white rounded border border-slate-200 hover:shadow-sm transition-all">
                     <span className="font-medium text-slate-700">📄 {f.item_name} GeM NAC: {item.gem_nac_file.name}</span>
-                    <a
-                      href={URL.createObjectURL(item.gem_nac_file)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-blue-600 hover:text-blue-800 text-xs font-semibold underline"
-                    >
-                      View PDF
-                    </a>
+                    <DocumentActions source={item.gem_nac_file} name={item.gem_nac_file.name} compact />
                   </div>
                 ) : item.replicated_gem_nac_path ? (
                   <div className="flex items-center justify-between p-2 bg-white rounded border border-slate-200 hover:shadow-sm transition-all">
                     <span className="font-medium text-slate-700">📄 {f.item_name} GeM NAC: [Replicated from Administrative Approval]</span>
-                    <a
-                      href={`/static/uploads/${item.replicated_gem_nac_path}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-blue-600 hover:text-blue-800 text-xs font-semibold underline"
-                    >
-                      View PDF
-                    </a>
+                    <DocumentActions source={`/static/uploads/${item.replicated_gem_nac_path}`} name="GeM Non-Availability Certificate" compact />
                   </div>
                 ) : null}
               </React.Fragment>

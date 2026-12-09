@@ -862,12 +862,12 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
                 <strong>Certified that:</strong>
               </p>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                <label style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', cursor: declEligibility ? 'default' : 'pointer', fontSize: '12.5px', color: '#000', lineHeight: '1.6' }}>
+                <label style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', cursor: 'pointer', fontSize: '12.5px', color: '#000', lineHeight: '1.6' }}>
                   <input
                     type="checkbox"
                     checked={declEligibility}
-                    onChange={(e) => { if (e.target.checked) setDeclEligibility(true); }}
-                    style={{ marginTop: '3px', flexShrink: 0, width: '14px', height: '14px', cursor: declEligibility ? 'default' : 'pointer' }}
+                    onChange={(e) => setDeclEligibility(e.target.checked)}
+                    style={{ marginTop: '3px', flexShrink: 0, width: '14px', height: '14px', cursor: 'pointer' }}
                     required
                   />
                   <span>
@@ -875,12 +875,12 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
                   </span>
                 </label>
 
-                <label style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', cursor: declDemandDivision ? 'default' : 'pointer', fontSize: '12.5px', color: '#000', lineHeight: '1.6' }}>
+                <label style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', cursor: 'pointer', fontSize: '12.5px', color: '#000', lineHeight: '1.6' }}>
                   <input
                     type="checkbox"
                     checked={declDemandDivision}
-                    onChange={(e) => { if (e.target.checked) setDeclDemandDivision(true); }}
-                    style={{ marginTop: '3px', flexShrink: 0, width: '14px', height: '14px', cursor: declDemandDivision ? 'default' : 'pointer' }}
+                    onChange={(e) => setDeclDemandDivision(e.target.checked)}
+                    style={{ marginTop: '3px', flexShrink: 0, width: '14px', height: '14px', cursor: 'pointer' }}
                     required
                   />
                   <span>

@@ -1,7 +1,8 @@
 import React from 'react';
-import { HelpCircle, Download, File } from 'lucide-react';
+import { HelpCircle, File } from 'lucide-react';
 import { PurchaseRequest } from '../../../types';
 import { PRFormViewer } from '../PRFormViewer';
+import { DocumentActions } from '../../common/DocumentViewer';
 
 interface PRDocumentsProps {
   pr: PurchaseRequest;
@@ -155,14 +156,10 @@ export const PRDocuments: React.FC<PRDocumentsProps> = ({
             <h3 className="text-sm font-bold text-slate-800 uppercase tracking-wide">Document Preview</h3>
             <p className="text-[10px] text-slate-500">Live preview of generated GFR form parameters.</p>
           </div>
-          <a
-            href={`/api/pr/${pr.id}/print?module=${selectedDocKey}`}
-            target="_blank"
-            rel="noreferrer"
-            className="flex items-center gap-1.5 text-xs bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 px-3 py-1.5 rounded transition font-bold"
-          >
-            <Download size={12} /> Download PDF
-          </a>
+          <DocumentActions
+            source={`/api/pr/${pr.id}/print?module=${selectedDocKey}`}
+            name={`${selectedDocKey} report.pdf`}
+          />
         </div>
 
         <div className="document-sheet shadow-md rounded-lg overflow-hidden bg-slate-100/50 p-2 sm:p-4">

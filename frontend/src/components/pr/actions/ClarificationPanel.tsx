@@ -5,6 +5,7 @@ import {
 import { prApi } from '../../../services/api';
 import { PRReferral } from '../../../types';
 import toast from 'react-hot-toast';
+import { DocumentActions } from '../../common/DocumentViewer';
 
 interface ClarificationPanelProps {
   pr: any;
@@ -120,11 +121,7 @@ function ClarificationItem({ item, index, me, prId, refetch, setActionLoading }:
                 "{item.query}"
               </p>
               {item.query_document_path && (
-                <a href={item.query_document_path} target="_blank" rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 text-[11px] text-violet-600 hover:text-violet-800 font-semibold mt-1">
-                  <FileText size={11} />
-                  Download Attachment ({item.query_document_path.split('.').pop()?.toUpperCase()})
-                </a>
+                <DocumentActions source={item.query_document_path} name="Clarification Query Attachment" className="mt-1" compact />
               )}
             </div>
 
@@ -142,10 +139,7 @@ function ClarificationItem({ item, index, me, prId, refetch, setActionLoading }:
                   {item.response}
                 </p>
                 {item.response_document_path && (
-                  <a href={item.response_document_path} target="_blank" rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 text-[11px] text-teal-700 hover:text-teal-900 font-semibold mt-1">
-                    <Download size={11} /> Download Reply Document
-                  </a>
+                  <DocumentActions source={item.response_document_path} name="Clarification Response Document" className="mt-1" compact />
                 )}
               </div>
             ) : isMyTurnToReply ? (

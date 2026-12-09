@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { QrCode, IndianRupee } from 'lucide-react';
 import { Asset } from '../../types';
 import { formatIndianNumber } from '../../utils/format';
+import { DocumentActions } from '../common/DocumentViewer';
 
 interface AssetTableProps {
   filteredAssets: Asset[];
@@ -64,9 +65,7 @@ export const AssetTable: React.FC<AssetTableProps> = ({ filteredAssets, conditio
                   View
                 </Link>
                 {asset.qr_code_url && (
-                  <a href={asset.qr_code_url} target="_blank" rel="noreferrer" className="text-slate-500 hover:text-[#1a3a6b]" title="View QR">
-                    <QrCode size={14} />
-                  </a>
+                  <DocumentActions source={asset.qr_code_url} name={`QR_${asset.asset_tag}.png`} compact />
                 )}
               </td>
             </tr>

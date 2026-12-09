@@ -5,6 +5,7 @@ import { PurchaseRequest, PRReferral } from '../../../types';
 import { useQuery } from '@tanstack/react-query';
 import { queryKeys } from '../../../config/queryKeys';
 import toast from 'react-hot-toast';
+import { DocumentActions } from '../../common/DocumentViewer';
 
 interface ReferralPanelProps {
   pr: PurchaseRequest;
@@ -89,15 +90,7 @@ function ReferralThreadItem({ referral, index }: { referral: PRReferral; index: 
                 "{referral.query}"
               </p>
               {referral.query_document_path && (
-                <a
-                  href={referral.query_document_path}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 text-[11px] text-indigo-600 hover:text-indigo-800 font-semibold mt-1"
-                >
-                  <FileText size={11} />
-                  Download Query Attachment ({referral.query_document_path.split('.').pop()?.toUpperCase()})
-                </a>
+                <DocumentActions source={referral.query_document_path} name="Consultation Query Attachment" className="mt-1" compact />
               )}
             </div>
 
@@ -115,15 +108,7 @@ function ReferralThreadItem({ referral, index }: { referral: PRReferral; index: 
                   {referral.response}
                 </p>
                 {referral.response_document_path && (
-                  <a
-                    href={referral.response_document_path}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 text-[11px] text-emerald-700 hover:text-emerald-900 font-semibold mt-1"
-                  >
-                    <FileText size={11} />
-                    Download Response Document ({referral.response_document_path.split('.').pop()?.toUpperCase()})
-                  </a>
+                  <DocumentActions source={referral.response_document_path} name="Consultation Response Document" className="mt-1" compact />
                 )}
               </div>
             ) : isPending ? (
@@ -238,10 +223,7 @@ export const ReferralPanel: React.FC<ReferralPanelProps> = ({
               </p>
               {activeReferral.query_document_path && (
                 <div className="pt-2">
-                  <a href={activeReferral.query_document_path} target="_blank" rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 text-xs text-indigo-600 hover:text-indigo-800 font-semibold">
-                    <Download size={12} /> Download Query Attachment ({activeReferral.query_document_path.split('.').pop()?.toUpperCase()})
-                  </a>
+                  <DocumentActions source={activeReferral.query_document_path} name="Consultation Query Attachment" compact />
                 </div>
               )}
             </div>
@@ -285,10 +267,7 @@ export const ReferralPanel: React.FC<ReferralPanelProps> = ({
               <p className="italic">"{activeReferral.query}"</p>
               {activeReferral.query_document_path && (
                 <div className="pt-2">
-                  <a href={activeReferral.query_document_path} target="_blank" rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 text-xs text-amber-700 hover:text-amber-900 font-semibold">
-                    <Download size={12} /> Download Query Attachment ({activeReferral.query_document_path.split('.').pop()?.toUpperCase()})
-                  </a>
+                  <DocumentActions source={activeReferral.query_document_path} name="Consultation Query Attachment" compact />
                 </div>
               )}
             </div>

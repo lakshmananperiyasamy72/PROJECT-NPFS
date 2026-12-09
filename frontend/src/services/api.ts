@@ -24,6 +24,47 @@ api.interceptors.response.use(
 
 export default api;
 
+export const documentUrl = (source: string, disposition: 'inline' | 'attachment' = 'inline') => {
+  const parsed = new URL(source, window.location.origin);
+  if (parsed.pathname.startsWith('/api/')) {
+    if (parsed.pathname === '/api/documents/file') {
+      parsed.searchParams.set('disposition', disposition);
+    } else if (parsed.pathname.endsWith('/print')) {
+      parsed.searchParams.set('download', disposition === 'attachment' ? 'true' : 'false');
+    }
+    return `${parsed.pathname}${parsed.search}`;
+  }
+
+  const path = `${parsed.pathname}${parsed.search}`;
+  return `/api/documents/file?path=${encodeURIComponent(path)}&disposition=${disposition}`;
+};
+
+export const documentsApi = {
+  read: (source: string, disposition: 'inline' | 'attachment' = 'inline') => {
+    const parsed = new URL(source, window.location.origin);
+    if (parsed.pathname.startsWith('/api/')) {
+      const params = Object.fromEntries(parsed.searchParams.entries());
+      if (parsed.pathname === '/api/documents/file') {
+        params.disposition = disposition;
+      } else if (parsed.pathname.endsWith('/print')) {
+        params.download = disposition === 'attachment' ? 'true' : 'false';
+      }
+      return api.get(parsed.pathname.slice('/api'.length), {
+        params,
+        responseType: 'blob',
+      });
+    }
+
+    return api.get('/documents/file', {
+      params: {
+        path: parsed.pathname,
+        disposition,
+      },
+      responseType: 'blob',
+    });
+  },
+};
+
 // Auth
 export const authApi = {
   login: (email: string, password: string) => api.post('/auth/login', { email, password }),

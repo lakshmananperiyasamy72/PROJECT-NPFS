@@ -5,6 +5,7 @@ import { REQUIREMENT_TYPES, isGemProcurement } from '../../../config/prCreationQ
 import { YesNoSelect } from '../YesNoSelect';
 import { formatCurrency, formatFileNo } from '../../../utils/format';
 import { useAuth } from '../../../context/AuthContext';
+import { DocumentActions } from '../../common/DocumentViewer';
 
 interface Props {
   files: BudgetFile[];
@@ -188,9 +189,7 @@ export const StepItemDetails: React.FC<Props> = ({
                     <div className="mt-1.5 text-xs text-blue-700 bg-blue-50/50 border border-blue-200 rounded px-2.5 py-1.5 flex items-center justify-between gap-1.5 w-full">
                       <span className="flex items-center gap-1.5">
                         <span>🔄 Replicated from Administrative Approval:</span>
-                        <a href={`/static/uploads/${item.replicated_gem_nac_path}`} target="_blank" rel="noopener noreferrer" className="font-semibold underline text-blue-800 hover:text-blue-900">
-                          View Certificate
-                        </a>
+                        <DocumentActions source={`/static/uploads/${item.replicated_gem_nac_path}`} name="GeM Non-Availability Certificate" compact />
                       </span>
                       <span className="text-[10px] text-slate-500 font-medium">(Upload a new file to override)</span>
                     </div>
@@ -242,9 +241,7 @@ export const StepItemDetails: React.FC<Props> = ({
                 <div className="mt-1.5 text-xs text-blue-700 bg-blue-50/50 border border-blue-200 rounded px-2.5 py-1.5 flex items-center justify-between gap-1.5 w-full">
                   <span className="flex items-center gap-1.5">
                     <span>🔄 Replicated from Administrative Approval:</span>
-                    <a href={`/static/uploads/${item.replicated_tech_specs_path}`} target="_blank" rel="noopener noreferrer" className="font-semibold underline text-blue-800 hover:text-blue-900">
-                      View Document
-                    </a>
+                    <DocumentActions source={`/static/uploads/${item.replicated_tech_specs_path}`} name="Technical Specification" compact />
                   </span>
                   <span className="text-[10px] text-slate-500 font-medium">(Upload a new file to override)</span>
                 </div>

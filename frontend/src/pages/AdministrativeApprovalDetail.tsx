@@ -2,13 +2,15 @@ import React, { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
-import { ArrowLeft, Loader2, CheckCircle2, XCircle, AlertCircle, Edit, Send, FileText } from 'lucide-react';
+import { ArrowLeft, Loader2, CheckCircle2, XCircle, AlertCircle, Edit, Send } from 'lucide-react';
+import { DocumentActions } from '../components/common/DocumentViewer';
 import { aaApi, budgetApi } from '../services/api';
 import { formatCurrency } from '../utils/format';
 import { useAuth } from '../context/AuthContext';
 import { AASummaryTable } from '../components/aa/detail/AASummaryTable';
 import { SearchableSelect } from '../components/common/SearchableSelect';
 import { RemarksCell } from '../components/common/RemarksCell';
+import { documentUrl } from '../services/api';
 
 export const AdministrativeApprovalDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -235,16 +237,11 @@ export const AdministrativeApprovalDetailPage: React.FC = () => {
           </div>
         </div>
         
-        {/* PDF Download Button */}
-        <button
-          onClick={() => {
-            const absoluteUrl = `${window.location.origin}/api/administrative-approvals/${aa.id}/print`;
-            window.open(absoluteUrl, '_blank');
-          }}
-          className="flex items-center gap-1.5 text-xs text-white bg-indigo-600 hover:bg-indigo-700 px-4 py-2 rounded-lg font-bold shadow transition-all shrink-0"
-        >
-          <FileText size={14} /> Download PDF Report
-        </button>
+        <DocumentActions
+          source={`/api/administrative-approvals/${aa.id}/print`}
+          name="Administrative Approval Report.pdf"
+          className="shrink-0"
+        />
       </div>
 
       {/* Completion Banner */}
@@ -466,7 +463,7 @@ export const AdministrativeApprovalDetailPage: React.FC = () => {
                         <td className="px-3 py-2 border border-slate-200">
                           {h.signature_url ? (
                             <img
-                              src={h.signature_url.startsWith('http') ? h.signature_url : `${window.location.origin}${h.signature_url}`}
+                              src={documentUrl(h.signature_url)}
                               alt="Signature"
                               className="h-8 max-w-[80px] object-contain"
                             />

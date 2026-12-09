@@ -2,6 +2,7 @@ import React from 'react';
 import { Award } from 'lucide-react';
 import { PurchaseRequest } from '../../types';
 import { RemarksCell } from '../common/RemarksCell';
+import { DocumentActions } from '../common/DocumentViewer';
 
 interface PRItemsTableProps {
   pr: PurchaseRequest;
@@ -66,14 +67,7 @@ export const PRItemsTable: React.FC<PRItemsTableProps> = ({ pr, formatCurrency }
                     {doc.original_name}
                   </span>
                 </div>
-                <a
-                  href={doc.path}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="btn-secondary text-xs py-1.5 px-3 border-blue-200 text-blue-600 hover:bg-blue-50 shrink-0 font-semibold"
-                >
-                  View PDF
-                </a>
+                <DocumentActions source={doc.path} name={doc.original_name || 'PR Attachment'} compact />
               </div>
             ))}
           </div>

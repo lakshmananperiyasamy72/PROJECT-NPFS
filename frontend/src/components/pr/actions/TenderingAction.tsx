@@ -6,6 +6,7 @@ import { prApi } from '../../../services/api';
 import { formatCurrency } from '../../../utils/format';
 import { PurchaseRequest } from '../../../types';
 import toast from 'react-hot-toast';
+import { DocumentActions } from '../../common/DocumentViewer';
 
 interface TenderingActionProps {
   pr: PurchaseRequest;
@@ -163,7 +164,7 @@ export const TenderingAction: React.FC<TenderingActionProps> = ({
     if (
       phaseName === 'Tendering' &&
       pr.flow?.step_order === 1 &&
-      (pr.flow?.expected_role_name === 'Superintendent' || pr.flow?.step_type === 'da_assigner')
+      (pr.flow?.expected_role_value === 'superintendent' || pr.flow?.expected_role_name === 'Superintendent' || pr.flow?.step_type === 'da_assigner')
     ) {
       prApi.getDealingAssistants().then(res => setDaList(res.data)).catch(() => {});
     }
@@ -408,7 +409,7 @@ export const TenderingAction: React.FC<TenderingActionProps> = ({
     <>
 
       {/* Dealing Assistant Form */}
-      {pr.flow?.expected_role_name === 'Dealing Assistant' && (
+      {(pr.flow?.expected_group === 'verifier_da' || pr.flow?.expected_role_value === 'dealing_assistant' || pr.flow?.expected_role_name === 'Dealing Assistant') && (
         <div className="space-y-4 bg-white p-5 border border-slate-200 rounded-xl shadow-sm animate-fadeIn text-left">
           <h4 className="text-sm font-bold text-[#1a3a6b] border-b border-slate-100 pb-1.5 flex justify-between items-center">
             <span>Register Tender Details</span>
@@ -883,7 +884,7 @@ export const TenderingAction: React.FC<TenderingActionProps> = ({
                     {/* Saved files from server */}
                     {pr.documents?.filter((d: any) => d.doc_key === 'amendment_document').map((d: any) => (
                       <div key={d.id} className="flex items-center justify-between text-[10px] bg-slate-50 border border-slate-200 rounded px-2 py-1">
-                        <a href={d.path} target="_blank" rel="noopener noreferrer" className="text-slate-700 hover:underline truncate max-w-[85%]">{d.original_name}</a>
+                        <DocumentActions source={d.path} name={d.original_name || 'Tender Amendment'} compact />
                       </div>
                     ))}
 
@@ -1125,7 +1126,7 @@ export const TenderingAction: React.FC<TenderingActionProps> = ({
       )}
 
       {/* Superintendent / Consultant / General Review Form */}
-      {pr.flow?.expected_role_name !== 'Dealing Assistant' && (pr.flow?.step_order ?? 0) >= 3 && (
+      {!(pr.flow?.expected_group === 'verifier_da' || pr.flow?.expected_role_value === 'dealing_assistant' || pr.flow?.expected_role_name === 'Dealing Assistant') && (pr.flow?.step_order ?? 0) >= 3 && (
         <div className="space-y-4 bg-white p-4 border border-blue-200 rounded shadow-sm text-left">
           <h4 className="text-sm font-bold text-slate-800 uppercase tracking-wide">
             {isAfterBiddingRegistry ? "Review Tender Details & Bidders" : "Review Scheduled Tender"}
@@ -1214,9 +1215,7 @@ export const TenderingAction: React.FC<TenderingActionProps> = ({
                     <span className="font-bold text-slate-600">
                       {getDocLabel(doc.doc_key)}:
                     </span>
-                    <a href={doc.path} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline flex items-center gap-1 font-semibold">
-                      {doc.original_name}
-                    </a>
+                    <DocumentActions source={doc.path} name={doc.original_name || getDocLabel(doc.doc_key)} compact />
                   </div>
                 ))
               ) : (
