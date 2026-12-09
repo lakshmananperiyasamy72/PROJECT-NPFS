@@ -621,6 +621,16 @@ export const DashboardPage: React.FC = () => {
     })
     : [];
 
+  // Stores-only Received Orders: purchase indents whose current workflow step routes them to Stores
+  const isStoresUser = isRole('verifier_sp');
+  const receivedOrders = isStoresUser
+    ? scopedPRs.filter(
+        (pr: PurchaseRequest) =>
+          !['completed', 'rejected', 'cancelled'].includes(pr.current_status) &&
+          pr.flow?.expected_group === 'verifier_sp'
+      )
+    : [];
+
   return (
     <div className="space-y-6">
       {/* Welcome Banner */}
@@ -655,6 +665,91 @@ export const DashboardPage: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* Stores-only Received Orders */}
+      {isStoresUser && !selectedStage && (
+        <div className="bg-white border border-slate-200 rounded-xl shadow-sm text-left overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-200 bg-slate-50/80 flex items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-slate-800 uppercase tracking-wider">Received Orders</h3>
+              <p className="text-xs text-slate-500 font-medium mt-0.5">
+                Purchase indents currently routed to Stores &amp; Purchase.
+              </p>
+            </div>
+            <span className="text-[10px] text-slate-600 font-bold bg-slate-200/70 px-2.5 py-1 rounded-full whitespace-nowrap">
+              {receivedOrders.length} {receivedOrders.length === 1 ? 'Order' : 'Orders'}
+            </span>
+          </div>
+
+          {receivedOrders.length === 0 ? (
+            <div className="p-6 text-center text-xs text-slate-500 font-medium">
+              No purchase indents currently routed to Stores.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50/50 text-[10px] font-extrabold text-slate-500 uppercase tracking-wider">
+                    <th className="py-3 px-4">ICR Number</th>
+                    <th className="py-3 px-4">Department</th>
+                    <th className="py-3 px-4">Amount</th>
+                    <th className="py-3 px-4">Current Stage</th>
+                    <th className="py-3 px-4">Pending With</th>
+                    <th className="py-3 px-4 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-xs">
+                  {receivedOrders.map((pr: PurchaseRequest) => {
+                    const isPendingMyAction = pr.flow?.expected_user_id
+                      ? pr.flow.expected_user_id === user?.id
+                      : pr.flow?.expected_group === 'verifier_sp' && isStoresUser;
+
+                    return (
+                      <tr
+                        key={pr.id}
+                        className={isPendingMyAction ? 'bg-rose-50/40 hover:bg-rose-50/70 transition-colors' : 'hover:bg-slate-50/80 transition-colors'}
+                      >
+                        <td className="py-3 px-4 font-bold text-slate-800 whitespace-nowrap">
+                          <div className="flex items-center gap-2">
+                            <span>{pr.icr_number || `#PR-${pr.id}`}</span>
+                            {isPendingMyAction && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-rose-100 text-rose-700 border border-rose-200">
+                                Pending My Action
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 text-slate-600 font-medium">
+                          {pr.initiator?.department?.name || 'Central Office'}
+                        </td>
+                        <td className="py-3 px-4 font-bold text-slate-800 whitespace-nowrap">
+                          {formatCurrency(pr.amount)}
+                        </td>
+                        <td className="py-3 px-4 text-slate-700 font-medium">
+                          {pr.flow?.phase_name || pr.current_status}
+                          {pr.flow?.step_order ? ` (Step ${pr.flow.step_order})` : ''}
+                        </td>
+                        <td className="py-3 px-4 text-slate-600 font-medium">
+                          {pr.flow?.expected_user_name || pr.flow?.expected_role_name || 'Stores & Purchase'}
+                        </td>
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          <Link
+                            to={`/pr/${pr.id}`}
+                            className="inline-flex items-center gap-1 text-xs font-bold text-[#1a3a6b] hover:text-[#12294d] hover:underline"
+                          >
+                            Open Request
+                            <ChevronRight size={14} />
+                          </Link>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
 
       {!selectedStage ? (
         <div className="space-y-4 text-left">
