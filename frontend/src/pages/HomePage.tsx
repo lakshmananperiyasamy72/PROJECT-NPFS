@@ -84,7 +84,7 @@ export const HomePage: React.FC = () => {
             />
             <div>
               <p className="text-[11px] font-bold tracking-widest uppercase text-slate-500">
-                NATIONAL INSTITUTE OF TECHNOLOGY TIRUCHIRAPPALLI
+                NATIONAL INSTITUTE OF TECHNOLOGY, TIRUCHIRAPPALLI
               </p>
               <h1 className="text-2xl sm:text-3xl font-extrabold text-[#1a3a6b] tracking-tight mt-1 leading-tight">
                 STORES AND PURCHASE MANAGEMENT
