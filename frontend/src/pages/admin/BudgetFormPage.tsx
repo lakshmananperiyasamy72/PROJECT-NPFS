@@ -407,13 +407,13 @@ export const BudgetFormPage: React.FC = () => {
                 next.set('mode', 'reallocate');
                 setSearchParams(next, { replace: true });
               }}
-              className={`px-3.5 py-2 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all ${
+              className={`group px-3.5 py-2 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all ${
                 isReallocateMode
                   ? 'bg-[#1a3a6b] text-white shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              <RefreshCw size={14} /> Re-allocation (Previous Financial Year Files)
+              <RefreshCw size={14} className={`transition-transform duration-300 ${isReallocateMode ? 'rotate-180' : 'group-hover:rotate-180'}`} /> Re-allocation (Previous Financial Year Files)
             </button>
           </div>
         )}
