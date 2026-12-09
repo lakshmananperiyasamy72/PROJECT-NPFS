@@ -965,9 +965,9 @@ export const BudgetReallocationPanel: React.FC = () => {
               <button
                 type="button"
                 onClick={() => refetch()}
-                className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 flex items-center gap-1.5"
+                className="group px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 flex items-center gap-1.5"
               >
-                <RefreshCw size={13} className={isFetching ? 'animate-spin' : ''} /> Refresh
+                <RefreshCw size={13} className={`transition-transform duration-300 ${isFetching ? 'rotate-180' : 'group-hover:rotate-180'}`} /> Refresh
               </button>
               <button
                 type="button"
