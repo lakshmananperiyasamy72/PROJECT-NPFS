@@ -6,6 +6,7 @@ import { prApi } from '../../../services/api';
 import { formatCurrency } from '../../../utils/format';
 import { PurchaseRequest } from '../../../types';
 import toast from 'react-hot-toast';
+import { DocumentActions } from '../../common/DocumentViewer';
 
 interface TenderingActionProps {
   pr: PurchaseRequest;
@@ -883,7 +884,7 @@ export const TenderingAction: React.FC<TenderingActionProps> = ({
                     {/* Saved files from server */}
                     {pr.documents?.filter((d: any) => d.doc_key === 'amendment_document').map((d: any) => (
                       <div key={d.id} className="flex items-center justify-between text-[10px] bg-slate-50 border border-slate-200 rounded px-2 py-1">
-                        <a href={d.path} target="_blank" rel="noopener noreferrer" className="text-slate-700 hover:underline truncate max-w-[85%]">{d.original_name}</a>
+                        <DocumentActions source={d.path} name={d.original_name || 'Tender Amendment'} compact />
                       </div>
                     ))}
 
@@ -1214,9 +1215,7 @@ export const TenderingAction: React.FC<TenderingActionProps> = ({
                     <span className="font-bold text-slate-600">
                       {getDocLabel(doc.doc_key)}:
                     </span>
-                    <a href={doc.path} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline flex items-center gap-1 font-semibold">
-                      {doc.original_name}
-                    </a>
+                    <DocumentActions source={doc.path} name={doc.original_name || getDocLabel(doc.doc_key)} compact />
                   </div>
                 ))
               ) : (

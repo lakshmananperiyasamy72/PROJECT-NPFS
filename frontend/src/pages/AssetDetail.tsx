@@ -1,12 +1,13 @@
 import React from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { assetsApi } from '../services/api';
+import { assetsApi, documentUrl } from '../services/api';
 import { queryKeys } from '../config/queryKeys';
 import { useAuth } from '../context/AuthContext';
 import { toast } from 'react-hot-toast';
 import { ArrowLeft, Edit, Trash2, ArrowRightLeft, Shield, MapPin, User as UserIcon, Calendar, IndianRupee, Activity } from 'lucide-react';
 import { formatCurrency } from '../utils/format';
+import { DocumentActions } from '../components/common/DocumentViewer';
 
 export const AssetDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -254,14 +255,12 @@ export const AssetDetailPage: React.FC = () => {
             <h3 className="text-sm font-bold text-slate-700 mb-4 w-full text-left">Asset QR Code</h3>
             {asset.qr_code_url ? (
               <div className="bg-white p-2 rounded shadow-sm border border-slate-200 mb-4">
-                <img src={asset.qr_code_url} alt="QR Code" className="w-48 h-48 object-contain" />
+                <img src={documentUrl(asset.qr_code_url)} alt="QR Code" className="w-48 h-48 object-contain" />
               </div>
             ) : (
               <div className="w-48 h-48 bg-slate-100 flex items-center justify-center text-slate-400 mb-4 rounded">No QR</div>
             )}
-            <a href={asset.qr_code_url} download={`QR_${asset.asset_tag}.png`} className="btn-secondary w-full text-center">
-              Download QR Label
-            </a>
+            <DocumentActions source={asset.qr_code_url} name={`QR_${asset.asset_tag}.png`} className="w-full justify-center" />
           </div>
 
           <div className="card p-6">

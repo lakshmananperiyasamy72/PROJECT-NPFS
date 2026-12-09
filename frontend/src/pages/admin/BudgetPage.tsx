@@ -9,6 +9,7 @@ import { formatCurrency, formatFileNo } from '../../utils/format';
 import { toast } from 'react-hot-toast';
 import { SearchableSelect } from '../../components/common/SearchableSelect';
 import { RemarksCell } from '../../components/common/RemarksCell';
+import { DocumentActions } from '../../components/common/DocumentViewer';
 
 export const BudgetPage: React.FC = () => {
   const queryClient = useQueryClient();
@@ -470,16 +471,7 @@ export const BudgetPage: React.FC = () => {
                           </div>
                         )}
                         {b.attachment_path && b.attachment_url && (
-                          <div className="mt-1 flex items-center gap-1">
-                            <a
-                              href={b.attachment_url.startsWith('http') ? b.attachment_url : `${window.location.origin}${b.attachment_url}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 text-[9px] font-bold text-indigo-600 hover:text-indigo-800 hover:underline"
-                            >
-                              <Paperclip size={10} /> View Attachment
-                            </a>
-                          </div>
+                          <div className="mt-1"><DocumentActions source={b.attachment_url} name="Budget Allocation Attachment" compact /></div>
                         )}
                       </td>
                       <td className="px-3 py-3">
@@ -662,16 +654,7 @@ export const BudgetPage: React.FC = () => {
                       <td className="px-3 py-3 max-w-[150px]" title={b.item_name}>
                         <div className="font-medium text-slate-800 text-xs line-clamp-2">{b.item_name}</div>
                         {b.attachment_path && b.attachment_url && (
-                          <div className="mt-1 flex items-center gap-1">
-                            <a
-                              href={b.attachment_url.startsWith('http') ? b.attachment_url : `${window.location.origin}${b.attachment_url}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 text-[9px] font-bold text-indigo-600 hover:text-indigo-800 hover:underline"
-                            >
-                              <Paperclip size={10} /> View Attachment
-                            </a>
-                          </div>
+                          <div className="mt-1"><DocumentActions source={b.attachment_url} name="Budget Allocation Attachment" compact /></div>
                         )}
                       </td>
                       <td className="px-3 py-3">
@@ -1003,14 +986,7 @@ export const BudgetPage: React.FC = () => {
                     <span className="font-semibold text-blue-800 block">Supporting Document</span>
                     <span className="text-blue-600 text-[11px]">Attached by HOD at the time of request</span>
                   </div>
-                  <a
-                    href={selectedBudgetForAllocation.attachment_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-semibold text-[11px] flex items-center gap-1 transition-colors"
-                  >
-                    View Document
-                  </a>
+                  <DocumentActions source={selectedBudgetForAllocation.attachment_url} name="Budget Allocation Attachment" />
                 </div>
               )}
 

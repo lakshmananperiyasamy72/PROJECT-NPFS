@@ -4,6 +4,7 @@ import { PurchaseRequest } from '../../../types';
 import { PRSummaryTable } from './PRSummaryTable';
 import { formatCurrency } from '../../../utils/format';
 import { RemarksCell } from '../../common/RemarksCell';
+import { documentUrl } from '../../../services/api';
 
 interface Props {
   pr: PurchaseRequest;
@@ -148,7 +149,7 @@ export const CollapsibleIndentPanel: React.FC<Props> = ({ pr }) => {
                           <td className="border border-gray-300 px-2 py-2 align-top text-center">
                             {h.frozen_signature_path ? (
                               <img
-                                src={h.frozen_signature_path}
+                                src={documentUrl(h.frozen_signature_path)}
                                 alt="Signature"
                                 className="h-10 w-20 object-contain mx-auto"
                               />

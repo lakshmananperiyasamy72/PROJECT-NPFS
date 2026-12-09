@@ -4,6 +4,7 @@ import { adminApi } from '../../services/api';
 import { queryKeys } from '../../config/queryKeys';
 import { toast } from 'react-hot-toast';
 import { Edit, UserX, UserCheck, Key, Plus, UserPlus, FileText, Check, X, ShieldAlert } from 'lucide-react';
+import { documentUrl } from '../../services/api';
 
 export const UsersPage: React.FC = () => {
   const queryClient = useQueryClient();
@@ -229,7 +230,7 @@ export const UsersPage: React.FC = () => {
                         </td>
                         <td className="px-4 py-3">
                           {u.signature_path ? (
-                            <img src={u.signature_path} alt="Sig" className="h-8 max-w-[100px] object-contain border border-slate-200 p-0.5 rounded bg-slate-50" />
+                            <img src={documentUrl(u.signature_path)} alt="Sig" className="h-8 max-w-[100px] object-contain border border-slate-200 p-0.5 rounded bg-slate-50" />
                           ) : (
                             <span className="text-xs text-slate-400 font-medium">None</span>
                           )}
@@ -307,7 +308,7 @@ export const UsersPage: React.FC = () => {
                       <span className="text-slate-400 text-xs font-semibold uppercase block tracking-wider mb-2">Digital Signature</span>
                       {u.signature_path ? (
                         <div className="bg-white border border-slate-200 rounded-lg p-2 flex justify-center items-center h-24">
-                          <img src={u.signature_path} alt="Signature Upload" className="max-h-full max-w-full object-contain" />
+                          <img src={documentUrl(u.signature_path)} alt="Signature Upload" className="max-h-full max-w-full object-contain" />
                         </div>
                       ) : (
                         <div className="bg-rose-50 border border-rose-100 text-rose-600 rounded-lg p-3 text-xs text-center font-bold">

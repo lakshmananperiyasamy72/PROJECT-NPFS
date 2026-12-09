@@ -1,4 +1,5 @@
 import React from 'react';
+import { DocumentActions } from '../../common/DocumentViewer';
 
 interface AASummaryTableProps {
   aa: any;
@@ -36,22 +37,10 @@ const numberToWordsINR = (num: number): string => {
 
 const DocLink: React.FC<{ label: string; url: string | null | undefined }> = ({ label, url }) => {
   if (!url) return null;
-  const abs = url.startsWith('http') ? url : `${window.location.origin}${url}`;
   return (
     <div style={{ border: '1px solid #ccc', borderRadius: '3px', padding: '5px 10px', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '11px', background: '#fafafa' }}>
       <span style={{ fontWeight: 'bold' }}>📄 {label}</span>
-      <button
-        onClick={() => window.open(abs, '_blank')}
-        style={{ textDecoration: 'underline', cursor: 'pointer', border: 'none', background: 'none', padding: 0, color: '#1a3a6b', fontWeight: 'bold' }}
-      >
-        View
-      </button>
-      <button
-        onClick={() => { const a = document.createElement('a'); a.href = abs; a.setAttribute('download', ''); document.body.appendChild(a); a.click(); document.body.removeChild(a); }}
-        style={{ textDecoration: 'underline', cursor: 'pointer', border: 'none', background: 'none', padding: 0, color: '#555' }}
-      >
-        Download
-      </button>
+      <DocumentActions source={url} name={label} />
     </div>
   );
 };

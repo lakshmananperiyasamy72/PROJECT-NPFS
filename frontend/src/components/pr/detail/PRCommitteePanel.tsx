@@ -1,6 +1,7 @@
 import React from 'react';
 import { CheckCircle2, Clock } from 'lucide-react';
 import { PurchaseRequest } from '../../../types';
+import { documentUrl } from '../../../services/api';
 
 interface PRCommitteePanelProps {
   pr: PurchaseRequest;
@@ -29,7 +30,7 @@ export const PRCommitteePanel: React.FC<PRCommitteePanelProps> = ({
         {sig && sig.frozen_signature_path ? (
           <div className="space-y-1">
             <img 
-              src={sig.frozen_signature_path} 
+              src={documentUrl(sig.frozen_signature_path)}
               alt={`${title} Signature`} 
               className="h-10 max-w-[120px] object-contain mx-auto" 
             />

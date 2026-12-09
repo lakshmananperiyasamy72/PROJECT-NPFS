@@ -1,7 +1,6 @@
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 import os
@@ -12,7 +11,7 @@ import uuid
 from datetime import datetime, timezone
 
 from app.core.config import settings
-from app.routers import auth, purchase_requests, budget, inventory, assets, admin, administrative_approval, notifications
+from app.routers import auth, purchase_requests, budget, inventory, assets, admin, administrative_approval, notifications, documents
 from app.core.limiter import limiter
 
 request_id_contextvar = contextvars.ContextVar("request_id", default=None)
@@ -55,14 +54,6 @@ def setup_logging():
 
 
 setup_logging()
-
-
-class SecureStaticFiles(StaticFiles):
-    def file_response(self, *args, **kwargs):
-        response = super().file_response(*args, **kwargs)
-        response.headers["Content-Disposition"] = "attachment"
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        return response
 
 
 @asynccontextmanager
@@ -136,11 +127,6 @@ async def log_requests_middleware(request: Request, call_next):
         request_id_contextvar.reset(token)
 
 
-storage_path = settings.STORAGE_PATH
-if os.path.exists(storage_path):
-    app.mount("/storage", StaticFiles(directory=storage_path), name="storage")
-    app.mount("/static/uploads", SecureStaticFiles(directory=storage_path), name="static_uploads")
-
 # Include routers
 app.include_router(auth.router)
 app.include_router(purchase_requests.router)
@@ -150,6 +136,7 @@ app.include_router(assets.router)
 app.include_router(admin.router)
 app.include_router(administrative_approval.router)
 app.include_router(notifications.router)
+app.include_router(documents.router)
 
 
 

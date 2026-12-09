@@ -8,6 +8,7 @@ import toast from 'react-hot-toast';
 import { formatFileNo } from '../../utils/format';
 import { queryKeys } from '../../config/queryKeys';
 import { SearchableSelect } from '../common/SearchableSelect';
+import { DocumentActions } from '../common/DocumentViewer';
 
 interface PRHeaderProps {
   pr: PurchaseRequest;
@@ -175,24 +176,14 @@ export const PRHeader: React.FC<PRHeaderProps> = ({
                   <div className="fixed inset-0 z-10" onClick={() => setShowPrintDropdown(false)}></div>
                   <div className="absolute left-0 mt-2 w-80 rounded-md shadow-xl bg-white border border-slate-200 divide-y divide-slate-100 focus:outline-none z-20 origin-top-left max-h-[80vh] overflow-y-auto">
                     <div className="p-2 space-y-1">
-                      <a
-                        href={`/api/pr/${pr.id}/print?module=office_document`}
-                        target="_blank"
-                        rel="noreferrer"
-                        onClick={() => setShowPrintDropdown(false)}
-                        className="group flex items-center px-3 py-2 text-xs font-bold text-[#1a3a6b] hover:bg-[#1a3a6b]/5 rounded transition-colors"
-                      >
-                        Office Document (Official Clean Copy)
-                      </a>
-                      <a
-                        href={`/api/pr/${pr.id}/print?module=everything_dossier`}
-                        target="_blank"
-                        rel="noreferrer"
-                        onClick={() => setShowPrintDropdown(false)}
-                        className="group flex items-center px-3 py-2 text-xs font-bold text-[#1a3a6b] hover:bg-[#1a3a6b]/5 rounded transition-colors"
-                      >
-                        Full History &amp; Dossier (Everything)
-                      </a>
+                      <div className="px-3 py-2" onClick={() => setShowPrintDropdown(false)}>
+                        <p className="mb-1 text-xs font-bold text-[#1a3a6b]">Office Document (Official Clean Copy)</p>
+                        <DocumentActions source={`/api/pr/${pr.id}/print?module=office_document`} name="Office Document.pdf" compact />
+                      </div>
+                      <div className="px-3 py-2" onClick={() => setShowPrintDropdown(false)}>
+                        <p className="mb-1 text-xs font-bold text-[#1a3a6b]">Full History &amp; Dossier (Everything)</p>
+                        <DocumentActions source={`/api/pr/${pr.id}/print?module=everything_dossier`} name="Full History and Dossier.pdf" compact />
+                      </div>
                     </div>
                     {printModules.map((group) => (
                       <div key={group.category} className="p-2">
@@ -201,16 +192,10 @@ export const PRHeader: React.FC<PRHeaderProps> = ({
                         </div>
                         <div className="space-y-0.5 mt-1">
                           {group.items.map((item) => (
-                            <a
-                              key={item.key}
-                              href={`/api/pr/${pr.id}/print?module=${item.key}`}
-                              target="_blank"
-                              rel="noreferrer"
-                              onClick={() => setShowPrintDropdown(false)}
-                              className="block px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-50 hover:text-slate-900 rounded font-medium transition-colors"
-                            >
-                              {item.label}
-                            </a>
+                            <div key={item.key} className="px-3 py-1.5" onClick={() => setShowPrintDropdown(false)}>
+                              <p className="mb-1 text-xs font-medium text-slate-700">{item.label}</p>
+                              <DocumentActions source={`/api/pr/${pr.id}/print?module=${item.key}`} name={`${item.label}.pdf`} compact />
+                            </div>
                           ))}
                         </div>
                       </div>
@@ -424,23 +409,7 @@ export const PRHeader: React.FC<PRHeaderProps> = ({
                       </span>
                     </div>
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0 ml-4">
-                    <a
-                      href={doc.path}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-xs text-slate-600 hover:text-slate-900 font-bold hover:underline"
-                    >
-                      View
-                    </a>
-                    <a
-                      href={doc.path}
-                      download={doc.original_name}
-                      className="text-xs text-indigo-600 hover:text-indigo-800 font-bold flex items-center gap-0.5 border border-indigo-200 hover:border-indigo-400 bg-indigo-50 px-2 py-0.5 rounded"
-                    >
-                      ↓ Download
-                    </a>
-                  </div>
+                  <DocumentActions source={doc.path} name={doc.original_name || 'PR Attachment'} className="shrink-0 ml-4" compact />
                 </div>
               ))}
             </div>

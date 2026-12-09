@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { authApi } from '../services/api';
+import { authApi, documentUrl } from '../services/api';
 import { TitleSelect, DesignationSelect } from '../components/UserFormFields';
 import { toast } from 'react-hot-toast';
 import { RotateCw, RotateCcw, ZoomIn, ZoomOut, Upload, User as UserIcon, Shield, Save } from 'lucide-react';
@@ -39,10 +39,7 @@ export const ProfilePage: React.FC = () => {
       setDesignation(user.designation || '');
       setTitle(user.title || 'Mr.');
       if (user.signature_path) {
-        const sigUrl = user.signature_path.startsWith('http') || user.signature_path.startsWith('/')
-          ? user.signature_path
-          : `/${user.signature_path}`;
-        setCroppedPreview(sigUrl);
+        setCroppedPreview(documentUrl(user.signature_path));
       }
     }
   }, [user]);
@@ -186,10 +183,7 @@ export const ProfilePage: React.FC = () => {
       
       // Update cropped signature preview
       if (res.data.signature_path) {
-        const finalSigUrl = res.data.signature_path.startsWith('http') || res.data.signature_path.startsWith('/')
-          ? res.data.signature_path
-          : `/${res.data.signature_path}`;
-        setCroppedPreview(finalSigUrl);
+        setCroppedPreview(documentUrl(res.data.signature_path));
         setImageSrc(null);
         setImageObj(null);
       }

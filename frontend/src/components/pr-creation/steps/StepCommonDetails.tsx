@@ -4,6 +4,7 @@ import type { User } from '../../../types';
 import type { PRCommonFormState } from '../../../types/prCreation';
 import { EMD_PERCENT_OPTIONS, PERFORMANCE_SECURITY_OPTIONS } from '../../../config/prCreationQuestions';
 import { DynamicFormRenderer } from '../../pr/DynamicFormRenderer';
+import { DocumentActions } from '../../common/DocumentViewer';
 
 interface Props {
   common: PRCommonFormState;
@@ -225,9 +226,7 @@ export const StepCommonDetails: React.FC<Props> = ({
           <div className="mt-1.5 text-xs text-blue-700 bg-blue-50/50 border border-blue-200 rounded px-2.5 py-1.5 flex items-center justify-between gap-1.5 w-full">
             <span className="flex items-center gap-1.5">
               <span>🔄 Replicated from Administrative Approval:</span>
-              <a href={`/static/uploads/${common.replicated_quotation_path}`} target="_blank" rel="noopener noreferrer" className="font-semibold underline text-blue-800 hover:text-blue-900">
-                View Quotation
-              </a>
+              <DocumentActions source={`/static/uploads/${common.replicated_quotation_path}`} name="Basis of Estimation" compact />
             </span>
             <span className="text-[10px] text-slate-500 font-medium">(Upload a new file to override)</span>
           </div>
@@ -255,9 +254,7 @@ export const StepCommonDetails: React.FC<Props> = ({
               <div className="mt-1.5 text-xs text-blue-700 bg-blue-50/50 border border-blue-200 rounded px-2.5 py-1.5 flex items-center justify-between gap-1.5 w-full">
                 <span className="flex items-center gap-1.5">
                   <span>🔄 Replicated from Administrative Approval:</span>
-                  <a href={`/static/uploads/${common.replicated_dept_pac_path}`} target="_blank" rel="noopener noreferrer" className="font-semibold underline text-blue-800 hover:text-blue-900">
-                    View Cert
-                  </a>
+                  <DocumentActions source={`/static/uploads/${common.replicated_dept_pac_path}`} name="Department PAC Certificate" compact />
                 </span>
                 <span className="text-[10px] text-slate-500 font-medium">(Upload a new file to override)</span>
               </div>
@@ -283,9 +280,7 @@ export const StepCommonDetails: React.FC<Props> = ({
               <div className="mt-1.5 text-xs text-blue-700 bg-blue-50/50 border border-blue-200 rounded px-2.5 py-1.5 flex items-center justify-between gap-1.5 w-full">
                 <span className="flex items-center gap-1.5">
                   <span>🔄 Replicated from Administrative Approval:</span>
-                  <a href={`/static/uploads/${common.replicated_oem_pac_path}`} target="_blank" rel="noopener noreferrer" className="font-semibold underline text-blue-800 hover:text-blue-900">
-                    View Cert
-                  </a>
+                  <DocumentActions source={`/static/uploads/${common.replicated_oem_pac_path}`} name="OEM PAC Certificate" compact />
                 </span>
                 <span className="text-[10px] text-slate-500 font-medium">(Upload a new file to override)</span>
               </div>
@@ -311,9 +306,7 @@ export const StepCommonDetails: React.FC<Props> = ({
               <div className="mt-1.5 text-xs text-blue-700 bg-blue-50/50 border border-blue-200 rounded px-2.5 py-1.5 flex items-center justify-between gap-1.5 w-full">
                 <span className="flex items-center gap-1.5">
                   <span>🔄 Replicated from Administrative Approval:</span>
-                  <a href={`/static/uploads/${common.replicated_oem_auth_path}`} target="_blank" rel="noopener noreferrer" className="font-semibold underline text-blue-800 hover:text-blue-900">
-                    View Cert
-                  </a>
+                  <DocumentActions source={`/static/uploads/${common.replicated_oem_auth_path}`} name="OEM Authorization Certificate" compact />
                 </span>
                 <span className="text-[10px] text-slate-500 font-medium">(Upload a new file to override)</span>
               </div>

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { CheckCircle2, XCircle, AlertCircle, Info, Calendar, ArrowUpDown, ChevronDown, ChevronUp } from 'lucide-react';
+import { documentUrl } from '../../../services/api';
 
 interface TimelineEvent {
   id: string | number;
@@ -232,7 +233,7 @@ export const WorkflowTimeline: React.FC<WorkflowTimelineProps> = ({ aa, pr }) =>
                             <div className="mt-2.5 flex items-center gap-2">
                               <span className="text-[9px] text-slate-400 font-semibold uppercase tracking-wider">Digital Sign:</span>
                               <img 
-                                src={event.signatureUrl} 
+                                src={documentUrl(event.signatureUrl)}
                                 alt="Signature" 
                                 className="h-6 object-contain max-w-[120px] bg-slate-50 border border-slate-100 p-0.5 rounded opacity-90"
                                 onError={(e) => {

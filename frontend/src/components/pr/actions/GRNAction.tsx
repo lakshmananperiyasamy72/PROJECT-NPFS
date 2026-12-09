@@ -5,6 +5,7 @@ import { PurchaseRequest } from '../../../types';
 import toast from 'react-hot-toast';
 import { formatCurrency } from '../../../utils/format';
 import { Link } from 'react-router-dom';
+import { DocumentActions } from '../../common/DocumentViewer';
 
 interface GRNActionProps {
   pr: PurchaseRequest;
@@ -403,14 +404,7 @@ export const GRNAction: React.FC<GRNActionProps> = ({
           <div><span className="font-semibold text-slate-500">Asset Register:</span> Vol: {pr.bill_passing?.extra_info?.asset_register_volume} · Page: {pr.bill_passing?.extra_info?.asset_register_page}</div>
         </div>
         <div className="flex justify-end pt-2">
-          <a
-            href={`/api/purchase-requests/${pr.id}/print?module=bill_passing`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="btn-primary py-2 px-6 font-semibold shadow-md flex items-center gap-2"
-          >
-            <FileText size={16} /> Print Bill Passing Certificate
-          </a>
+          <DocumentActions source={`/api/pr/${pr.id}/print?module=bill_passing`} name="Bill Passing Certificate.pdf" />
         </div>
       </div>
     );

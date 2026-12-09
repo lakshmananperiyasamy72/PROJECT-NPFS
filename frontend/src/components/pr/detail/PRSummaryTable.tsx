@@ -3,6 +3,7 @@ import { FileText, Download, ChevronRight } from 'lucide-react';
 import { PurchaseRequest } from '../../../types';
 import { useAuth } from '../../../context/AuthContext';
 import { formatFileNo } from '../../../utils/format';
+import { DocumentActions } from '../../common/DocumentViewer';
 
 interface PRSummaryTableProps {
   pr: PurchaseRequest;
@@ -394,16 +395,7 @@ export const PRSummaryTable: React.FC<PRSummaryTableProps> = ({ pr, formatCurren
                       </td>
                       <td className="border border-gray-300 px-3 py-2 text-gray-500">{label}</td>
                       <td className="border border-gray-300 px-2 py-2 text-center">
-                        <div className="flex items-center justify-center gap-1.5">
-                          <a href={doc.path} target="_blank" rel="noopener noreferrer"
-                            className="flex items-center gap-0.5 text-[10px] font-semibold text-blue-700 hover:underline">
-                            <ChevronRight size={10} /> View
-                          </a>
-                          <a href={doc.path} download={doc.original_name}
-                            className="flex items-center gap-0.5 text-[10px] font-semibold text-gray-600 hover:underline">
-                            <Download size={10} /> Save
-                          </a>
-                        </div>
+                        <DocumentActions source={doc.path} name={doc.original_name || 'PR Attachment'} compact />
                       </td>
                     </tr>
                   );

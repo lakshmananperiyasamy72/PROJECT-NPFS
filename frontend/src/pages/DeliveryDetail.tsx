@@ -8,6 +8,8 @@ import { toast } from 'react-hot-toast';
 import { ArrowLeft, CheckCircle, AlertTriangle, FileText, Package, Upload, Clock } from 'lucide-react';
 import { formatCurrency } from '../utils/format';
 import { RemarksCell } from '../components/common/RemarksCell';
+import { DocumentActions } from '../components/common/DocumentViewer';
+import { documentUrl } from '../services/api';
 
 export const DeliveryDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -98,7 +100,7 @@ export const DeliveryDetailPage: React.FC = () => {
 
   const getSignatureUrl = (path: string | null | undefined) => {
     if (!path) return null;
-    return path.startsWith('http') || path.startsWith('/') ? path : `/${path}`;
+    return documentUrl(path);
   };
 
   return (
@@ -294,26 +296,10 @@ export const DeliveryDetailPage: React.FC = () => {
                 <p className="text-sm font-bold text-slate-700 mb-3">Uploaded Documents</p>
                 <div className="flex flex-wrap gap-4">
                   {delivery.invoice_pdf_path && (
-                    <a
-                      href={`/static/uploads/${delivery.invoice_pdf_path}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex items-center gap-2 px-3 py-2 bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded text-blue-700 text-sm font-medium transition-colors"
-                    >
-                      <FileText size={16} />
-                      <span>Invoice PDF</span>
-                    </a>
+                    <DocumentActions source={`/static/uploads/${delivery.invoice_pdf_path}`} name="Invoice PDF" />
                   )}
                   {delivery.challan_pdf_path && (
-                    <a
-                      href={`/static/uploads/${delivery.challan_pdf_path}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex items-center gap-2 px-3 py-2 bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded text-blue-700 text-sm font-medium transition-colors"
-                    >
-                      <FileText size={16} />
-                      <span>Delivery Challan PDF</span>
-                    </a>
+                    <DocumentActions source={`/static/uploads/${delivery.challan_pdf_path}`} name="Delivery Challan PDF" />
                   )}
                 </div>
               </div>

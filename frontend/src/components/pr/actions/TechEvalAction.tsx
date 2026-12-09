@@ -5,6 +5,7 @@ import {
 import { prApi } from '../../../services/api';
 import { PurchaseRequest, CommitteeMember } from '../../../types';
 import toast from 'react-hot-toast';
+import { DocumentActions } from '../../common/DocumentViewer';
 
 interface BidderRow {
   id?: number;
@@ -183,10 +184,7 @@ const CommitteeProgressPanel: React.FC<{ tracker: CommitteeMember[]; pr: Purchas
                   </div>
                 )}
                 {memberDoc && (
-                  <a href={memberDoc.path} target="_blank" rel="noopener noreferrer"
-                    className="pl-6 text-blue-600 hover:underline font-bold text-[10px] flex items-center gap-1 mt-0.5">
-                    <FileText size={10} /> View Evaluation Report
-                  </a>
+                 <DocumentActions source={memberDoc.path} name={memberDoc.original_name || 'Evaluation Report'} className="pl-6 mt-0.5" compact />
                 )}
               </div>
               <div className="flex items-center gap-1.5 shrink-0 ml-2">
@@ -517,9 +515,7 @@ export const TechEvalAction: React.FC<TechEvalActionProps> = ({
           {userTechEvalDoc && (
             <div className="flex items-center gap-2 text-xs bg-white border border-emerald-100 rounded px-2 py-1.5 mt-1">
               <FileText size={13} className="text-emerald-600 shrink-0" />
-              <a href={userTechEvalDoc.path} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline truncate font-semibold">
-                {userTechEvalDoc.original_name}
-              </a>
+              <DocumentActions source={userTechEvalDoc.path} name={userTechEvalDoc.original_name} compact />
             </div>
           )}
         </div>
@@ -593,9 +589,7 @@ export const TechEvalAction: React.FC<TechEvalActionProps> = ({
             <div className="flex items-center gap-2 text-xs bg-white border border-amber-100 rounded px-2 py-1.5">
               <CheckCircle2 size={13} className="text-emerald-600 shrink-0" />
               <span className="font-semibold text-slate-600">Currently saved:</span>
-              <a href={userTechEvalDoc.path} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline truncate font-semibold">
-                {userTechEvalDoc.original_name}
-              </a>
+              <DocumentActions source={userTechEvalDoc.path} name={userTechEvalDoc.original_name} compact />
             </div>
           )}
           <input id="tech-eval-pdf" type="file" accept=".pdf,application/pdf"
