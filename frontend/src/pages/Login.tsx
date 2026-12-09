@@ -35,7 +35,7 @@ export const LoginPage: React.FC = () => {
   };
 
   return (
-    <div className="login-page-container">
+    <div className="login-page-container min-h-screen flex flex-col items-center justify-center py-6 px-4 overflow-y-auto">
       {/* Background and Ambient Orbs */}
       <div className="login-bg-image" />
       <div className="login-bg-overlay" />
