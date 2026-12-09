@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertCircle, Download, ExternalLink, FileText, Loader2, Maximize, Minus, Plus, X } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { documentsApi } from '../../services/api';
+import { documentUrl, documentsApi } from '../../services/api';
 
 type PreviewKind = 'pdf' | 'image' | 'unsupported';
 
@@ -206,7 +206,6 @@ export const DocumentViewer: React.FC<DocumentViewerProps> = ({ source, name, on
 };
 
 export const DocumentActions: React.FC<DocumentActionsProps> = ({ source, name, className = '', compact = false }) => {
-  const [isOpen, setIsOpen] = useState(false);
   const [downloading, setDownloading] = useState(false);
 
   if (!source) return null;
@@ -230,10 +229,34 @@ export const DocumentActions: React.FC<DocumentActionsProps> = ({ source, name, 
     }
   };
 
+  const viewInNewTab = async () => {
+    const isLocalUrl = typeof source === 'string' && (source.startsWith('blob:') || source.startsWith('data:'));
+    const tab = window.open(
+      typeof source === 'string' && !isLocalUrl ? documentUrl(source, 'inline') : '',
+      '_blank',
+    );
+    if (!tab) {
+      toast.error('Allow pop-ups to view this document in a new tab.');
+      return;
+    }
+    tab.opener = null;
+
+    try {
+      if (source instanceof Blob) {
+        tab.location.replace(URL.createObjectURL(source));
+      } else if (isLocalUrl) {
+        tab.location.replace(source);
+      }
+    } catch (error) {
+      tab.close();
+      toast.error(getErrorMessage(error));
+    }
+  };
+
   return (
     <>
       <span className={`inline-flex flex-wrap items-center gap-1.5 ${className}`}>
-        <button type="button" onClick={() => setIsOpen(true)} className="inline-flex items-center gap-1 rounded border border-blue-200 bg-blue-50 px-2 py-1 text-xs font-semibold text-[#1a3a6b] hover:bg-blue-100">
+        <button type="button" onClick={viewInNewTab} className="inline-flex items-center gap-1 rounded border border-blue-200 bg-blue-50 px-2 py-1 text-xs font-semibold text-[#1a3a6b] hover:bg-blue-100">
           <FileText size={13} /> View
         </button>
         <button type="button" onClick={download} disabled={downloading} className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">
@@ -241,7 +264,6 @@ export const DocumentActions: React.FC<DocumentActionsProps> = ({ source, name, 
           {compact ? '' : 'Download'}
         </button>
       </span>
-      {isOpen && <DocumentViewer source={source} name={name} onClose={() => setIsOpen(false)} />}
     </>
   );
 };
