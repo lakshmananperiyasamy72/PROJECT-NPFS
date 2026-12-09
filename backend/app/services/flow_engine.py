@@ -614,8 +614,8 @@ class FlowEngineService:
 
     async def _validate_role(self, pr: PurchaseRequest, user: User, flow: PurchaseRequestFlow):
         """Validate if the given user is authorized to act on the current workflow step of the PR."""
-        if not user.is_approved:
-            raise ValueError("Your account is pending administrator approval.")
+        if not user.is_active or not user.is_approved:
+            raise ValueError("Your account is inactive or pending administrator approval.")
         # Admin can do anything
         await self.db.refresh(user, ["role"])
         if user.role.group_key == "admin":
@@ -649,33 +649,30 @@ class FlowEngineService:
                 if user.role_id != step.role_id:
                     raise ValueError(f"Action requires role {step.role.name}")
             else:
-                group = user.role.group_key if user.role else None
-                if group not in ["superintendent", "verifier_sp"]:
+                if not user.role or user.role.value != "superintendent":
                     raise ValueError("Only the Superintendent S&P can perform this step")
             return
             
         elif step.user_type == "verifier_da":
+            if not user.role or (user.role.group_key != "verifier_da" and user.role.value != "dealing_assistant"):
+                raise ValueError("Only the assigned Dealing Assistant can perform this step")
             from app.models.purchase_request import PurchaseRequestAssignment, AssignmentStatus
-            assignment_result = await self.db.execute(
-                select(PurchaseRequestAssignment).where(
-                    and_(
-                        PurchaseRequestAssignment.purchase_request_id == pr.id,
-                        PurchaseRequestAssignment.assigned_da_id == user.id
-                    )
-                )
+            latest_assignment_res = await self.db.execute(
+                select(PurchaseRequestAssignment)
+                .where(PurchaseRequestAssignment.purchase_request_id == pr.id)
+                .order_by(PurchaseRequestAssignment.assigned_at.desc(), PurchaseRequestAssignment.id.desc())
+                .limit(1)
             )
-            assignment = assignment_result.scalar_one_or_none()
-            if not assignment:
-                # Check if a DIFFERENT DA is already assigned
-                any_assignment_result = await self.db.execute(
-                    select(PurchaseRequestAssignment).where(
-                        PurchaseRequestAssignment.purchase_request_id == pr.id
-                    )
-                )
-                any_assignment = any_assignment_result.scalar_one_or_none()
-                if any_assignment:
+            latest_assignment = latest_assignment_res.scalar_one_or_none()
+            if latest_assignment:
+                if latest_assignment.assigned_da_id != user.id:
                     raise ValueError("User is not the assigned Dealing Assistant for this PR")
-                # Auto-assign this DA
+            else:
+                phase_res = await self.db.execute(select(PhaseManager).where(PhaseManager.id == flow.phase_id))
+                step_phase = phase_res.scalar_one_or_none()
+                if step_phase and step_phase.phase_name == "Tendering":
+                    raise ValueError("No Dealing Assistant has been assigned to this PR")
+                # Auto-assign this DA outside Tendering (e.g., Direct Purchase without SP assignment)
                 auto_assignment = PurchaseRequestAssignment(
                     purchase_request_id=pr.id,
                     assigned_by_id=user.id,
@@ -750,7 +747,7 @@ class FlowEngineService:
             if step.role and step.role.value == "superintendent" and flow.step_order > 1:
                 await self.db.refresh(pr, ["assignments"])
                 if pr.assignments:
-                    latest_assignment = pr.assignments[-1]
+                    latest_assignment = max(pr.assignments, key=lambda a: (a.assigned_at or datetime.min, a.id))
                     if latest_assignment.assigned_by_id != user.id:
                         await self.db.refresh(latest_assignment, ["assigned_by"])
                         assigner_name = latest_assignment.assigned_by.name if latest_assignment.assigned_by else f"ID {latest_assignment.assigned_by_id}"

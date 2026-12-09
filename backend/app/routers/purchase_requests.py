@@ -854,6 +854,54 @@ async def create_pr(
     return await _persist_pr(payload, user, db, background_tasks)
 
 
+def _get_latest_assignment(assignments: list[PurchaseRequestAssignment]) -> Optional[PurchaseRequestAssignment]:
+    """Return the most recent DA assignment record for a PR, ordered deterministically."""
+    if not assignments:
+        return None
+    return max(assignments, key=lambda a: (a.assigned_at or datetime.min, a.id))
+
+
+async def _fetch_latest_assignment(pr_id: int, db: AsyncSession) -> Optional[PurchaseRequestAssignment]:
+    """Fetch the latest DA assignment row for a PR from the database."""
+    result = await db.execute(
+        select(PurchaseRequestAssignment)
+        .where(PurchaseRequestAssignment.purchase_request_id == pr_id)
+        .order_by(PurchaseRequestAssignment.assigned_at.desc(), PurchaseRequestAssignment.id.desc())
+        .limit(1)
+    )
+    return result.scalar_one_or_none()
+
+
+def _da_list_scope_clause(user_id: int):
+    """Build SQL visibility filter for Dealing Assistants based on each PR's latest assignment."""
+    latest_assignment_ids_subq = (
+        select(func.max(PurchaseRequestAssignment.id))
+        .group_by(PurchaseRequestAssignment.purchase_request_id)
+    ).scalar_subquery()
+    other_da_assigned_subq = (
+        select(PurchaseRequestAssignment.purchase_request_id)
+        .where(
+            and_(
+                PurchaseRequestAssignment.id.in_(latest_assignment_ids_subq),
+                PurchaseRequestAssignment.assigned_da_id != user_id,
+            )
+        )
+    ).scalar_subquery()
+    my_da_assigned_subq = (
+        select(PurchaseRequestAssignment.purchase_request_id)
+        .where(
+            and_(
+                PurchaseRequestAssignment.id.in_(latest_assignment_ids_subq),
+                PurchaseRequestAssignment.assigned_da_id == user_id,
+            )
+        )
+    ).scalar_subquery()
+    return or_(
+        PurchaseRequest.id.in_(my_da_assigned_subq),
+        ~PurchaseRequest.id.in_(other_da_assigned_subq),
+    )
+
+
 @router.get("/")
 async def list_prs(
     skip: int = 0,
@@ -910,21 +958,8 @@ async def list_prs(
             )
         )
     elif group == "verifier_da":
-        # Hide PRs assigned to a different Dealing Assistant
-        other_da_assigned_subq = (
-            select(PurchaseRequestAssignment.purchase_request_id)
-            .where(PurchaseRequestAssignment.assigned_da_id != user.id)
-        ).scalar_subquery()
-        my_da_assigned_subq = (
-            select(PurchaseRequestAssignment.purchase_request_id)
-            .where(PurchaseRequestAssignment.assigned_da_id == user.id)
-        ).scalar_subquery()
-        base_query = base_query.where(
-            or_(
-                PurchaseRequest.id.in_(my_da_assigned_subq),
-                ~PurchaseRequest.id.in_(other_da_assigned_subq),
-            )
-        )
+        # Hide PRs whose latest assignment belongs to a different Dealing Assistant
+        base_query = base_query.where(_da_list_scope_clause(user.id))
 
     # Get total count
     from sqlalchemy import func
@@ -969,20 +1004,7 @@ async def list_prs(
             )
         )
     elif group == "verifier_da":
-        other_da_assigned_subq_c = (
-            select(PurchaseRequestAssignment.purchase_request_id)
-            .where(PurchaseRequestAssignment.assigned_da_id != user.id)
-        ).scalar_subquery()
-        my_da_assigned_subq_c = (
-            select(PurchaseRequestAssignment.purchase_request_id)
-            .where(PurchaseRequestAssignment.assigned_da_id == user.id)
-        ).scalar_subquery()
-        count_query = count_query.where(
-            or_(
-                PurchaseRequest.id.in_(my_da_assigned_subq_c),
-                ~PurchaseRequest.id.in_(other_da_assigned_subq_c),
-            )
-        )
+        count_query = count_query.where(_da_list_scope_clause(user.id))
     
     total = await db.scalar(count_query) or 0
 
@@ -1034,17 +1056,16 @@ async def list_prs(
                 expected_group = step.user_group
                 expected_user_id = step.user_id
                 expected_user_name = step.user.name if step.user else None
-                if (step.user_type == "verifier_da" or step.user_group == "verifier_da") and pr.assignments:
-                    latest_assignment = pr.assignments[-1]
+                latest_assignment = _get_latest_assignment(pr.assignments)
+                if (step.user_type == "verifier_da" or step.user_group == "verifier_da") and latest_assignment:
                     expected_user_id = latest_assignment.assigned_da_id
                     expected_user_name = latest_assignment.assigned_da.name if latest_assignment.assigned_da else None
-                if step.role and step.role.value == "superintendent" and pr.flow.step_order > 1 and pr.assignments:
-                    latest_assignment = pr.assignments[-1]
-                    if latest_assignment.assigned_by:
-                        expected_user_id = latest_assignment.assigned_by_id
-                        expected_user_name = latest_assignment.assigned_by.name
+                if step.role and step.role.value == "superintendent" and pr.flow.step_order > 1 and latest_assignment:
+                    expected_user_id = latest_assignment.assigned_by_id
+                    expected_user_name = latest_assignment.assigned_by.name if latest_assignment.assigned_by else None
 
                 expected_role_name = step.role.name if step.role else (step.user_group.replace("_", " ").title() if step.user_group else None)
+                expected_role_value = step.role.value if step.role else None
                 
                 if step.user_type == "da_assigner":
                     expected_group = "verifier_sp"
@@ -1086,6 +1107,7 @@ async def list_prs(
                     "expected_group": expected_group,
                     "expected_role_id": step.role_id,
                     "expected_role_name": expected_role_name,
+                    "expected_role_value": expected_role_value,
                     "expected_user_id": expected_user_id,
                     "expected_user_name": expected_user_name,
                     "step_type": step.user_type,
@@ -1110,8 +1132,25 @@ async def list_prs(
                 "acted_at": h.acted_at.isoformat() + "Z" if h.acted_at else None,
             })
 
+        sorted_assignments = sorted(
+            pr.assignments,
+            key=lambda a: (a.assigned_at or datetime.min, a.id),
+        )
+        assignments_data = [
+            {
+                "id": a.id,
+                "assigned_by_id": a.assigned_by_id,
+                "assigned_da_id": a.assigned_da_id,
+                "assigned_da_name": a.assigned_da.name if a.assigned_da else "",
+                "status": a.status,
+            }
+            for a in sorted_assignments
+        ]
+
         pr_dict = _serialize_pr(pr)
         pr_dict["flow"] = flow_data
+        pr_dict["assignments"] = assignments_data
+        pr_dict["tender_scheduling_done"] = pr.tender_scheduling_done
         pr_dict["referrals"] = referrals_data
         pr_dict["history"] = history_data
         pr_dict["te_initiated_at"] = pr.te_initiated_at.isoformat() + "Z" if pr.te_initiated_at else None
@@ -1146,7 +1185,16 @@ async def list_dealing_assistants(db: AsyncSession = Depends(get_db), user: User
     result = await db.execute(
         select(User)
         .join(RoleManager, User.role_id == RoleManager.id)
-        .where(RoleManager.group_key == "verifier_da")
+        .where(
+            and_(
+                or_(
+                    RoleManager.group_key == "verifier_da",
+                    RoleManager.value == "dealing_assistant",
+                ),
+                User.is_active == True,
+                User.is_approved == True,
+            )
+        )
     )
     das = result.scalars().all()
     return [{"id": u.id, "name": u.name, "email": u.email} for u in das]
@@ -1232,6 +1280,7 @@ async def get_pr(pr_id: int, db: AsyncSession = Depends(get_db), user: User = De
     expected_group = None
     expected_role_id = None
     expected_role_name = None
+    expected_role_value = None
     expected_user_id = None
     expected_user_name = None
     phase_name = None
@@ -1261,6 +1310,7 @@ async def get_pr(pr_id: int, db: AsyncSession = Depends(get_db), user: User = De
             expected_group = step.user_group
             expected_role_id = step.role_id
             expected_role_name = step.role.name if step.role else (step.user_group.replace("_", " ").title() if step.user_group else None)
+            expected_role_value = step.role.value if step.role else None
             
             if step.user_type == "da_assigner":
                 expected_group = "verifier_sp"
@@ -1300,15 +1350,13 @@ async def get_pr(pr_id: int, db: AsyncSession = Depends(get_db), user: User = De
                 if step.user_type == "user" and step.user_id:
                     expected_user_id = step.user_id
                     expected_user_name = step.user.name if step.user else None
-                if (step.user_type == "verifier_da" or step.user_group == "verifier_da") and pr.assignments:
-                    latest_assignment = pr.assignments[-1]
+                latest_assignment = _get_latest_assignment(pr.assignments)
+                if (step.user_type == "verifier_da" or step.user_group == "verifier_da") and latest_assignment:
                     expected_user_id = latest_assignment.assigned_da_id
                     expected_user_name = latest_assignment.assigned_da.name if latest_assignment.assigned_da else None
-                if step.role and step.role.value == "superintendent" and pr.flow.step_order > 1 and pr.assignments:
-                    latest_assignment = pr.assignments[-1]
-                    if latest_assignment.assigned_by:
-                        expected_user_id = latest_assignment.assigned_by_id
-                        expected_user_name = latest_assignment.assigned_by.name
+                if step.role and step.role.value == "superintendent" and pr.flow.step_order > 1 and latest_assignment:
+                    expected_user_id = latest_assignment.assigned_by_id
+                    expected_user_name = latest_assignment.assigned_by.name if latest_assignment.assigned_by else None
         phase_res = await db.execute(select(PhaseManager.phase_name).where(PhaseManager.id == pr.flow.phase_id))
         phase_name = phase_res.scalar_one_or_none()
 
@@ -1447,13 +1495,14 @@ async def get_pr(pr_id: int, db: AsyncSession = Depends(get_db), user: User = De
         })
 
     assignments_list = []
-    for a in pr.assignments:
+    for a in sorted(pr.assignments, key=lambda a: (a.assigned_at or datetime.min, a.id)):
         da_name = ""
         if a.assigned_da_id:
             da_user = users_by_id.get(a.assigned_da_id)
             da_name = da_user.name if da_user else ""
         assignments_list.append({
             "id": a.id,
+            "assigned_by_id": a.assigned_by_id,
             "assigned_da_id": a.assigned_da_id,
             "assigned_da_name": da_name,
             "status": a.status,
@@ -1708,6 +1757,7 @@ async def get_pr(pr_id: int, db: AsyncSession = Depends(get_db), user: User = De
             "expected_group": expected_group,
             "expected_role_id": expected_role_id,
             "expected_role_name": expected_role_name,
+            "expected_role_value": expected_role_value,
             "expected_user_id": expected_user_id,
             "expected_user_name": expected_user_name,
             "workflow_step_id": step.id if step else None,
@@ -1970,15 +2020,22 @@ async def send_back_pr(pr_id: int, body: dict, db: AsyncSession = Depends(get_db
 
 
 async def verify_current_user_group_for_pr(pr: PurchaseRequest, user: User, db: AsyncSession, action_type: Optional[str] = None):
-    # Admin bypass
     await db.refresh(user, ["role"])
-    if user.role.group_key == "admin":
-        return
-    
+    if not user.is_active or not user.is_approved:
+        raise HTTPException(status_code=403, detail="Your account is inactive or pending administrator approval.")
+
     await db.refresh(pr, ["flow"])
     if not pr.flow:
         raise HTTPException(status_code=400, detail="PR has no active workflow")
-    
+    if pr.flow.rejected or pr.current_status in (
+        RequestStatus.REJECTED,
+        RequestStatus.CANCELLED,
+        RequestStatus.PO_ISSUED,
+        RequestStatus.COMPLETED,
+        RequestStatus.BUDGET_FILE_ALLOCATION,
+    ):
+        raise HTTPException(status_code=403, detail="Action not allowed in current PR status")
+
     # Load phase details to check phase name
     phase_res = await db.execute(select(PhaseManager).where(PhaseManager.id == pr.flow.phase_id))
     phase = phase_res.scalar_one_or_none()
@@ -2003,6 +2060,39 @@ async def verify_current_user_group_for_pr(pr: PurchaseRequest, user: User, db: 
     if not step:
         raise HTTPException(status_code=400, detail="Workflow step not configured")
 
+    # Enforce endpoint-specific rules before generic role/admin bypasses so out-of-step or wrong-role calls always get 403
+    if action_type == "assign-da":
+        if phase_name != "Tendering" or pr.flow.step_order != 1 or step.user_type != "da_assigner":
+            raise HTTPException(status_code=403, detail="DA can only be assigned at Tendering step 1")
+        if user.role and user.role.group_key == "admin":
+            return
+        is_superintendent = bool(
+            user.role
+            and user.role.value == "superintendent"
+            and (not step.role_id or user.role_id == step.role_id)
+        )
+        if not is_superintendent:
+            raise HTTPException(status_code=403, detail="Only the authorized Superintendent may assign a Dealing Assistant")
+        if pr.current_status != RequestStatus.SENT_BACK:
+            latest_assignment = await _fetch_latest_assignment(pr.id, db)
+            if latest_assignment and latest_assignment.assigned_by_id != user.id:
+                raise HTTPException(status_code=403, detail="This PR has already been claimed by another Superintendent")
+        return
+
+    if action_type == "tender-schedule":
+        if phase_name != "Tendering" or step.user_type != "verifier_da":
+            raise HTTPException(status_code=403, detail="Tender can only be scheduled at the Dealing Assistant tendering step")
+        if not user.role or (user.role.group_key != "verifier_da" and user.role.value != "dealing_assistant"):
+            raise HTTPException(status_code=403, detail="Only the assigned Dealing Assistant can schedule this tender")
+        latest_assignment = await _fetch_latest_assignment(pr.id, db)
+        if not latest_assignment or latest_assignment.assigned_da_id != user.id:
+            raise HTTPException(status_code=403, detail="User is not the assigned Dealing Assistant for this PR")
+        return
+
+    # Admin bypass for standard workflow actions
+    if user.role and user.role.group_key == "admin":
+        return
+
     if step.user_type == "user" and step.user_id:
         if user.id != step.user_id:
             user_res = await db.execute(select(User).where(User.id == step.user_id))
@@ -2015,7 +2105,7 @@ async def verify_current_user_group_for_pr(pr: PurchaseRequest, user: User, db: 
         return
 
     expected = step.user_group
-    group = user.role.group_key
+    group = user.role.group_key if user.role else None
 
     # Special tag validations first
     if step.user_type == "purchase_initiator":
@@ -2028,29 +2118,20 @@ async def verify_current_user_group_for_pr(pr: PurchaseRequest, user: User, db: 
             if user.role_id != step.role_id:
                 raise HTTPException(status_code=403, detail="Only the Superintendent may perform this action")
         else:
-            if group not in ["superintendent", "verifier_sp"]:
+            if not user.role or user.role.value != "superintendent":
                 raise HTTPException(status_code=403, detail="Only the Superintendent may perform this action")
         return
 
     elif step.user_type == "verifier_da":
-        assignment_result = await db.execute(
-            select(PurchaseRequestAssignment).where(
-                and_(
-                    PurchaseRequestAssignment.purchase_request_id == pr.id,
-                    PurchaseRequestAssignment.assigned_da_id == user.id
-                )
-            )
-        )
-        assignment = assignment_result.scalar_one_or_none()
-        if not assignment:
-            any_assignment_result = await db.execute(
-                select(PurchaseRequestAssignment).where(
-                    PurchaseRequestAssignment.purchase_request_id == pr.id
-                )
-            )
-            any_assignment = any_assignment_result.scalar_one_or_none()
-            if any_assignment:
+        if not user.role or (group != "verifier_da" and user.role.value != "dealing_assistant"):
+            raise HTTPException(status_code=403, detail="Only the assigned Dealing Assistant can perform this step")
+        latest_assignment = await _fetch_latest_assignment(pr.id, db)
+        if latest_assignment:
+            if latest_assignment.assigned_da_id != user.id:
                 raise HTTPException(status_code=403, detail="User is not the assigned Dealing Assistant for this PR")
+        else:
+            if phase_name == "Tendering":
+                raise HTTPException(status_code=403, detail="No Dealing Assistant has been assigned to this PR")
             auto_assignment = PurchaseRequestAssignment(
                 purchase_request_id=pr.id,
                 assigned_by_id=user.id,
@@ -2109,28 +2190,10 @@ async def verify_current_user_group_for_pr(pr: PurchaseRequest, user: User, db: 
             raise HTTPException(status_code=400, detail=f"You have already signed/approved the {step_label}.")
         return
 
-    # Route action-specific checks (e.g. data uploads)
-    if action_type == "assign-da":
-        if phase_name != "Tendering" or pr.flow.step_order != 1:
-            raise HTTPException(status_code=403, detail="DA can only be assigned at Tendering step 1")
-        if step.role_id and user.role_id != step.role_id:
-            raise HTTPException(status_code=403, detail="Only the Superintendent may assign a Dealing Assistant")
-        return
-
-    if action_type in ["tender-schedule", "tender-details", "technical-eval", "financial-bids", "fa-amounts"] and (group == "verifier_da" or step.user_type == "verifier_da"):
-        assignment_result = await db.execute(
-            select(PurchaseRequestAssignment).where(
-                and_(
-                    PurchaseRequestAssignment.purchase_request_id == pr.id,
-                    PurchaseRequestAssignment.assigned_da_id == user.id
-                )
-            )
-        )
-        assignment = assignment_result.scalar_one_or_none()
-        if not assignment:
+    if action_type in ["tender-details", "technical-eval", "financial-bids", "fa-amounts"] and (group == "verifier_da" or step.user_type == "verifier_da"):
+        latest_assignment = await _fetch_latest_assignment(pr.id, db)
+        if not latest_assignment or latest_assignment.assigned_da_id != user.id:
             raise HTTPException(status_code=403, detail="User is not the assigned Dealing Assistant for this PR")
-        if action_type == "tender-schedule" and phase_name != "Tendering":
-            raise HTTPException(status_code=403, detail="Tender can only be scheduled during Tendering phase")
         if action_type == "tender-details" and phase_name != "Tendering":
             raise HTTPException(status_code=403, detail="Tender details can only be registered during Tendering phase")
         if action_type == "technical-eval" and phase_name != "Technical Evaluation":
@@ -2177,15 +2240,14 @@ async def verify_current_user_group_for_pr(pr: PurchaseRequest, user: User, db: 
         await db.refresh(step, ["role"])
         if step.role and step.role.value == "superintendent" and pr.flow.step_order > 1:
             await db.refresh(pr, ["assignments"])
-            if pr.assignments:
-                latest_assignment = pr.assignments[-1]
-                if latest_assignment.assigned_by_id != user.id:
-                    await db.refresh(latest_assignment, ["assigned_by"])
-                    assigner_name = latest_assignment.assigned_by.name if latest_assignment.assigned_by else f"ID {latest_assignment.assigned_by_id}"
-                    raise HTTPException(
-                        status_code=403,
-                        detail=f"Only the Superintendent who assigned the Dealing Assistant ({assigner_name}) can perform this action"
-                    )
+            latest_assignment = _get_latest_assignment(pr.assignments)
+            if latest_assignment and latest_assignment.assigned_by_id != user.id:
+                await db.refresh(latest_assignment, ["assigned_by"])
+                assigner_name = latest_assignment.assigned_by.name if latest_assignment.assigned_by else f"ID {latest_assignment.assigned_by_id}"
+                raise HTTPException(
+                    status_code=403,
+                    detail=f"Only the Superintendent who assigned the Dealing Assistant ({assigner_name}) can perform this action"
+                )
 
     # Standard role checking
     if step.role_id and user.role_id != step.role_id and not is_initiator_acting_as_faculty:
@@ -2208,27 +2270,13 @@ async def verify_current_user_group_for_pr(pr: PurchaseRequest, user: User, db: 
         if pr.initiator.department_id != user.department_id:
             raise HTTPException(status_code=403, detail="Only the HOD of the initiator's department can perform this step")
     elif expected == "verifier_da":
-        assignment_result = await db.execute(
-            select(PurchaseRequestAssignment).where(
-                and_(
-                    PurchaseRequestAssignment.purchase_request_id == pr.id,
-                    PurchaseRequestAssignment.assigned_da_id == user.id
-                )
-            )
-        )
-        assignment = assignment_result.scalar_one_or_none()
-        if not assignment:
-            # Check if ANY DA is assigned — if not (e.g. Direct Purchase skips Tendering phase),
-            # auto-assign the acting DA so they can process this PR without a prior SP assignment step.
-            any_assignment_result = await db.execute(
-                select(PurchaseRequestAssignment).where(
-                    PurchaseRequestAssignment.purchase_request_id == pr.id
-                )
-            )
-            any_assignment = any_assignment_result.scalar_one_or_none()
-            if any_assignment:
-                # A different DA is already assigned — this user can't act
+        latest_assignment = await _fetch_latest_assignment(pr.id, db)
+        if latest_assignment:
+            if latest_assignment.assigned_da_id != user.id:
                 raise HTTPException(status_code=403, detail="User is not the assigned Dealing Assistant for this PR")
+        else:
+            if phase_name == "Tendering":
+                raise HTTPException(status_code=403, detail="No Dealing Assistant has been assigned to this PR")
             # Auto-assign this DA (Direct Purchase flow — no prior SP step)
             auto_assignment = PurchaseRequestAssignment(
                 purchase_request_id=pr.id,
@@ -2274,13 +2322,36 @@ async def assign_da(
         raise HTTPException(status_code=404, detail="PR not found")
     await check_pr_access(pr, user, db)
     await check_pr_fy_closed(pr, db)
-    
-    await verify_current_user_group_for_pr(pr, user, db, "assign-da")
 
-    da_result = await db.execute(select(User).where(User.id == body["da_id"]))
+    await verify_current_user_group_for_pr(pr, user, db, "assign-da")
+    await verify_no_active_referral(pr.id, db)
+
+    raw_da_id = body.get("da_id") if isinstance(body, dict) else None
+    if raw_da_id is None or isinstance(raw_da_id, bool):
+        raise HTTPException(status_code=400, detail="A valid da_id is required")
+    try:
+        da_id = int(raw_da_id)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=400, detail="A valid da_id is required")
+    if da_id <= 0:
+        raise HTTPException(status_code=400, detail="A valid da_id is required")
+
+    da_result = await db.execute(
+        select(User)
+        .options(selectinload(User.role))
+        .where(User.id == da_id)
+    )
     da = da_result.scalar_one_or_none()
     if not da:
         raise HTTPException(status_code=404, detail="DA not found")
+    if (
+        not da.is_active
+        or not da.is_approved
+        or not da.role
+        or (da.role.group_key != "verifier_da" and da.role.value != "dealing_assistant")
+    ):
+        raise HTTPException(status_code=400, detail="Selected user is not an eligible Dealing Assistant")
+
     assignment = PurchaseRequestAssignment(
         purchase_request_id=pr.id,
         assigned_by_id=user.id,
@@ -2300,8 +2371,10 @@ async def assign_da(
         )
         await db.commit()
     except ValueError as e:
+        await db.rollback()
         raise HTTPException(status_code=403, detail=str(e))
     except Exception as e:
+        await db.rollback()
         raise HTTPException(status_code=400, detail=str(e))
 
     return {"message": f"PR assigned to {da.name}"}
@@ -2320,8 +2393,9 @@ async def schedule_tender(
         raise HTTPException(status_code=404, detail="PR not found")
     await check_pr_access(pr, user, db)
     await check_pr_fy_closed(pr, db)
-    
+
     await verify_current_user_group_for_pr(pr, user, db, "tender-schedule")
+    await verify_no_active_referral(pr.id, db)
 
     if pr.tender_scheduling_done:
         raise HTTPException(status_code=400, detail="Tender is already scheduled")
