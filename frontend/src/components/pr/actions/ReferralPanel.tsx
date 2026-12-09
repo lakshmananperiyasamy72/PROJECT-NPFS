@@ -141,10 +141,18 @@ export const ReferralPanel: React.FC<ReferralPanelProps> = ({
   const [responsePdf, setResponsePdf] = useState<File | null>(null);
   const [showHistory, setShowHistory] = useState(true);
 
+  const [consultationScope, setConsultationScope] = useState<'workflow' | 'all_staff'>('workflow');
+
+  const { data: eligibleRecipients = [] } = useQuery({
+    queryKey: ['pr', pr.id, 'eligible-opinion-recipients'],
+    queryFn: () => prApi.eligibleOpinionRecipients(pr.id).then((res: any) => res.data),
+    enabled: !!user && !!pr?.id,
+  });
+
   const { data: allUsers = [] } = useQuery({
     queryKey: queryKeys.users.consultation,
     queryFn: () => budgetApi.allUsers().then((res: any) => res.data),
-    enabled: !!user,
+    enabled: !!user && consultationScope === 'all_staff',
   });
 
   const allReferrals: PRReferral[] = (pr.referrals || []).filter(
@@ -167,7 +175,11 @@ export const ReferralPanel: React.FC<ReferralPanelProps> = ({
     setActionLoading(true);
     try {
       const formData = new FormData();
-      formData.append('payload', JSON.stringify({ referred_to_id: Number(selectedReferralUser), query: referralQuery.trim() }));
+      formData.append('payload', JSON.stringify({
+        referred_to_id: Number(selectedReferralUser),
+        query: referralQuery.trim(),
+        consultation_scope: consultationScope,
+      }));
       if (queryFile) formData.append('query_document', queryFile);
       await prApi.referPr(pr.id, formData);
       toast.success('Purchase indent referred successfully');
@@ -288,16 +300,54 @@ export const ReferralPanel: React.FC<ReferralPanelProps> = ({
           <p className="text-[11px] text-slate-500 font-medium">
             Refer this purchase indent to another user to seek their feedback or opinion. This will temporarily freeze the workflow until they respond.
           </p>
+          <div className="flex items-center gap-2 mb-3">
+            <button
+              type="button"
+              onClick={() => { setConsultationScope('workflow'); setSelectedReferralUser(''); }}
+              className={`px-3 py-1.5 rounded-md text-xs font-bold transition-colors ${
+                consultationScope === 'workflow'
+                  ? 'bg-[#1a3a6b] text-white'
+                  : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              Previous Workflow Authorities
+            </button>
+            <button
+              type="button"
+              onClick={() => { setConsultationScope('all_staff'); setSelectedReferralUser(''); }}
+              className={`px-3 py-1.5 rounded-md text-xs font-bold transition-colors ${
+                consultationScope === 'all_staff'
+                  ? 'bg-[#1a3a6b] text-white'
+                  : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              Common / All Staff (Any Dept)
+            </button>
+          </div>
           <form onSubmit={handleReferPr} className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end bg-white border border-slate-200 p-5 rounded-lg shadow-xs">
             <div className="space-y-1">
-              <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Consultant User</label>
+              <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                {consultationScope === 'workflow' ? 'Select Previous Authority' : 'Select Any Staff / Employee'}
+              </label>
               <select value={selectedReferralUser}
                 onChange={(e) => setSelectedReferralUser(e.target.value === '' ? '' : Number(e.target.value))}
                 className="input-field text-xs bg-white w-full">
-                <option value="">-- Choose User --</option>
-                {allUsers.map((u: any) => (
-                  <option key={u.id} value={u.id}>{u.name} ({u.email})</option>
-                ))}
+                <option value="">
+                  {consultationScope === 'workflow' ? '-- Choose Previous Authority --' : '-- Choose Staff / Employee --'}
+                </option>
+                {consultationScope === 'workflow'
+                  ? eligibleRecipients.map((u: any) => (
+                      <option key={u.user_id} value={u.user_id}>
+                        {u.name} — {u.designation} ({u.department}) · {u.previous_stage} ({formatDateTime(u.previous_action_date)})
+                      </option>
+                    ))
+                  : allUsers
+                      .filter((u: any) => u.id !== user?.id)
+                      .map((u: any) => (
+                        <option key={u.id} value={u.id}>
+                          {u.name} — {u.designation || u.role?.name || 'Staff'} ({u.department?.name || 'Central Office'})
+                        </option>
+                      ))}
               </select>
             </div>
             <div className="space-y-1">

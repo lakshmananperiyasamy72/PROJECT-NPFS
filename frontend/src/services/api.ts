@@ -129,6 +129,8 @@ export const prApi = {
     api.post(`/pr/${id}/cancel-tender`, { reason, reinitiation_method: reinitiationMethod }),
   reinitiatePr: (id: number) => api.post(`/pr/${id}/reinitiate`),
   billPassing: (id: number, data: any) => api.post(`/pr/${id}/bill-passing`, data),
+  eligibleOpinionRecipients: (id: number) =>
+    api.get(`/pr/${id}/refer/eligible-recipients`),
   referPr: (id: number, formData: FormData) =>
     api.post(`/pr/${id}/refer`, formData, { headers: { 'Content-Type': 'multipart/form-data' } }),
   respondReferral: (id: number, formData: FormData) =>
