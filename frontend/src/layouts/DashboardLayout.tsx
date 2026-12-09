@@ -151,25 +151,19 @@ export const DashboardLayout: React.FC<{ children: React.ReactNode }> = ({
     <aside
       className={`flex flex-col h-full sidebar-bg ${mobile ? "w-72" : collapsed ? "w-16" : "w-64"} transition-all duration-300`}
     >
-      {/* Branding */}
-      <div
-        className={`flex items-center gap-3 px-4 py-5 border-b border-slate-300 bg-white ${collapsed && !mobile ? "justify-center" : ""}`}
-      >
-        <img
-          src="/NITLOGO.png"
-          alt="NIT Logo"
-          className="w-12 h-12 object-contain flex-shrink-0"
-        />
-        {(!collapsed || mobile) && (
-          <div>
-            <div className="text-lg font-black text-[#1a3a6b] tracking-tight leading-none">
-              STORES and PURCHASE MANAGEMENT
-            </div>
-            <div className="text-[10px] text-slate-500 font-bold uppercase tracking-wider mt-1.5">
-              NATIONAL INSTITUTE OF TECHNOLOGY TIRUCHIRAPPALLI
-            </div>
-          </div>
-        )}
+      {/* Drawer header */}
+      <div className="flex items-center justify-between px-4 py-4 border-b border-slate-200 bg-white">
+        <span className="text-xs font-extrabold tracking-wider uppercase text-[#1a3a6b]">
+          NAVIGATION &amp; SETTINGS
+        </span>
+        <button
+          type="button"
+          onClick={() => setMobileOpen(false)}
+          className="p-1 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors"
+          aria-label="Close navigation menu"
+        >
+          <X size={18} />
+        </button>
       </div>
 
       {/* Role badge */}
