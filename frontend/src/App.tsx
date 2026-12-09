@@ -1,10 +1,11 @@
-import React from 'react';
-import { BrowserRouter, Routes, Route, Navigate, useParams } from 'react-router-dom';
+import React, { useEffect } from 'react';
+import { BrowserRouter, Routes, Route, Navigate, useParams, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
 import { DashboardLayout } from './layouts/DashboardLayout';
 import { LoginPage } from './pages/Login';
 import { RegisterPage } from './pages/Register';
 import { DashboardPage } from './pages/Dashboard';
+import { HomePage } from './pages/HomePage';
 import { PRListPage } from './pages/PRList';
 import { PRDetailPage } from './pages/PRDetail';
 import { NewPRPage } from './pages/NewPR';
@@ -46,6 +47,26 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode; roles?: string[]; pr
   return <DashboardLayout><ErrorBoundary>{children}</ErrorBoundary></DashboardLayout>;
 };
 
+const RefreshRedirect: React.FC = () => {
+  const { user } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    if (
+      user &&
+      location.pathname !== '/home' &&
+      !location.pathname.startsWith('/public/')
+    ) {
+      navigate('/home', { replace: true });
+    }
+    // Run only once on initial mount (page refresh)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return null;
+};
+
 const App: React.FC = () => {
   const { user, loading } = useAuth();
 
@@ -57,6 +78,7 @@ const App: React.FC = () => {
 
   return (
     <BrowserRouter>
+      <RefreshRedirect />
       <Routes>
         {/* Public routes */}
         <Route path="/login" element={<ErrorBoundary>{user ? <Navigate to="/dashboard" replace /> : <LoginPage />}</ErrorBoundary>} />
@@ -64,6 +86,7 @@ const App: React.FC = () => {
         <Route path="/public/asset/:tag" element={<ErrorBoundary><AssetPublicPage /></ErrorBoundary>} />
 
         {/* Protected routes */}
+        <Route path="/home" element={<ProtectedRoute><HomePage /></ProtectedRoute>} />
         <Route path="/dashboard" element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
         <Route path="/pr" element={<ProtectedRoute prRestricted><PRListPage /></ProtectedRoute>} />
         <Route path="/forms" element={<ProtectedRoute><FormsDashboardPage /></ProtectedRoute>} />
@@ -92,7 +115,7 @@ const App: React.FC = () => {
         <Route path="/inventory/discrepancies" element={<ProtectedRoute roles={['admin', 'verifier_sp', 'apex_approver']}><DiscrepanciesPage /></ProtectedRoute>} />
 
         {/* Redirects */}
-        <Route path="/" element={<Navigate to={user ? '/dashboard' : '/login'} replace />} />
+        <Route path="/" element={<Navigate to={user ? '/home' : '/login'} replace />} />
         <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Routes>
     </BrowserRouter>
