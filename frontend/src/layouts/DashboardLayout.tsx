@@ -152,7 +152,7 @@ export const DashboardLayout: React.FC<{ children: React.ReactNode }> = ({
       className={`flex flex-col h-full sidebar-bg ${mobile ? "w-72" : collapsed ? "w-16" : "w-64"} transition-all duration-300`}
     >
       {/* Drawer header */}
-      <div className="flex items-center justify-between px-4 py-4 border-b border-slate-200 bg-white">
+      <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 bg-white">
         <span className="text-xs font-extrabold tracking-wider uppercase text-[#1a3a6b]">
           NAVIGATION &amp; SETTINGS
         </span>
