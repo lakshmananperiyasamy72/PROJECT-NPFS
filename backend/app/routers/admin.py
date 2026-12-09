@@ -11,7 +11,7 @@ from app.core.database import get_db
 from app.core.deps import require_roles, get_current_user
 from app.core.security import get_password_hash
 from app.models.user import User, Department, RoleManager
-from app.models.budget import BudgetMaster, FinancialYear, PurchaseCategory, ProcurementManager, PhaseManager, Settings, SourceOfFund
+from app.models.budget import BudgetMaster, FinancialYear, PurchaseCategory, ProcurementManager, PhaseManager, Settings, SourceOfFund, BudgetReallocation
 from app.models.purchase_request import WorkFlowHierarchy, PurchaseRequest, PurchaseRequestItem, RequestStatus, PurchaseRequestHistory, PurchaseRequestFlow
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -386,6 +386,7 @@ async def financial_year_rollover(
             selectinload(PurchaseRequest.commercial_evaluations),
             selectinload(PurchaseRequest.documents),
             selectinload(PurchaseRequest.referrals),
+            selectinload(PurchaseRequest.history),
             selectinload(PurchaseRequest.initiator).selectinload(User.department)
         )
         .where(
@@ -402,6 +403,8 @@ async def financial_year_rollover(
     from app.services.budget_service import BudgetService
     budget_svc = BudgetService(db)
     dept_seqs = {}
+    rollover_actor_id = _.id if _ and hasattr(_, "id") else None
+    rolled_budget_links: dict[int, BudgetMaster] = {}
 
     for old_pr in old_prs:
         # Unlock budget reservations in old FY
@@ -427,6 +430,7 @@ async def financial_year_rollover(
                     new_bm = BudgetMaster(
                         department_id=old_bm.department_id,
                         financial_year_id=next_fy.id,
+                        parent_budget_id=old_bm.id,
                         source_of_fund=old_bm.source_of_fund,
                         item_name=old_bm.item_name,
                         category=old_bm.category,
@@ -435,15 +439,40 @@ async def financial_year_rollover(
                         quantity=old_bm.quantity,
                         total_allocation=old_bm.total_allocation,
                         file_no=new_bm_file_no,
-                        is_revision=old_bm.is_revision,
+                        is_revision=True,
                         expert1_id=old_bm.expert1_id,
                         expert2_id=old_bm.expert2_id,
                         director_faculty_id=old_bm.director_faculty_id,
+                        allocated_initiator_id=old_bm.allocated_initiator_id,
+                        project_code=old_bm.project_code,
+                        principal_investigator=old_bm.principal_investigator,
+                        project_due_date=old_bm.project_due_date,
+                        attachment_path=old_bm.attachment_path,
+                        remarks=old_bm.remarks,
                         committed_amount=0.0,
                         utilized_amount=0.0
                     )
                     db.add(new_bm)
                     await db.flush()
+                    rolled_budget_links[old_bm.id] = new_bm
+                    db.add(BudgetReallocation(
+                        original_budget_id=old_bm.id,
+                        reallocated_budget_id=new_bm.id,
+                        source_financial_year_id=active_fy.id,
+                        target_financial_year_id=next_fy.id,
+                        original_file_no=old_bm.file_no,
+                        revised_file_no=new_bm.file_no,
+                        original_allocation=float(old_bm.total_allocation or 0.0),
+                        utilized_amount=float(old_bm.utilized_amount or 0.0),
+                        committed_amount=float(old_pr.amount or 0.0),
+                        eligible_amount=max(0.0, float(old_bm.total_allocation or 0.0) - float(old_bm.utilized_amount or 0.0)),
+                        reallocated_amount=float(new_bm.total_allocation or 0.0),
+                        carried_aa_ids=[old_pr.administrative_approval_id] if old_pr.administrative_approval_id else [],
+                        carried_pr_ids=[old_pr.id],
+                        workflow_stage_snapshot=f"PR Rolled Over ({old_pr.current_status})",
+                        remarks=f"Year-end financial year rollover {active_fy.label} -> {next_fy.label}",
+                        reallocated_by_id=rollover_actor_id,
+                    ))
 
         # Generate revised reference sequence number per department
         dept_id = old_pr.initiator.department_id
@@ -509,6 +538,9 @@ async def financial_year_rollover(
             aa_approver_id=old_pr.aa_approver_id,
             form_data=old_pr.form_data,
             parent_pr_id=old_pr.id,
+            administrative_approval_id=old_pr.administrative_approval_id,
+            committee_nominee_ids=old_pr.committee_nominee_ids,
+            tender_scheduling_done=old_pr.tender_scheduling_done,
             lpc_remarks=old_pr.lpc_remarks,
             lpc_committee_members=old_pr.lpc_committee_members,
             lpc_minutes_reference=old_pr.lpc_minutes_reference,
@@ -517,6 +549,21 @@ async def financial_year_rollover(
         )
         db.add(new_pr)
         await db.flush()
+
+        # Copy frozen signature/approval history so step continuity & signatures remain traceable
+        for h in sorted(old_pr.history, key=lambda row: (row.acted_at or datetime.min, row.id)):
+            db.add(PurchaseRequestHistory(
+                purchase_request_id=new_pr.id,
+                current_approver_id=h.current_approver_id,
+                status=h.status,
+                remarks=h.remarks,
+                acted_at=h.acted_at,
+                frozen_actor_name=h.frozen_actor_name,
+                frozen_title=h.frozen_title,
+                frozen_designation=h.frozen_designation,
+                frozen_department=h.frozen_department,
+                frozen_signature_path=h.frozen_signature_path,
+            ))
 
         # Clone items, linking to new budgets
         for item in old_pr.items:
@@ -703,6 +750,7 @@ async def financial_year_rollover(
             new_bm = BudgetMaster(
                 department_id=old_bm.department_id,
                 financial_year_id=next_fy.id,
+                parent_budget_id=old_bm.id,
                 source_of_fund=old_bm.source_of_fund,
                 item_name=old_bm.item_name,
                 category=old_bm.category,
@@ -715,11 +763,35 @@ async def financial_year_rollover(
                 expert1_id=old_bm.expert1_id,
                 expert2_id=old_bm.expert2_id,
                 director_faculty_id=old_bm.director_faculty_id,
+                allocated_initiator_id=old_bm.allocated_initiator_id,
+                project_code=old_bm.project_code,
+                principal_investigator=old_bm.principal_investigator,
+                project_due_date=old_bm.project_due_date,
+                attachment_path=old_bm.attachment_path,
                 committed_amount=0.0,
                 utilized_amount=0.0,
                 remarks=old_bm.remarks
             )
             db.add(new_bm)
+            await db.flush()
+            db.add(BudgetReallocation(
+                original_budget_id=old_bm.id,
+                reallocated_budget_id=new_bm.id,
+                source_financial_year_id=active_fy.id,
+                target_financial_year_id=next_fy.id,
+                original_file_no=old_bm.file_no,
+                revised_file_no=new_bm.file_no,
+                original_allocation=float(old_bm.total_allocation or 0.0),
+                utilized_amount=0.0,
+                committed_amount=0.0,
+                eligible_amount=float(old_bm.total_allocation or 0.0),
+                reallocated_amount=float(new_bm.total_allocation or 0.0),
+                carried_aa_ids=[],
+                carried_pr_ids=[],
+                workflow_stage_snapshot="Budget Allocated - Not Initiated",
+                remarks=f"Year-end financial year rollover {active_fy.label} -> {next_fy.label}",
+                reallocated_by_id=rollover_actor_id,
+            ))
             rolled_file_count += 1
     await db.flush()
 
@@ -878,6 +950,8 @@ async def list_budget(
             "project_code": b.project_code,
             "principal_investigator": b.principal_investigator,
             "project_due_date": b.project_due_date.isoformat() if b.project_due_date else None,
+            "is_revision": bool(b.is_revision),
+            "parent_budget_id": b.parent_budget_id,
             "created_at": b.created_at.isoformat() if b.created_at else None,
         }
         for b in entries
@@ -897,26 +971,31 @@ async def budget_summary(db: AsyncSession = Depends(get_db), _=DeanOrAdminDep):
 
 
 async def get_stored_categories(db: AsyncSession):
-    # Try new SourceOfFund master table first
-    sof_result = await db.execute(select(SourceOfFund).where(SourceOfFund.is_active == True).order_by(SourceOfFund.name))
-    sof_rows = sof_result.scalars().all()
-    
-    if sof_rows:
-        exp_list = [s.name for s in sof_rows]
+    # Ensure Settings-configured source of funds are synced into SourceOfFund without losing custom/deactivated entries
+    result_exp = await db.execute(select(Settings).where(Settings.key_name == "budget_source_of_fund_categories"))
+    exp_setting = result_exp.scalar_one_or_none()
+    if exp_setting:
+        settings_funds = [c.strip() for c in exp_setting.value.split(",") if c.strip()]
     else:
-        # Fallback: read from legacy Settings table and seed SourceOfFund
-        result_exp = await db.execute(select(Settings).where(Settings.key_name == "budget_source_of_fund_categories"))
-        exp_setting = result_exp.scalar_one_or_none()
-        if exp_setting:
-            exp_list = [c.strip() for c in exp_setting.value.split(",") if c.strip()]
-        else:
-            exp_list = ["CAPEX (OH-35)", "REVEX (OH-31)", "HOSTEL", "NIMCET", "ID", "PMRF", "SEED-GRANT", "HEFA", "STUDENT-WELFARE", "R&C"]
-            db.add(Settings(key_name="budget_source_of_fund_categories", value="CAPEX (OH-35),REVEX (OH-31),HOSTEL,NIMCET,ID,PMRF,SEED-GRANT,HEFA,STUDENT-WELFARE,R&C"))
-            await db.flush()
-        # Seed SourceOfFund table from the list
-        for name in exp_list:
-            db.add(SourceOfFund(name=name, is_active=True))
+        settings_funds = ["CAPEX (OH-35)", "REVEX (OH-31)", "HOSTEL", "NIMCET", "ID", "PMRF", "SEED-GRANT", "HEFA", "STUDENT-WELFARE", "R&C"]
+        db.add(Settings(key_name="budget_source_of_fund_categories", value=",".join(settings_funds)))
         await db.flush()
+
+    all_sof_res = await db.execute(select(SourceOfFund).order_by(SourceOfFund.name))
+    all_sofs = all_sof_res.scalars().all()
+    existing_sof_names = {s.name for s in all_sofs}
+    added_any = False
+    for name in settings_funds:
+        if name not in existing_sof_names:
+            db.add(SourceOfFund(name=name, is_active=True))
+            existing_sof_names.add(name)
+            added_any = True
+    if added_any:
+        await db.flush()
+        all_sof_res = await db.execute(select(SourceOfFund).order_by(SourceOfFund.name))
+        all_sofs = all_sof_res.scalars().all()
+
+    exp_list = [s.name for s in all_sofs if s.is_active]
 
     result_item = await db.execute(select(Settings).where(Settings.key_name == "budget_item_categories"))
     item_setting = result_item.scalar_one_or_none()
@@ -1400,6 +1479,8 @@ async def get_budget_detail(b_id: int, db: AsyncSession = Depends(get_db), _=Bud
         "project_code": b.project_code,
         "principal_investigator": b.principal_investigator,
         "project_due_date": b.project_due_date.isoformat() if b.project_due_date else None,
+        "is_revision": bool(b.is_revision),
+        "parent_budget_id": b.parent_budget_id,
         "created_at": b.created_at.isoformat() if b.created_at else None,
     }
 

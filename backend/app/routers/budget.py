@@ -1,15 +1,38 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_
 from sqlalchemy.orm import selectinload
-
+from typing import Optional
 
 from app.core.database import get_db
 from app.core.deps import get_current_user, require_own_department
 from app.models.user import User, RoleManager, Department
-from app.models.budget import BudgetMaster, FinancialYear, ProcurementManager
+from app.models.budget import BudgetMaster, BudgetReallocation, FinancialYear, ProcurementManager
 
 router = APIRouter(prefix="/api/budget", tags=["budget"])
+
+
+async def require_dean_budget(user: User = Depends(get_current_user)) -> User:
+    """Restrict budget re-allocation operations strictly to active, approved Dean Budget / Admin users."""
+    if not user.is_active or not user.is_approved:
+        raise HTTPException(status_code=403, detail="Your account is not active or approved.")
+    group_key = user.role.group_key if user.role else None
+    if group_key not in ("dean_approver", "admin"):
+        raise HTTPException(status_code=403, detail="Only authorized Dean Budget users can perform budget re-allocation.")
+    return user
+
+
+class ReallocationItemInput(BaseModel):
+    budget_file_id: int
+    proposed_amount: Optional[float] = None
+    revised_file_no: Optional[str] = None
+    remarks: Optional[str] = None
+
+
+class ReallocationRequest(BaseModel):
+    target_financial_year_id: Optional[int] = None
+    items: list[ReallocationItemInput] = []
 
 
 @router.get("/financial-years")
@@ -556,4 +579,136 @@ async def get_all_users(db: AsyncSession = Depends(get_db), user: User = Depends
         select(User).where(User.is_approved == True).order_by(User.name)
     )
     return [{"id": u.id, "name": u.name, "email": u.email, "department_id": u.department_id} for u in result.scalars().all()]
+
+
+@router.get("/reallocation-candidates")
+async def get_reallocation_candidates(
+    target_financial_year_id: Optional[int] = None,
+    financial_year_id: Optional[int] = None,
+    department_id: Optional[int] = None,
+    source_of_fund: Optional[str] = None,
+    item_category: Optional[str] = None,
+    procurement_id: Optional[int] = None,
+    workflow_stage: Optional[str] = None,
+    file_status: Optional[str] = None,
+    search: Optional[str] = None,
+    include_excluded: bool = False,
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_dean_budget),
+):
+    """List incomplete previous financial year budget files eligible for re-allocation."""
+    from app.services.reallocation_service import list_reallocation_candidates
+
+    return await list_reallocation_candidates(
+        db,
+        target_financial_year_id=target_financial_year_id,
+        financial_year_id=financial_year_id,
+        department_id=department_id,
+        source_of_fund=source_of_fund,
+        item_category=item_category,
+        procurement_id=procurement_id,
+        workflow_stage=workflow_stage,
+        file_status=file_status,
+        search=search,
+        include_excluded=include_excluded,
+    )
+
+
+@router.get("/reallocation-candidates/{budget_id}")
+async def get_reallocation_candidate_details(
+    budget_id: int,
+    target_financial_year_id: Optional[int] = None,
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_dean_budget),
+):
+    """Return full linked AA, PR, PO, GRN, Bill Passing, and signature history for a budget file."""
+    from app.services.reallocation_service import get_reallocation_candidate_detail
+
+    return await get_reallocation_candidate_detail(
+        db,
+        budget_id=budget_id,
+        target_financial_year_id=target_financial_year_id,
+    )
+
+
+@router.post("/reallocate/preview")
+async def preview_budget_reallocation(
+    payload: ReallocationRequest,
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_dean_budget),
+):
+    """Preview and validate selected previous-FY budget files before reallocation confirmation."""
+    from app.services.reallocation_service import preview_reallocation
+
+    return await preview_reallocation(
+        db,
+        items=[item.model_dump() for item in payload.items],
+        target_financial_year_id=payload.target_financial_year_id,
+    )
+
+
+@router.post("/reallocate")
+async def execute_budget_reallocation(
+    payload: ReallocationRequest,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(require_dean_budget),
+):
+    """Atomically reallocate selected previous-FY budget files into the active target financial year."""
+    from app.services.reallocation_service import execute_reallocation
+
+    return await execute_reallocation(
+        db,
+        items=[item.model_dump() for item in payload.items],
+        target_financial_year_id=payload.target_financial_year_id,
+        actor=user,
+        background_tasks=background_tasks,
+    )
+
+
+@router.get("/reallocations")
+async def list_budget_reallocations(
+    db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_dean_budget),
+):
+    """List completed budget re-allocation audit records."""
+    res = await db.execute(
+        select(BudgetReallocation)
+        .options(
+            selectinload(BudgetReallocation.source_financial_year),
+            selectinload(BudgetReallocation.target_financial_year),
+            selectinload(BudgetReallocation.reallocated_by),
+            selectinload(BudgetReallocation.original_budget).selectinload(BudgetMaster.department),
+        )
+        .order_by(BudgetReallocation.created_at.desc(), BudgetReallocation.id.desc())
+    )
+    rows = res.scalars().all()
+    return [
+        {
+            "id": r.id,
+            "original_budget_id": r.original_budget_id,
+            "reallocated_budget_id": r.reallocated_budget_id,
+            "original_file_no": r.original_file_no,
+            "revised_file_no": r.revised_file_no,
+            "department_code": (
+                r.original_budget.department.short_code
+                if r.original_budget and r.original_budget.department
+                else None
+            ),
+            "source_financial_year": r.source_financial_year.label if r.source_financial_year else None,
+            "target_financial_year": r.target_financial_year.label if r.target_financial_year else None,
+            "original_allocation": r.original_allocation,
+            "utilized_amount": r.utilized_amount,
+            "committed_amount": r.committed_amount,
+            "eligible_amount": r.eligible_amount,
+            "reallocated_amount": r.reallocated_amount,
+            "carried_aa_ids": r.carried_aa_ids or [],
+            "carried_pr_ids": r.carried_pr_ids or [],
+            "workflow_stage_snapshot": r.workflow_stage_snapshot,
+            "remarks": r.remarks,
+            "reallocated_by": r.reallocated_by.name if r.reallocated_by else None,
+            "created_at": r.created_at.isoformat() if r.created_at else None,
+        }
+        for r in rows
+    ]
 

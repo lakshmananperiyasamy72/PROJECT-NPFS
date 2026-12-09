@@ -414,3 +414,61 @@ export interface FinancialYear {
   is_active: boolean;
   is_closed: boolean;
 }
+
+export interface ReallocationCandidate {
+  id: number;
+  original_budget_id: number;
+  original_file_no: string;
+  file_no: string;
+  is_temporary: boolean;
+  is_revision: boolean;
+  financial_year_id: number;
+  financial_year: string;
+  target_financial_year_id: number;
+  target_financial_year: string;
+  department_id: number;
+  department_code: string;
+  department_name: string;
+  source_of_fund: string;
+  item_category: string;
+  item_name: string;
+  item_description: string;
+  unit_cost?: number | null;
+  quantity?: number | null;
+  original_allocated_amount: number;
+  utilized_amount: number;
+  raw_db_utilized_amount: number;
+  pre_po_committed_amount: number;
+  unbilled_po_commitment: number;
+  committed_amount: number;
+  available_balance: number;
+  already_reallocated_amount: number;
+  eligible_reallocation_amount: number;
+  minimum_reallocation_amount: number;
+  proposed_reallocation_amount: number;
+  proposed_revised_file_no: string | null;
+  workflow_stage: string;
+  file_status: string;
+  is_partially_utilized: boolean;
+  pending_with: string;
+  reallocation_status: string;
+  is_eligible: boolean;
+  exclusion_reason: string | null;
+  procurement_id: number | null;
+  procurement_method: string | null;
+  aa_numbers: string[];
+  icr_numbers: string[];
+  po_numbers: string[];
+  has_po_commitment: boolean;
+  carried_aa_ids: number[];
+  carried_pr_ids: number[];
+  remarks?: string | null;
+  project_code?: string | null;
+  principal_investigator?: string | null;
+  created_at?: string | null;
+}
+
+export interface ReallocationPreviewItem extends ReallocationCandidate {
+  remarks: string;
+  validation_errors: string[];
+}

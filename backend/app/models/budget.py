@@ -6,7 +6,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.database import Base
 
 if TYPE_CHECKING:
-    from app.models.user import Department
+    from app.models.user import Department, User
     from app.models.purchase_request import PurchaseRequestItem
 
 
@@ -73,6 +73,7 @@ class BudgetMaster(Base):
     total_allocation: Mapped[float] = mapped_column("total_allocation", Float, nullable=False)
     file_no: Mapped[str] = mapped_column(String(64), nullable=False)
     is_revision: Mapped[bool] = mapped_column(Boolean, default=False)
+    parent_budget_id: Mapped[Optional[int]] = mapped_column(ForeignKey("budget_master.id", ondelete="SET NULL"), nullable=True)
     # Bug fix: track committed and utilized amounts
     committed_amount: Mapped[float] = mapped_column("committed_amount", Float, default=0.0)
     utilized_amount: Mapped[float] = mapped_column("utilized_amount", Float, default=0.0)
@@ -96,6 +97,28 @@ class BudgetMaster(Base):
     expert2: Mapped[Optional["User"]] = relationship("User", foreign_keys=[expert2_id])  # type: ignore
     director_faculty: Mapped[Optional["User"]] = relationship("User", foreign_keys=[director_faculty_id])  # type: ignore
     allocated_initiator: Mapped[Optional["User"]] = relationship("User", foreign_keys=[allocated_initiator_id])  # type: ignore
+    parent_budget: Mapped[Optional["BudgetMaster"]] = relationship(
+        "BudgetMaster",
+        remote_side=[id],
+        foreign_keys=[parent_budget_id],
+        back_populates="child_budgets",
+    )
+    child_budgets: Mapped[List["BudgetMaster"]] = relationship(
+        "BudgetMaster",
+        foreign_keys=[parent_budget_id],
+        back_populates="parent_budget",
+    )
+    reallocations_out: Mapped[List["BudgetReallocation"]] = relationship(
+        "BudgetReallocation",
+        foreign_keys="BudgetReallocation.original_budget_id",
+        back_populates="original_budget",
+    )
+    reallocation_in: Mapped[Optional["BudgetReallocation"]] = relationship(
+        "BudgetReallocation",
+        foreign_keys="BudgetReallocation.reallocated_budget_id",
+        back_populates="reallocated_budget",
+        uselist=False,
+    )
 
     @property
     def available_balance(self) -> float:
@@ -157,3 +180,51 @@ class SourceOfFund(Base):
     description: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=func.now())
+
+
+class BudgetReallocation(Base):
+    """Audit and lineage tracking between original previous-FY budget files and reallocated files."""
+    __tablename__ = "budget_reallocations"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    original_budget_id: Mapped[int] = mapped_column(
+        ForeignKey("budget_master.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    reallocated_budget_id: Mapped[int] = mapped_column(
+        ForeignKey("budget_master.id", ondelete="CASCADE"), nullable=False, unique=True
+    )
+    source_financial_year_id: Mapped[int] = mapped_column(
+        ForeignKey("financial_years.id"), nullable=False
+    )
+    target_financial_year_id: Mapped[int] = mapped_column(
+        ForeignKey("financial_years.id"), nullable=False
+    )
+    original_file_no: Mapped[str] = mapped_column(String(64), nullable=False)
+    revised_file_no: Mapped[str] = mapped_column(String(64), nullable=False)
+    original_allocation: Mapped[float] = mapped_column(Float, nullable=False)
+    utilized_amount: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    committed_amount: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    eligible_amount: Mapped[float] = mapped_column(Float, nullable=False)
+    reallocated_amount: Mapped[float] = mapped_column(Float, nullable=False)
+    carried_aa_ids: Mapped[Optional[List[int]]] = mapped_column(JSON, nullable=True)
+    carried_pr_ids: Mapped[Optional[List[int]]] = mapped_column(JSON, nullable=True)
+    workflow_stage_snapshot: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    remarks: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    reallocated_by_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=func.now(), nullable=False)
+
+    original_budget: Mapped["BudgetMaster"] = relationship(
+        "BudgetMaster", foreign_keys=[original_budget_id], back_populates="reallocations_out"
+    )
+    reallocated_budget: Mapped["BudgetMaster"] = relationship(
+        "BudgetMaster", foreign_keys=[reallocated_budget_id], back_populates="reallocation_in"
+    )
+    source_financial_year: Mapped["FinancialYear"] = relationship(
+        "FinancialYear", foreign_keys=[source_financial_year_id]
+    )
+    target_financial_year: Mapped["FinancialYear"] = relationship(
+        "FinancialYear", foreign_keys=[target_financial_year_id]
+    )
+    reallocated_by: Mapped[Optional["User"]] = relationship("User", foreign_keys=[reallocated_by_id])  # type: ignore

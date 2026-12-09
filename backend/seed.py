@@ -337,6 +337,33 @@ async def create_tables():
                 created_at TIMESTAMP WITHOUT TIME ZONE DEFAULT now()
             );
         """))
+
+        # Budget reallocation tracking schema (backward-compatible)
+        await conn.execute(text("ALTER TABLE budget_master ADD COLUMN IF NOT EXISTS parent_budget_id INTEGER REFERENCES budget_master(id) ON DELETE SET NULL;"))
+        await conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS budget_reallocations (
+                id SERIAL PRIMARY KEY,
+                original_budget_id INTEGER NOT NULL REFERENCES budget_master(id) ON DELETE CASCADE,
+                reallocated_budget_id INTEGER NOT NULL UNIQUE REFERENCES budget_master(id) ON DELETE CASCADE,
+                source_financial_year_id INTEGER NOT NULL REFERENCES financial_years(id),
+                target_financial_year_id INTEGER NOT NULL REFERENCES financial_years(id),
+                original_file_no VARCHAR(64) NOT NULL,
+                revised_file_no VARCHAR(64) NOT NULL,
+                original_allocation DOUBLE PRECISION NOT NULL,
+                utilized_amount DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+                committed_amount DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+                eligible_amount DOUBLE PRECISION NOT NULL,
+                reallocated_amount DOUBLE PRECISION NOT NULL,
+                carried_aa_ids JSONB,
+                carried_pr_ids JSONB,
+                workflow_stage_snapshot VARCHAR(255),
+                remarks TEXT,
+                reallocated_by_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+                created_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT now()
+            );
+        """))
+        await conn.execute(text("CREATE INDEX IF NOT EXISTS ix_budget_reallocations_original_budget_id ON budget_reallocations (original_budget_id);"))
+        await conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_budget_reallocations_revised_file_no_upper ON budget_reallocations (UPPER(revised_file_no));"))
     print("✓ Database tables verified/created")
 
 

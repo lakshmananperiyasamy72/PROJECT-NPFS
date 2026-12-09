@@ -24,6 +24,8 @@ _DATA_RECORDING_STATUSES: frozenset = frozenset({
     "Bidder Assessment Saved",
     # DA enters quoted amounts before calling /advance — must not count as step completion
     "Quoted Amounts Entered (Draft)",
+    "Rolled Over",
+    "Budget Reallocated",
 })
 
 from app.models.purchase_request import (
@@ -119,7 +121,7 @@ class FlowEngineService:
 
     async def realign_pr_flow(self, pr: PurchaseRequest) -> None:
         """Dynamic alignment of PurchaseRequestFlow based on history and active WorkFlowHierarchy."""
-        if pr.current_status in (RequestStatus.COMPLETED, RequestStatus.PO_ISSUED, RequestStatus.REJECTED, RequestStatus.CANCELLED, RequestStatus.SENT_BACK):
+        if pr.current_status in (RequestStatus.COMPLETED, RequestStatus.PO_ISSUED, RequestStatus.REJECTED, RequestStatus.CANCELLED, RequestStatus.SENT_BACK, RequestStatus.ROLLED_OVER):
             return
 
         flow = await self._get_current_flow(pr)

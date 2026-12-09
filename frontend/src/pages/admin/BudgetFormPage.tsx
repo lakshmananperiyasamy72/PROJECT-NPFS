@@ -1,21 +1,27 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Save, Loader2, Plus, Check, Trash2, Paperclip, FileText, X } from 'lucide-react';
+import { ArrowLeft, Save, Loader2, Plus, Check, Trash2, Paperclip, FileText, X, RefreshCw } from 'lucide-react';
 import { adminApi, budgetApi, authApi } from '../../services/api';
 import { queryKeys } from '../../config/queryKeys';
 import { toast } from 'react-hot-toast';
 import { useAuth } from '../../context/AuthContext';
+import { BudgetReallocationPanel } from '../../components/budget/BudgetReallocationPanel';
 
 export const BudgetFormPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const redirectUrl = searchParams.get('redirect');
   const isEdit = !!id;
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { isAdmin, isHod, user, loading: authLoading } = useAuth();
   const userGroupKey = user?.role?.group_key || '';
+  const canReallocate = !isEdit && (userGroupKey === 'dean_approver' || userGroupKey === 'admin');
+  const [allocationMode, setAllocationMode] = useState<'new' | 'reallocate'>(
+    !isEdit && searchParams.get('mode') === 'reallocate' ? 'reallocate' : 'new'
+  );
+  const isReallocateMode = canReallocate && allocationMode === 'reallocate';
 
   // Form states
   const [departmentId, setDepartmentId] = useState<number>(0);
@@ -340,9 +346,9 @@ export const BudgetFormPage: React.FC = () => {
   }
 
   return (
-    <div className="space-y-6 max-w-4xl mx-auto px-4 py-6">
+    <div className={`space-y-6 mx-auto px-4 py-6 ${isReallocateMode ? 'max-w-7xl' : 'max-w-4xl'}`}>
       {/* Page Header */}
-      <div className="flex items-center justify-between border-b border-slate-200 pb-5">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border-b border-slate-200 pb-5">
         <div className="flex items-center gap-3">
           <button
             onClick={() => navigate('/budget')}
@@ -353,15 +359,69 @@ export const BudgetFormPage: React.FC = () => {
           </button>
           <div>
             <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
-              {isEdit ? 'Modify Budget Master File' : 'Initiate New Budget File'}
+              {isEdit
+                ? 'Modify Budget Master File'
+                : isReallocateMode
+                ? 'Budget Re-allocation (Previous Financial Year Files)'
+                : 'Initiate New Budget File'}
             </h1>
             <p className="text-sm text-slate-500 mt-1">
-              {isEdit ? `Update properties for file: ${fileNo}` : 'Provide file criteria, standard expenditure class, and item allocations.'}
+              {isEdit
+                ? `Update properties for file: ${fileNo}`
+                : isReallocateMode
+                ? 'Select incomplete previous financial year files to re-allocate into the active financial year.'
+                : 'Provide file criteria, standard expenditure class, and item allocations.'}
             </p>
           </div>
         </div>
+
+        {canReallocate && (
+          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-1 shrink-0" role="tablist" aria-label="Budget Allocation Mode">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!isReallocateMode}
+              onClick={() => {
+                setAllocationMode('new');
+                if (searchParams.get('mode')) {
+                  const next = new URLSearchParams(searchParams);
+                  next.delete('mode');
+                  setSearchParams(next, { replace: true });
+                }
+              }}
+              className={`px-3.5 py-2 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all ${
+                !isReallocateMode
+                  ? 'bg-white text-[#1a3a6b] shadow-sm border border-slate-200/80'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Plus size={14} /> New Allocation
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={isReallocateMode}
+              onClick={() => {
+                setAllocationMode('reallocate');
+                const next = new URLSearchParams(searchParams);
+                next.set('mode', 'reallocate');
+                setSearchParams(next, { replace: true });
+              }}
+              className={`px-3.5 py-2 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all ${
+                isReallocateMode
+                  ? 'bg-[#1a3a6b] text-white shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <RefreshCw size={14} /> Re-allocation (Previous Financial Year Files)
+            </button>
+          </div>
+        )}
       </div>
 
+      {isReallocateMode ? (
+        <BudgetReallocationPanel />
+      ) : (
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         {/* Form Column */}
         <div className="md:col-span-2 space-y-6">
@@ -814,6 +874,7 @@ export const BudgetFormPage: React.FC = () => {
           </div>
         </div>
       </div>
+      )}
     </div>
   );
 };

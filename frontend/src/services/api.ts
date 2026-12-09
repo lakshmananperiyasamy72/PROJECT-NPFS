@@ -98,6 +98,7 @@ export const prApi = {
     api.post(`/pr/${id}/clarify/${clarificationId}/respond`, formData, { headers: { 'Content-Type': 'multipart/form-data' } }),
   allocateBudgetFile: (id: number, data: { file_no?: string; remarks?: string; selected_budget_file_id?: number | null }) =>
     api.post(`/pr/${id}/allocate-budget-file`, data),
+  createPurchaseOrder: (id: number, data: object) => api.post(`/pr/${id}/purchase-order`, data),
 };
 
 // Budget
@@ -119,6 +120,12 @@ export const budgetApi = {
   assignDirectorCommittee: (budgetId: number, data: { director_faculty_id: number | null }) =>
     api.post(`/budget/files/${budgetId}/director-committee`, data),
   allUsers: () => api.get('/budget/users'),
+  reallocationCandidates: (params?: Record<string, any>) => api.get('/budget/reallocation-candidates', { params }),
+  reallocationCandidateDetail: (budgetId: number | string, params?: Record<string, any>) =>
+    api.get(`/budget/reallocation-candidates/${budgetId}`, { params }),
+  previewReallocation: (data: any) => api.post('/budget/reallocate/preview', data),
+  executeReallocation: (data: any) => api.post('/budget/reallocate', data),
+  reallocations: () => api.get('/budget/reallocations'),
 };
 
 // Inventory

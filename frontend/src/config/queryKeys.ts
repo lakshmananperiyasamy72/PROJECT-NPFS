@@ -23,6 +23,9 @@ export const queryKeys = {
     financialYears: ['budget_financial_years'] as const,
     procurementMethods: ['procurementMethods'] as const,
     permanent: (deptId?: number | string, fyId?: number | string) => ['permanentBudgets', deptId, fyId] as const,
+    reallocationCandidates: (filters?: Record<string, any>) => ['budget_reallocation_candidates', filters] as const,
+    reallocationDetail: (budgetId: number | string, fyId?: number | string) => ['budget_reallocation_detail', budgetId, fyId] as const,
+    reallocations: ['budget_reallocations'] as const,
   },
   assets: {
     all: ['assets'] as const,

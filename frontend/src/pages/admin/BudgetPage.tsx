@@ -317,6 +317,13 @@ export const BudgetPage: React.FC = () => {
                 >
                   <Upload size={16} /> Bulk Upload CSV
                 </button>
+                <button
+                  onClick={() => navigate('/budget/create?mode=reallocate')}
+                  className="btn-secondary flex items-center gap-2 border-blue-300 text-[#1a3a6b] hover:bg-blue-50 px-4 py-2 font-semibold transition-all"
+                  title="Re-allocate incomplete files from previous financial years"
+                >
+                  <RefreshCw size={15} /> Re-allocate Prev FY
+                </button>
               </>
             )}
             <button 
@@ -425,6 +432,11 @@ export const BudgetPage: React.FC = () => {
                             {isNew && (
                               <span className="px-1.5 py-0.5 bg-emerald-100 border border-emerald-300 text-emerald-700 text-[9px] rounded-full font-bold uppercase tracking-wide">
                                 NEW
+                              </span>
+                            )}
+                            {b.is_revision && (
+                              <span className="px-1.5 py-0.5 bg-blue-100 border border-blue-300 text-[#1a3a6b] text-[9px] rounded-full font-bold uppercase tracking-wide">
+                                REALLOCATED
                               </span>
                             )}
                           </div>
