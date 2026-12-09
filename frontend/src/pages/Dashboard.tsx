@@ -36,6 +36,7 @@ export const DashboardPage: React.FC = () => {
   const { data: prsData } = useQuery({
     queryKey: queryKeys.prs.dashboard(),
     queryFn: () => prApi.list({ limit: 200 }).then(r => r.data),
+    refetchOnMount: 'always',
   });
   const prs = prsData?.items || [];
 
@@ -362,6 +363,56 @@ export const DashboardPage: React.FC = () => {
     { key: 'asset', label: 'Asset', desc: 'Completed purchases and asset tagging.' }
   ];
 
+  const getLatestAssignment = (pr: PurchaseRequest) => {
+    if (!pr.assignments || pr.assignments.length === 0) return null;
+    return pr.assignments[pr.assignments.length - 1];
+  };
+
+  const isStoresRoutedStep = (flow?: PurchaseRequest['flow']): boolean => {
+    if (!flow) return false;
+    return (
+      flow.expected_group === 'verifier_sp' ||
+      flow.expected_group === 'verifier_da' ||
+      ['superintendent', 'consultant_sp', 'assistant_registrar', 'deputy_registrar', 'dealing_assistant'].includes(
+        flow.expected_role_value || ''
+      )
+    );
+  };
+
+  const isFlowRoutedToCurrentUser = (pr: PurchaseRequest): boolean => {
+    const flow = pr.flow;
+    if (!flow || !user) return false;
+
+    if (flow.expected_user_id != null) {
+      return Number(flow.expected_user_id) === Number(user.id);
+    }
+    if (flow.expected_group === 'hod') {
+      return isRole('hod') && Number(pr.initiator?.department?.id) === Number(user.department_id);
+    }
+    if (flow.expected_group === 'faculty' || flow.step_type === 'purchase_initiator') {
+      return Number(pr.initiator?.id) === Number(user.id);
+    }
+
+    if (flow.expected_role_value) {
+      if (user.role?.value !== flow.expected_role_value) return false;
+    } else if (flow.expected_role_id != null && user.role_id != null) {
+      if (Number(user.role_id) !== Number(flow.expected_role_id)) return false;
+    } else if (flow.expected_group) {
+      if (!isRole(flow.expected_group)) return false;
+    } else {
+      return false;
+    }
+
+    if (flow.expected_group === 'verifier_da' || flow.expected_role_value === 'dealing_assistant') {
+      const latestAssignment = getLatestAssignment(pr);
+      if (latestAssignment && Number(latestAssignment.assigned_da_id) !== Number(user.id)) {
+        return false;
+      }
+    }
+
+    return true;
+  };
+
   // Aggregated Action-Oriented Pending Queue
   const getMyPendingActions = (): PendingActionItem[] => {
     const actions: PendingActionItem[] = [];
@@ -434,21 +485,15 @@ export const DashboardPage: React.FC = () => {
 
     // Generic PR pending actions:
     prs.forEach((pr: any) => {
-      if (['po_issued', 'rejected', 'cancelled', 'completed'].includes(pr.current_status)) {
+      if (['po_issued', 'rejected', 'cancelled', 'completed', 'rolled_over', 'budget_file_allocation'].includes(pr.current_status)) {
         return;
       }
 
-      const isExpectedUser = pr.flow?.expected_user_id === user?.id;
       const isExpectedGroup = pr.flow?.expected_group && isRole(pr.flow.expected_group);
       const isHODDeptMatch = pr.flow?.expected_group === 'hod' && pr.initiator?.department_id === user?.department_id;
-      const isFacultyPRMatch = pr.flow?.expected_group === 'faculty' && pr.initiator_id === user?.id;
       const isReturned = pr.current_status === 'returned' || pr.current_status?.includes('returned');
 
-      const isAwaitingAction = isExpectedUser ||
-        (isExpectedGroup && !pr.flow?.expected_user_id && pr.flow?.expected_group !== 'hod' && pr.flow?.expected_group !== 'faculty') ||
-        isHODDeptMatch ||
-        isFacultyPRMatch ||
-        isRole('admin');
+      const isAwaitingAction = isFlowRoutedToCurrentUser(pr) || isRole('admin');
 
       if (isAwaitingAction) {
         let badgeText = isReturned ? 'PR Returned' : `Pending ${pr.flow?.phase_name || 'Action'}`;
@@ -621,15 +666,27 @@ export const DashboardPage: React.FC = () => {
     })
     : [];
 
-  // Stores-only Received Orders: purchase indents whose current workflow step routes them to Stores
-  const isStoresUser = isRole('verifier_sp');
-  const receivedOrders = isStoresUser
-    ? scopedPRs.filter(
-        (pr: PurchaseRequest) =>
-          !['completed', 'rejected', 'cancelled'].includes(pr.current_status) &&
-          pr.flow?.expected_group === 'verifier_sp'
-      )
-    : [];
+  // Stores-only Received Orders: purchase indents currently routed to this Stores authority/DA
+  const isStoresUser =
+    isRole('verifier_sp', 'verifier_da') ||
+    ['superintendent', 'consultant_sp', 'assistant_registrar', 'deputy_registrar', 'dealing_assistant'].includes(
+      user?.role?.value || ''
+    );
+  const receivedOrdersMap = new Map<number, PurchaseRequest>();
+  if (isStoresUser) {
+    scopedPRs.forEach((pr: PurchaseRequest) => {
+      if (
+        !['completed', 'rejected', 'cancelled', 'rolled_over', 'budget_file_allocation', 'po_issued'].includes(pr.current_status) &&
+        isStoresRoutedStep(pr.flow) &&
+        isFlowRoutedToCurrentUser(pr)
+      ) {
+        if (!receivedOrdersMap.has(pr.id)) {
+          receivedOrdersMap.set(pr.id, pr);
+        }
+      }
+    });
+  }
+  const receivedOrders = Array.from(receivedOrdersMap.values());
 
   return (
     <div className="space-y-6">
@@ -683,56 +740,75 @@ export const DashboardPage: React.FC = () => {
 
           {receivedOrders.length === 0 ? (
             <div className="p-6 text-center text-xs text-slate-500 font-medium">
-              No purchase indents currently routed to Stores.
+              No purchase indents currently routed to your Stores queue.
             </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50/50 text-[10px] font-extrabold text-slate-500 uppercase tracking-wider">
-                    <th className="py-3 px-4">ICR Number</th>
-                    <th className="py-3 px-4">Department</th>
-                    <th className="py-3 px-4">Amount</th>
-                    <th className="py-3 px-4">Current Stage</th>
-                    <th className="py-3 px-4">Pending With</th>
-                    <th className="py-3 px-4 text-right">Action</th>
+                    <th className="py-2.5 px-3">PR ID / ICR Number</th>
+                    <th className="py-2.5 px-3">Department</th>
+                    <th className="py-2.5 px-3">Amount</th>
+                    <th className="py-2.5 px-3">Phase, Step &amp; Authority</th>
+                    <th className="py-2.5 px-3">Assigned DA / Pending With</th>
+                    <th className="py-2.5 px-3 text-right">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs">
                   {receivedOrders.map((pr: PurchaseRequest) => {
-                    const isPendingMyAction = pr.flow?.expected_user_id
-                      ? pr.flow.expected_user_id === user?.id
-                      : pr.flow?.expected_group === 'verifier_sp' && isStoresUser;
+                    const isPendingMyAction = isFlowRoutedToCurrentUser(pr);
+                    const latestAssignment = getLatestAssignment(pr);
 
                     return (
                       <tr
                         key={pr.id}
                         className={isPendingMyAction ? 'bg-rose-50/40 hover:bg-rose-50/70 transition-colors' : 'hover:bg-slate-50/80 transition-colors'}
                       >
-                        <td className="py-3 px-4 font-bold text-slate-800 whitespace-nowrap">
-                          <div className="flex items-center gap-2">
+                        <td className="py-2.5 px-3 font-bold text-slate-800">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <span>{pr.icr_number || `#PR-${pr.id}`}</span>
                             {isPendingMyAction && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-rose-100 text-rose-700 border border-rose-200">
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase tracking-wider bg-rose-100 text-rose-700 border border-rose-200">
                                 Pending My Action
                               </span>
                             )}
                           </div>
+                          <div className="text-[10px] text-slate-400 font-mono mt-0.5">PR #{pr.id}</div>
                         </td>
-                        <td className="py-3 px-4 text-slate-600 font-medium">
+                        <td className="py-2.5 px-3 text-slate-600 font-medium">
                           {pr.initiator?.department?.name || 'Central Office'}
                         </td>
-                        <td className="py-3 px-4 font-bold text-slate-800 whitespace-nowrap">
+                        <td className="py-2.5 px-3 font-bold text-slate-800 whitespace-nowrap">
                           {formatCurrency(pr.amount)}
                         </td>
-                        <td className="py-3 px-4 text-slate-700 font-medium">
-                          {pr.flow?.phase_name || pr.current_status}
-                          {pr.flow?.step_order ? ` (Step ${pr.flow.step_order})` : ''}
+                        <td className="py-2.5 px-3 text-slate-700 font-medium">
+                          <div>
+                            {pr.flow?.phase_name || pr.current_status}
+                            {pr.flow?.step_order ? ` (Step ${pr.flow.step_order})` : ''}
+                          </div>
+                          <div className="text-[10px] text-slate-400 font-mono mt-0.5">
+                            {pr.flow?.expected_role_value || pr.flow?.expected_group || '-'}
+                            {pr.flow?.expected_role_id ? ` · Role #${pr.flow.expected_role_id}` : ''}
+                            {pr.flow?.expected_group ? ` · ${pr.flow.expected_group}` : ''}
+                            {pr.flow?.expected_user_id ? ` · User #${pr.flow.expected_user_id}` : ''}
+                          </div>
                         </td>
-                        <td className="py-3 px-4 text-slate-600 font-medium">
-                          {pr.flow?.expected_user_name || pr.flow?.expected_role_name || 'Stores & Purchase'}
+                        <td className="py-2.5 px-3 text-slate-600">
+                          <div className="font-semibold text-slate-700">
+                            {pr.flow?.expected_user_name || pr.flow?.expected_role_name || 'Stores & Purchase'}
+                          </div>
+                          <div className="text-[10px] mt-0.5">
+                            {latestAssignment?.assigned_da_name ? (
+                              <span className="inline-flex items-center px-1.5 py-0.2 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 font-semibold">
+                                DA: {latestAssignment.assigned_da_name}
+                              </span>
+                            ) : (
+                              <span className="text-slate-400 italic">DA: Unassigned</span>
+                            )}
+                          </div>
                         </td>
-                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
                           <Link
                             to={`/pr/${pr.id}`}
                             className="inline-flex items-center gap-1 text-xs font-bold text-[#1a3a6b] hover:text-[#12294d] hover:underline"

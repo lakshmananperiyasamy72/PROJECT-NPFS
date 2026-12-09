@@ -163,7 +163,7 @@ export const TenderingAction: React.FC<TenderingActionProps> = ({
     if (
       phaseName === 'Tendering' &&
       pr.flow?.step_order === 1 &&
-      (pr.flow?.expected_role_name === 'Superintendent' || pr.flow?.step_type === 'da_assigner')
+      (pr.flow?.expected_role_value === 'superintendent' || pr.flow?.expected_role_name === 'Superintendent' || pr.flow?.step_type === 'da_assigner')
     ) {
       prApi.getDealingAssistants().then(res => setDaList(res.data)).catch(() => {});
     }
@@ -408,7 +408,7 @@ export const TenderingAction: React.FC<TenderingActionProps> = ({
     <>
 
       {/* Dealing Assistant Form */}
-      {pr.flow?.expected_role_name === 'Dealing Assistant' && (
+      {(pr.flow?.expected_group === 'verifier_da' || pr.flow?.expected_role_value === 'dealing_assistant' || pr.flow?.expected_role_name === 'Dealing Assistant') && (
         <div className="space-y-4 bg-white p-5 border border-slate-200 rounded-xl shadow-sm animate-fadeIn text-left">
           <h4 className="text-sm font-bold text-[#1a3a6b] border-b border-slate-100 pb-1.5 flex justify-between items-center">
             <span>Register Tender Details</span>
@@ -1125,7 +1125,7 @@ export const TenderingAction: React.FC<TenderingActionProps> = ({
       )}
 
       {/* Superintendent / Consultant / General Review Form */}
-      {pr.flow?.expected_role_name !== 'Dealing Assistant' && (pr.flow?.step_order ?? 0) >= 3 && (
+      {!(pr.flow?.expected_group === 'verifier_da' || pr.flow?.expected_role_value === 'dealing_assistant' || pr.flow?.expected_role_name === 'Dealing Assistant') && (pr.flow?.step_order ?? 0) >= 3 && (
         <div className="space-y-4 bg-white p-4 border border-blue-200 rounded shadow-sm text-left">
           <h4 className="text-sm font-bold text-slate-800 uppercase tracking-wide">
             {isAfterBiddingRegistry ? "Review Tender Details & Bidders" : "Review Scheduled Tender"}

@@ -253,8 +253,10 @@ export const PRDetailPage: React.FC = () => {
       }
     } else if (pr.flow.expected_role_name === 'Faculty' || pr.flow.expected_group === 'faculty') {
       canActOn = user?.id === pr.initiator?.id;
-    } else if (pr.flow.expected_role_id) {
-      if (user?.role_id === pr.flow.expected_role_id) {
+    } else if (pr.flow.expected_role_id || pr.flow.expected_role_value) {
+      const roleIdOk = !pr.flow.expected_role_id || user?.role_id === pr.flow.expected_role_id;
+      const roleValOk = !pr.flow.expected_role_value || user?.role?.value === pr.flow.expected_role_value;
+      if (roleIdOk && roleValOk) {
         canActOn = true;
       }
     } else if (pr.flow.expected_group) {

@@ -91,6 +91,7 @@ export interface PRFlow {
   expected_group?: string;
   expected_role_id?: number;
   expected_role_name?: string;
+  expected_role_value?: string;
   expected_user_id?: number;
   expected_user_name?: string;
   workflow_step_id?: number;
@@ -207,7 +208,13 @@ export interface PurchaseRequest {
     delivery_period?: number | null;
     warranty?: number | null;
   }[];
-  assignments?: any[];
+  assignments?: Array<{
+    id: number;
+    assigned_by_id: number;
+    assigned_da_id: number;
+    assigned_da_name?: string;
+    status: string;
+  }>;
   documents?: any[];
   administrative_approval_id?: number | null;
   committee_nominee_ids?: number[] | null;

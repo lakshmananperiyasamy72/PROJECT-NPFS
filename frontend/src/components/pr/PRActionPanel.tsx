@@ -63,8 +63,10 @@ export const PRActionPanel: React.FC<PRActionPanelProps> = ({ pr, user, refetch,
       }
     } else if (pr.flow.expected_role_name === 'Faculty' || pr.flow.expected_group === 'faculty') {
       canActOn = user?.id === pr.initiator?.id;
-    } else if (pr.flow.expected_role_id) {
-      if (user?.role_id === pr.flow.expected_role_id) {
+    } else if (pr.flow.expected_role_id || pr.flow.expected_role_value) {
+      const roleIdOk = !pr.flow.expected_role_id || user?.role_id === pr.flow.expected_role_id;
+      const roleValOk = !pr.flow.expected_role_value || user?.role?.value === pr.flow.expected_role_value;
+      if (roleIdOk && roleValOk) {
         canActOn = true;
       }
     } else if (pr.flow.expected_group) {
@@ -105,7 +107,7 @@ export const PRActionPanel: React.FC<PRActionPanelProps> = ({ pr, user, refetch,
 
   if (!pr || !pr.flow || !pr.flow.phase_name) return null;
 
-  if (pr.flow.step_type === 'da_assigner') {
+  if (pr.flow.step_type === 'da_assigner' && canActOn) {
     return (
       <DaAssignerAction
         pr={pr}
