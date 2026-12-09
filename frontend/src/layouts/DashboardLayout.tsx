@@ -154,7 +154,7 @@ export const DashboardLayout: React.FC<{ children: React.ReactNode }> = ({
       {/* Drawer header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 bg-white">
         <span className="text-xs font-extrabold tracking-wider uppercase text-[#1a3a6b]">
-          NAVIGATION &amp; SETTINGS
+          CONTROL PANEL
         </span>
         <button
           type="button"
