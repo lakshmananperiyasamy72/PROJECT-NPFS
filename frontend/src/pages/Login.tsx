@@ -17,13 +17,8 @@ export const LoginPage: React.FC = () => {
     setLoading(true);
     try {
       await login(email, password);
-      const redirectPath = sessionStorage.getItem("redirect_after_login");
-      if (redirectPath) {
-        sessionStorage.removeItem("redirect_after_login");
-        navigate(redirectPath);
-      } else {
-        navigate("/dashboard");
-      }
+      sessionStorage.removeItem("redirect_after_login");
+      navigate("/home", { replace: true });
     } catch (err: unknown) {
       const msg =
         (err as { response?: { data?: { detail?: string } } })?.response?.data

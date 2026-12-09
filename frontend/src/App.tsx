@@ -81,8 +81,8 @@ const App: React.FC = () => {
       <RefreshRedirect />
       <Routes>
         {/* Public routes */}
-        <Route path="/login" element={<ErrorBoundary>{user ? <Navigate to="/dashboard" replace /> : <LoginPage />}</ErrorBoundary>} />
-        <Route path="/register" element={<ErrorBoundary>{user ? <Navigate to="/dashboard" replace /> : <RegisterPage />}</ErrorBoundary>} />
+        <Route path="/login" element={<ErrorBoundary>{user ? <Navigate to="/home" replace /> : <LoginPage />}</ErrorBoundary>} />
+        <Route path="/register" element={<ErrorBoundary>{user ? <Navigate to="/home" replace /> : <RegisterPage />}</ErrorBoundary>} />
         <Route path="/public/asset/:tag" element={<ErrorBoundary><AssetPublicPage /></ErrorBoundary>} />
 
         {/* Protected routes */}
