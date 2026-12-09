@@ -283,29 +283,20 @@ export const DashboardLayout: React.FC<{ children: React.ReactNode }> = ({
 
   return (
     <div className="flex h-screen formal-bg overflow-hidden">
-      {/* Desktop sidebar */}
-      <div className="hidden md:flex flex-col flex-shrink-0 border-r border-slate-300 z-20 shadow-sm relative bg-slate-100">
-        <Sidebar />
-        <button
-          onClick={() => setCollapsed(!collapsed)}
-          className="absolute bottom-20 -right-3 w-6 h-6 bg-white border border-slate-300 text-slate-600 flex items-center justify-center cursor-pointer hover:bg-slate-50 hover:text-[#1a3a6b]"
-        >
-          {collapsed ? <ChevronRight size={14} /> : <ChevronLeft size={14} />}
-        </button>
-      </div>
-
-      {/* Mobile sidebar overlay */}
+      {/* Slide-out navigation drawer (opens on hamburger click) */}
       {mobileOpen && (
-        <>
-          <div
-            className="fixed inset-0 bg-slate-900/50 z-40 md:hidden"
-            onClick={() => setMobileOpen(false)}
-          />
-          <div className="fixed left-0 top-0 h-full z-50 md:hidden bg-slate-100 shadow-xl">
-            <Sidebar mobile />
-          </div>
-        </>
+        <div
+          className="fixed inset-0 bg-slate-900/40 z-40 transition-opacity"
+          onClick={() => setMobileOpen(false)}
+        />
       )}
+      <div
+        className={`fixed left-0 top-0 h-full z-50 bg-white border-r border-slate-200 shadow-xl transform transition-transform duration-300 ease-in-out ${
+          mobileOpen ? "translate-x-0" : "-translate-x-full"
+        }`}
+      >
+        <Sidebar mobile />
+      </div>
 
       {/* Main content */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
