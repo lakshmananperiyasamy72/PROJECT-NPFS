@@ -64,18 +64,9 @@ jobs:
               rc=$?
               if [ "$rc" -ne 0 ]; then
                 echo "=== Pytest failures ==="
-                python -c '
-with open("/tmp/pytest.log") as f:
-    text = f.read()
-marker = "=================================== FAILURES ==================================="
-tail = text.split(marker, 1)[-1] if marker in text else text[-3000:]
-for line in tail.splitlines()[:10]:
-    if line.strip():
-        print(f"::error title=PytestFailure::{line}")
-for line in text.splitlines():
-    if line.startswith(("FAILED ", "ERROR ")):
-        print(f"::error title=PytestSummary::{line}")
-'
+                grep -E "^(FAILED|ERROR) " /tmp/pytest.log | head -n 10 | while IFS= read -r line; do
+                  echo "::error title=PytestFailure::$line"
+                done
               fi
               exit "$rc"
             '
