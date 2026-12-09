@@ -20,6 +20,7 @@ import {
   Layers,
   PenLine,
   Bell,
+  Home,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -33,6 +34,7 @@ interface NavItem {
 }
 
 const NAV_ITEMS: NavItem[] = [
+  { label: "Home", icon: Home, href: "/home" },
   { label: "Dashboard", icon: LayoutDashboard, href: "/dashboard" },
   {
     label: "Admin Approvals",
@@ -149,25 +151,19 @@ export const DashboardLayout: React.FC<{ children: React.ReactNode }> = ({
     <aside
       className={`flex flex-col h-full sidebar-bg ${mobile ? "w-72" : collapsed ? "w-16" : "w-64"} transition-all duration-300`}
     >
-      {/* Branding */}
-      <div
-        className={`flex items-center gap-3 px-4 py-5 border-b border-slate-300 bg-white ${collapsed && !mobile ? "justify-center" : ""}`}
-      >
-        <img
-          src="/NITLOGO.png"
-          alt="NIT Logo"
-          className="w-12 h-12 object-contain flex-shrink-0"
-        />
-        {(!collapsed || mobile) && (
-          <div>
-            <div className="text-lg font-black text-[#1a3a6b] tracking-tight leading-none">
-              STORES and PURCHASE MANAGEMENT
-            </div>
-            <div className="text-[10px] text-slate-500 font-bold uppercase tracking-wider mt-1.5">
-              NATIONAL INSTITUTE OF TECHNOLOGY TIRUCHIRAPPALLI
-            </div>
-          </div>
-        )}
+      {/* Drawer header */}
+      <div className="relative flex items-center justify-center px-4 py-3 border-b border-slate-200 bg-white">
+        <span className="text-sm font-extrabold tracking-wider uppercase text-[#1a3a6b]">
+          CONTROL PANEL
+        </span>
+        <button
+          type="button"
+          onClick={() => setMobileOpen(false)}
+          className="absolute right-4 p-1 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors"
+          aria-label="Close navigation menu"
+        >
+          <X size={18} />
+        </button>
       </div>
 
       {/* Role badge */}
@@ -205,14 +201,17 @@ export const DashboardLayout: React.FC<{ children: React.ReactNode }> = ({
             }
           }
 
+          const Icon = item.icon;
+
           return (
             <Link
               key={item.href}
               to={item.href}
               onClick={() => setMobileOpen(false)}
-              className={`${active ? "nav-item-active" : "nav-item"} ${collapsed && !mobile ? "justify-center px-2" : ""}`}
+              className={`${active ? "nav-item-active" : "nav-item"} flex items-center gap-3 ${collapsed && !mobile ? "justify-center px-2" : ""}`}
               title={collapsed && !mobile ? item.label : undefined}
             >
+              <Icon size={18} className="shrink-0" />
               {!collapsed || mobile ? (
                 <span>{displayLabel}</span>
               ) : (
@@ -281,50 +280,61 @@ export const DashboardLayout: React.FC<{ children: React.ReactNode }> = ({
 
   return (
     <div className="flex h-screen formal-bg overflow-hidden">
-      {/* Desktop sidebar */}
-      <div className="hidden md:flex flex-col flex-shrink-0 border-r border-slate-300 z-20 shadow-sm relative bg-slate-100">
-        <Sidebar />
-        <button
-          onClick={() => setCollapsed(!collapsed)}
-          className="absolute bottom-20 -right-3 w-6 h-6 bg-white border border-slate-300 text-slate-600 flex items-center justify-center cursor-pointer hover:bg-slate-50 hover:text-[#1a3a6b]"
-        >
-          {collapsed ? <ChevronRight size={14} /> : <ChevronLeft size={14} />}
-        </button>
-      </div>
-
-      {/* Mobile sidebar overlay */}
+      {/* Slide-out navigation drawer (opens on hamburger click) */}
       {mobileOpen && (
-        <>
-          <div
-            className="fixed inset-0 bg-slate-900/50 z-40 md:hidden"
-            onClick={() => setMobileOpen(false)}
-          />
-          <div className="fixed left-0 top-0 h-full z-50 md:hidden bg-slate-100 shadow-xl">
-            <Sidebar mobile />
-          </div>
-        </>
+        <div
+          className="fixed inset-0 bg-slate-900/40 z-40 transition-opacity"
+          onClick={() => setMobileOpen(false)}
+        />
       )}
+      <div
+        className={`fixed left-0 top-0 h-full z-50 bg-white border-r border-slate-200 shadow-xl transform transition-transform duration-300 ease-in-out ${
+          mobileOpen ? "translate-x-0" : "-translate-x-full"
+        }`}
+      >
+        <Sidebar mobile />
+      </div>
 
       {/* Main content */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* Top bar */}
-        <header className="flex items-center justify-between px-6 py-4 bg-white border-b border-slate-300 shadow-sm flex-shrink-0 z-10">
-          <div className="flex items-center gap-3">
+        <header className="flex items-center justify-between px-4 sm:px-6 py-3 bg-white border-b border-slate-200 shadow-sm flex-shrink-0 z-10 gap-4">
+          <div className="flex items-center gap-3 min-w-0">
             <button
-              className="md:hidden text-slate-600 hover:text-[#1a3a6b]"
+              type="button"
+              className="p-2 rounded-lg border border-slate-200 text-slate-600 hover:text-[#1a3a6b] hover:bg-slate-50 transition-colors shrink-0"
               onClick={() => setMobileOpen(true)}
+              aria-label="Open navigation menu"
             >
-              <Menu size={20} />
+              <Menu size={18} />
             </button>
-            <div>
-              <h1 className="text-sm font-bold text-[#1a3a6b] capitalize">
-                {location.pathname.split("/").filter(Boolean).join(" / ") ||
+            <Link to="/home" className="flex items-center gap-2.5 min-w-0">
+              <img
+                src="/NITLOGO.png"
+                alt="NIT Tiruchirappalli"
+                className="w-9 h-9 object-contain shrink-0"
+              />
+              <div className="hidden sm:block min-w-0">
+                <p className="text-xs font-extrabold text-[#1a3a6b] tracking-tight truncate">
+                  NATIONAL INSTITUTE OF TECHNOLOGY, TIRUCHIRAPPALLI
+                </p>
+                <p className="text-[11px] text-slate-500 font-medium truncate">
+                  தேசிய தொழில்நுட்பக் கழகம், திருச்சிராப்பள்ளி
+                </p>
+              </div>
+            </Link>
+          </div>
+
+          <div className="hidden md:block text-left">
+            <h1 className="text-sm font-bold text-[#1a3a6b] capitalize">
+              {location.pathname === "/home"
+                ? "Home"
+                : location.pathname.split("/").filter(Boolean).join(" / ") ||
                   "Dashboard"}
-              </h1>
-              <p className="text-xs text-slate-500">
-                Institutional Resource & Inventory System
-              </p>
-            </div>
+            </h1>
+            <p className="text-xs text-slate-500">
+              Institutional Resource & Inventory System
+            </p>
           </div>
           <div className="flex items-center gap-4">
             <div className="relative">
