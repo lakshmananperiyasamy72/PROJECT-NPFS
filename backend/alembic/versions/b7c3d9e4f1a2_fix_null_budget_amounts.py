@@ -22,6 +22,11 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
+    bind = op.get_bind()
+    inspector = sa.inspect(bind)
+    if 'budget_master' not in inspector.get_table_names():
+        return
+
     # Fix any NULL committed_amount values → 0.0
     op.execute(
         "UPDATE budget_master SET committed_amount = 0.0 WHERE committed_amount IS NULL"
@@ -46,13 +51,14 @@ def upgrade() -> None:
         server_default='0.0'
     )
 
-    # Add index on created_at for fast newest-first ordering
-    op.create_index(
-        'ix_budget_master_created_at',
-        'budget_master',
-        ['created_at'],
-        unique=False
-    )
+    existing_indexes = {ix['name'] for ix in inspector.get_indexes('budget_master')}
+    if 'ix_budget_master_created_at' not in existing_indexes:
+        op.create_index(
+            'ix_budget_master_created_at',
+            'budget_master',
+            ['created_at'],
+            unique=False
+        )
 
 
 def downgrade() -> None:

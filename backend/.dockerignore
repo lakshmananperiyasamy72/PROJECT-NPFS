@@ -1,8 +1,16 @@
 __pycache__
 *.pyc
+*.pyo
 .venv
 venv
 env
+.env
+.env.*
+!.env.example
+*.db
+*.sqlite*
+*.log
+*.bak
 .DS_Store
 storage/
 tests/__pycache__
