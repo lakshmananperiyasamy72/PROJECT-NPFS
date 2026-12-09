@@ -8,10 +8,13 @@ token.txt
 scripts/
 backend/test_flow.py
 backend/test_realign.py
+tmp/
+.tmp/
 
 # OS files
 .DS_Store
 Thumbs.db
+desktop.ini
 
 # IDEs and editors
 .idea/
@@ -21,20 +24,78 @@ Thumbs.db
 *.njsproj
 *.sln
 *.swp
+.claude/
+
+# Environment & credentials (keep .env.example tracked)
+.env
+.env.*
+!.env.example
+!**/.env.example
+*.pem
+*.key
+*.crt
+credentials*.json
+*.secrets.json
+
+# Database files, dumps & backups
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.sql
+*.dump
+*.bak
+backups/
+
+# Institutional user rosters, uploads & runtime signatures
+Data_Of_Users/
+backend/storage/
+**/storage/
+**/signatures/snapshots/
+
+# Local Docker Compose overrides
+docker-compose.override.yml
+docker-compose.override.yaml
+docker-compose.local.yml
+docker-compose.local.yaml
+docker-compose.*.local.yml
+docker-compose.*.local.yaml
+
+# Debug logs & temporary test reports
+*.log
+debug_out.txt
+test_output.txt
+test_flow_err.txt
+backend/tests/*.txt
+coverage.xml
+.coverage
+htmlcov/
 
 # Backend Python Ignores
 **/__pycache__/
 *.pyc
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+venv/
+.venv/
+env/
 backend/venv/
 backend/.venv/
 backend/env/
-backend/.env
 backend/storage/
 backend/node_modules/
 
-# Frontend Node Ignores
+# Frontend Node & Build Caches (keep package.json and package-lock.json tracked)
+node_modules/
 frontend/node_modules/
 frontend/dist/
+.vite/
+frontend/.vite/
+*.tsbuildinfo
 frontend/.env.local
 frontend/.env.development.local
 frontend/.env.test.local

@@ -434,15 +434,17 @@ async def seed():
         import csv
         import re
 
-        # Delete existing transactional and budget data to prevent FK violations
+        # Delete existing transactional and budget data only during clean initialization or explicit reset
         tables_to_delete = [
+            "notifications",
             "asset_logs", "asset_movements", "assets", "payments", "discrepancies",
             "stores_asset_logs", "dept_asset_logs", "delivery_items", "deliveries",
             "bill_passings", "tender_cancellations", "po_cancellations", "pr_referrals",
             "purchase_request_assignments", "purchase_request_history", "purchase_request_flows",
             "technical_evaluations", "financial_evaluations", "commercial_evaluations",
             "documents", "purchase_request_items", "purchase_requests",
-            "administrative_approval_history", "administrative_approvals", "budget_master"
+            "administrative_approval_history", "administrative_approvals",
+            "budget_reallocations", "budget_master"
         ]
         for table in tables_to_delete:
             await db.execute(text(f"DELETE FROM {table};"))
@@ -580,6 +582,7 @@ async def seed():
             ("Prof.", "D. Rajan", "hod.cse@nitt.edu", "Head of Department", "male", "hod", cse),
             ("Prof.", "H. Dean", "dean.pd@nitt.edu", "Dean P&D", "male", "dean_pd", None),
             ("Mr.", "I. Auditor", "ia@nitt.edu", "Internal Auditor", "male", "ia", None),
+            ("Dr.", "J. Director", "director@nitt.edu", "Director", "male", "director", None),
         ]
         
         users = {}
@@ -1119,13 +1122,15 @@ async def seed():
         if RESET_DEMO_DATA:
             print("🧹 Clearing previous transactional and budget data...")
             tables_to_truncate = [
+                "notifications",
                 "asset_logs", "asset_movements", "assets", "payments", "discrepancies",
                 "stores_asset_logs", "dept_asset_logs", "delivery_items", "deliveries",
                 "bill_passings", "tender_cancellations", "po_cancellations", "pr_referrals",
                 "purchase_request_assignments", "purchase_request_history", "purchase_request_flows",
                 "technical_evaluations", "financial_evaluations", "commercial_evaluations",
                 "documents", "purchase_request_items", "purchase_requests",
-                "administrative_approval_history", "administrative_approvals", "budget_master"
+                "administrative_approval_history", "administrative_approvals",
+                "budget_reallocations", "budget_master"
             ]
             try:
                 await db.execute(text(f"TRUNCATE TABLE {', '.join(tables_to_truncate)} RESTART IDENTITY CASCADE;"))
@@ -1216,13 +1221,17 @@ async def seed():
         faculty1 = users["faculty1.cse@nitt.edu"]
         faculty2 = users["faculty2.cse@nitt.edu"]
 
-        # Seed 4 free budget files for E2E testing
+        # Seed 4 free budget files for E2E testing (idempotent by file_no)
         for i, (item_name, amount) in enumerate([
             ("E2E Free Budget Cat1", 80000.0),
             ("E2E Free Budget Cat1 HOD", 50000.0),
             ("E2E Free Budget Cat2", 450000.0),
             ("E2E Free Budget Cat3", 1500000.0),
         ]):
+            e2e_file_no = f"NITT/F.No.{9000+i:04d}/CAPEX/2026-27/CSE"
+            existing_e2e = await db.execute(select(BudgetMaster.id).where(BudgetMaster.file_no == e2e_file_no).limit(1))
+            if existing_e2e.scalar_one_or_none() is not None:
+                continue
             db.add(BudgetMaster(
                 department_id=cse.id,
                 financial_year_id=fy.id,
@@ -1233,7 +1242,7 @@ async def seed():
                 unit_cost=float(amount),
                 quantity=1,
                 total_allocation=float(amount),
-                file_no=f"NITT/F.No.{9000+i:04d}/CAPEX/2026-27/CSE",
+                file_no=e2e_file_no,
                 is_revision=False,
                 committed_amount=0.0,
                 utilized_amount=0.0,
