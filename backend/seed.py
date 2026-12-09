@@ -515,11 +515,15 @@ async def seed():
             db.add(dept)
             seeded_depts[name] = dept
         
-        # Ensure CSE exists
-        if "Computer Science and Engineering" not in seeded_depts:
-            dept = Department(name="Computer Science and Engineering", short_code="CSE")
-            db.add(dept)
-            seeded_depts["Computer Science and Engineering"] = dept
+        # Ensure baseline departments required by system workflows and tests exist even without CSV imports
+        for default_name, default_code in (
+            ("Computer Science and Engineering", "CSE"),
+            ("Electronics and Communication Engineering", "ECE"),
+        ):
+            if default_name not in seeded_depts and all(d.short_code != default_code for d in seeded_depts.values()):
+                dept = Department(name=default_name, short_code=default_code)
+                db.add(dept)
+                seeded_depts[default_name] = dept
             
         await db.flush()
         cse = seeded_depts["Computer Science and Engineering"]
