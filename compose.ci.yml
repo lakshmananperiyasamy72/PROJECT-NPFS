@@ -1,0 +1,54 @@
+# Jenkins-only services, isolated by the Compose project name.
+# CI credentials are disposable and no database port is published.
+services:
+  ci-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: npfs_ci
+      POSTGRES_PASSWORD: npfs_ci_test_only
+      POSTGRES_DB: nitinventory_test
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U npfs_ci -d nitinventory_test"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+    volumes:
+      - ci_pgdata:/var/lib/postgresql/data
+
+  backend-tests:
+    build:
+      context: ./backend
+    depends_on:
+      ci-db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+asyncpg://npfs_ci:npfs_ci_test_only@ci-db:5432/nitinventory_test
+      TEST_DATABASE_URL: postgresql+asyncpg://npfs_ci:npfs_ci_test_only@ci-db:5432/nitinventory_test
+      SECRET_KEY: npfs-ci-disposable-key-use-only-in-tests
+      JWT_SECRET: ci-ephemeral-jwt-secret-not-for-production
+      RESET_DEMO_DATA: "false"
+      STORAGE_PATH: /tmp/npfs-ci-storage
+      PYTHONPATH: /app
+    command:
+      - sh
+      - -ec
+      - |
+        pip install --no-cache-dir pytest==8.3.5 pytest-asyncio==0.26.0
+        mkdir -p /tmp/npfs-ci-storage
+        python seed.py
+        alembic upgrade head
+        alembic current
+        pytest -v --tb=short
+
+  frontend-build:
+    build:
+      context: ./frontend
+    command:
+      - sh
+      - -ec
+      - |
+        npm ci --no-audit --no-fund
+        npm run build
+
+volumes:
+  ci_pgdata:
