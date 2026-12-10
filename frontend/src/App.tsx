@@ -23,6 +23,7 @@ import { FormsDashboardPage } from './pages/FormsDashboard';
 import { AdministrativeApprovalsListPage } from './pages/AdministrativeApprovalsList';
 import { AdministrativeApprovalCreatePage } from './pages/AdministrativeApprovalCreate';
 import { AdministrativeApprovalDetailPage } from './pages/AdministrativeApprovalDetail';
+import { SupportingApprovalsPage } from './pages/SupportingApprovalsPage';
 import PostTenderPage from './pages/PostTenderPage';
 
 
@@ -98,6 +99,7 @@ const App: React.FC = () => {
         <Route path="/administrative-approvals" element={<ProtectedRoute><AdministrativeApprovalsListPage /></ProtectedRoute>} />
         <Route path="/administrative-approvals/create" element={<ProtectedRoute roles={['faculty']}><AdministrativeApprovalCreatePage /></ProtectedRoute>} />
         <Route path="/administrative-approvals/:id" element={<ProtectedRoute><WithIdKey component={AdministrativeApprovalDetailPage} /></ProtectedRoute>} />
+        <Route path="/supporting-approvals" element={<ProtectedRoute><SupportingApprovalsPage /></ProtectedRoute>} />
 
 
         <Route path="/budget" element={<ProtectedRoute roles={['faculty', 'hod', 'admin', 'dean_approver', 'apex_approver']}><BudgetPage /></ProtectedRoute>} />
