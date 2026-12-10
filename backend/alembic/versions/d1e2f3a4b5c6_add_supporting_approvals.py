@@ -1,7 +1,7 @@
 """Add supporting_approvals and supporting_approval_history tables
 
 Revision ID: d1e2f3a4b5c6
-Revises: b7c3d9e4f1a2
+Revises: f4a9d1c2e7b0
 Create Date: 2026-12-10 15:26:30.000000
 """
 from typing import Sequence, Union
@@ -20,7 +20,7 @@ def upgrade() -> None:
         "supporting_approvals",
         sa.Column("id", sa.Integer(), primary_key=True, index=True),
         sa.Column("aa_id", sa.Integer(), sa.ForeignKey("administrative_approvals.id", ondelete="SET NULL"), nullable=True, index=True),
-        sa.Column("budget_file_id", sa.Integer(), sa.ForeignKey("budget_masters.id", ondelete="RESTRICT"), nullable=False, index=True),
+        sa.Column("budget_file_id", sa.Integer(), sa.ForeignKey("budget_master.id", ondelete="RESTRICT"), nullable=False, index=True),
         sa.Column("initiator_id", sa.Integer(), sa.ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True),
         sa.Column("financial_year", sa.String(length=20), nullable=False, server_default="2026-27"),
         sa.Column("procurement_mode", sa.String(length=100), nullable=False),
