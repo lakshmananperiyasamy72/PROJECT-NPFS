@@ -142,6 +142,15 @@ export const prApi = {
   createPurchaseOrder: (id: number, data: object) => api.post(`/pr/${id}/purchase-order`, data),
 };
 
+export const postTenderApi = {
+  context: (prId: number) => api.get(`/post-tender/pr/${prId}/context`),
+  save: (prId: number, formType: string, payload: object) => api.post(`/post-tender/pr/${prId}/forms/${formType}`, payload),
+  submit: (formId: number, remarks?: string) => api.post(`/post-tender/forms/${formId}/submit`, { remarks }),
+  approve: (formId: number, remarks?: string) => api.post(`/post-tender/forms/${formId}/approve`, { remarks }),
+  reject: (formId: number, reason: string) => api.post(`/post-tender/forms/${formId}/reject`, { reason }),
+  apply: (formId: number, remarks?: string) => api.post(`/post-tender/forms/${formId}/apply`, { remarks }),
+};
+
 // Budget
 export const budgetApi = {
   files: () => api.get('/budget/files'),
