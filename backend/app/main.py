@@ -11,7 +11,7 @@ import uuid
 from datetime import datetime, timezone
 
 from app.core.config import settings
-from app.routers import auth, purchase_requests, budget, inventory, assets, admin, administrative_approval, notifications, documents
+from app.routers import auth, purchase_requests, budget, inventory, assets, admin, administrative_approval, notifications, documents, supporting_approvals
 from app.core.limiter import limiter
 
 request_id_contextvar = contextvars.ContextVar("request_id", default=None)
@@ -137,6 +137,7 @@ app.include_router(admin.router)
 app.include_router(administrative_approval.router)
 app.include_router(notifications.router)
 app.include_router(documents.router)
+app.include_router(supporting_approvals.router)
 
 
 

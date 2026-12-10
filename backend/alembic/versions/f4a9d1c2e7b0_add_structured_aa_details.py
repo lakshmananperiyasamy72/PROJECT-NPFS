@@ -1,7 +1,7 @@
 """add structured item and form details to administrative approvals
 
 Revision ID: f4a9d1c2e7b0
-Revises: ef00378a2363
+Revises: c9d4e8f2a1b3
 Create Date: 2026-12-10
 """
 from typing import Sequence, Union
