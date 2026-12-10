@@ -369,4 +369,10 @@ export const supportingApprovalsApi = {
     api.post(`/supporting-approvals/${id}/act`, { action, remarks }),
   downloadPdf: (id: number) =>
     api.get(`/supporting-approvals/${id}/pdf`, { responseType: 'blob' }),
+  eligibleOpinionRecipients: (id: number) =>
+    api.get(`/supporting-approvals/${id}/eligible-opinion-recipients`),
+  seekOpinion: (id: number, data: { referred_to_id: number; query: string; consultation_scope?: 'workflow' | 'all_staff' }) =>
+    api.post(`/supporting-approvals/${id}/seek-opinion`, data),
+  respondOpinion: (id: number, response: string) =>
+    api.post(`/supporting-approvals/${id}/respond-opinion`, { response }),
 };

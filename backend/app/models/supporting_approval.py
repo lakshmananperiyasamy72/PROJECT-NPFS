@@ -46,6 +46,12 @@ class SupportingApproval(Base):
         cascade="all, delete-orphan",
         order_by="SupportingApprovalHistory.acted_at.asc()",
     )
+    referrals = relationship(
+        "SupportingApprovalReferral",
+        back_populates="supporting_approval",
+        cascade="all, delete-orphan",
+        order_by="SupportingApprovalReferral.created_at.asc()",
+    )
 
 
 class SupportingApprovalHistory(Base):
@@ -72,3 +78,33 @@ class SupportingApprovalHistory(Base):
 
     supporting_approval = relationship("SupportingApproval", back_populates="history")
     actor = relationship("User", foreign_keys=[actor_id])
+
+
+class SupportingApprovalReferral(Base):
+    """Consultation / Seek Opinion records for supporting approvals."""
+    __tablename__ = "supporting_approval_referrals"
+
+    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    supporting_approval_id: Mapped[int] = mapped_column(
+        ForeignKey("supporting_approvals.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    referred_by_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    referred_to_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    query: Mapped[str] = mapped_column(Text, nullable=False)
+    response: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
+    referral_type: Mapped[str] = mapped_column(String(30), nullable=False, default="consultation")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, nullable=False)
+    responded_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+    supporting_approval = relationship("SupportingApproval", back_populates="referrals")
+    referred_by = relationship("User", foreign_keys=[referred_by_id])
+    referred_to = relationship("User", foreign_keys=[referred_to_id])
