@@ -21,6 +21,7 @@ from app.models.supporting_approval import (
 from app.models.user import RoleManager, User
 from app.routers.administrative_approval import _get_aa_workflow_steps
 from app.services.pdf_service import _safe_loaded_attr, format_inr, number_to_words_inr
+from app.services.authority_assignment import resolve_authority_user, assigned_user_may_act
 
 router = APIRouter(prefix="/supporting-approvals", tags=["supporting-approvals"])
 
@@ -244,6 +245,7 @@ def _serialize_sa(sa: SupportingApproval) -> dict:
         "form_type": sa.form_type,
         "status": sa.status,
         "pending_with": sa.pending_with,
+        "assigned_authority_id": sa.assigned_authority_id,
         "current_step_order": sa.current_step_order,
         "workflow_steps": fd.get("_workflow_steps") or [],
         "is_frozen": sa.is_frozen,
@@ -500,6 +502,13 @@ async def submit_supporting_approval(
     sa.status = "pending_approval"
     sa.pending_with = steps[0]["role"]
     sa.current_step_order = 1
+    first = steps[0]
+    assigned = await resolve_authority_user(
+        db, first["role"], sa.initiator.department_id if sa.initiator else None, first.get("nominee_id")
+    )
+    if not assigned:
+        raise HTTPException(status_code=409, detail=f"No active authority is configured for {first['role']}.")
+    sa.assigned_authority_id = assigned.id
 
     db.add(
         SupportingApprovalHistory(
@@ -534,7 +543,9 @@ async def act_on_supporting_approval(
 
     fd = dict(sa.form_data or {})
     steps = fd.get("_workflow_steps") or [{"role": sa.pending_with or "HOD", "nominee_id": None}]
-    if not _user_matches_step(user, sa.pending_with, sa, steps):
+    if not assigned_user_may_act(
+        user, sa.assigned_authority_id, sa.pending_with or "", sa.initiator.department_id if sa.initiator else None
+    ) or not _user_matches_step(user, sa.pending_with, sa, steps):
         raise HTTPException(
             status_code=403,
             detail=f"Not authorized: currently pending with '{sa.pending_with}'",
@@ -549,19 +560,29 @@ async def act_on_supporting_approval(
             raise HTTPException(status_code=400, detail="Already at final authority; use Approve")
         sa.current_step_order = idx + 2
         sa.pending_with = steps[idx + 1]["role"]
+        next_step = steps[idx + 1]
+        assigned = await resolve_authority_user(
+            db, next_step["role"], sa.initiator.department_id if sa.initiator else None, next_step.get("nominee_id")
+        )
+        if not assigned:
+            raise HTTPException(status_code=409, detail=f"No active authority is configured for {next_step['role']}.")
+        sa.assigned_authority_id = assigned.id
     elif body.action == "approve":
         if idx + 1 < len(steps):
             raise HTTPException(status_code=400, detail="Intermediate authority must use Approve & Forward")
         sa.status = "approved"
         sa.pending_with = None
+        sa.assigned_authority_id = None
         sa.is_frozen = True
     elif body.action == "return":
         sa.status = "returned"
         sa.pending_with = "PI"
         sa.current_step_order = 0
+        sa.assigned_authority_id = sa.initiator_id
     elif body.action == "reject":
         sa.status = "rejected"
         sa.pending_with = None
+        sa.assigned_authority_id = None
         sa.is_frozen = True
     else:
         raise HTTPException(status_code=400, detail="Invalid action")
@@ -630,7 +651,9 @@ async def seek_supporting_opinion(
         raise HTTPException(status_code=400, detail="Seek Opinion is only available while pending approval")
     fd = sa.form_data or {}
     steps = fd.get("_workflow_steps") or [{"role": sa.pending_with or "HOD", "nominee_id": None}]
-    if not _user_matches_step(user, sa.pending_with, sa, steps):
+    if not assigned_user_may_act(
+        user, sa.assigned_authority_id, sa.pending_with or "", sa.initiator.department_id if sa.initiator else None
+    ) or not _user_matches_step(user, sa.pending_with, sa, steps):
         raise HTTPException(status_code=403, detail=f"Only the current authority ({sa.pending_with}) may seek opinion")
     if any(r.status == "pending" for r in (sa.referrals or [])):
         raise HTTPException(status_code=400, detail="An active consultation is already pending")

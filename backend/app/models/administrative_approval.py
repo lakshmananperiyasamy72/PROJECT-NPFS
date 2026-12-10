@@ -30,6 +30,7 @@ class AdministrativeApproval(Base):
     
     status: Mapped[str] = mapped_column(String(100), default="Submitted to HOD")
     pending_with: Mapped[Optional[str]] = mapped_column(String(50), nullable=True) # "HOD", "ADPD", "Director", or None
+    assigned_authority_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
     attachment_path: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
     
     item_category: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
@@ -60,6 +61,7 @@ class AdministrativeApproval(Base):
     # Relationships
     budget_file: Mapped["BudgetMaster"] = relationship("BudgetMaster")
     pi: Mapped["User"] = relationship("User")
+    assigned_authority: Mapped[Optional["User"]] = relationship("User", foreign_keys=[assigned_authority_id])
     history: Mapped[List["AdministrativeApprovalHistory"]] = relationship(
         "AdministrativeApprovalHistory", back_populates="approval", cascade="all, delete-orphan"
     )

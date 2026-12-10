@@ -30,6 +30,7 @@ class SupportingApproval(Base):
     form_type: Mapped[str] = mapped_column(String(50), nullable=False)  # lpc, pac, nomination, gte, specifications
     status: Mapped[str] = mapped_column(String(30), nullable=False, default="draft", index=True)
     pending_with: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    assigned_authority_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
     current_step_order: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     is_frozen: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     form_data: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
@@ -39,6 +40,7 @@ class SupportingApproval(Base):
     )
 
     initiator = relationship("User", foreign_keys=[initiator_id])
+    assigned_authority = relationship("User", foreign_keys=[assigned_authority_id])
     budget_file = relationship("BudgetMaster", foreign_keys=[budget_file_id])
     history = relationship(
         "SupportingApprovalHistory",

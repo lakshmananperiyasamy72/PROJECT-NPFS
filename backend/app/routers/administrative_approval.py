@@ -13,6 +13,7 @@ from app.core.deps import get_current_user
 from app.models.user import User, RoleManager, Department
 from app.models.budget import BudgetMaster, FinancialYear
 from app.models.administrative_approval import AdministrativeApproval, AdministrativeApprovalHistory, AdministrativeApprovalNominee
+from app.services.authority_assignment import resolve_authority_user, assigned_user_may_act
 
 router = APIRouter(prefix="/api/administrative-approvals", tags=["administrative-approvals"])
 
@@ -845,6 +846,10 @@ async def create_aa(
         first_role = first_step.user_group
         aa.status = f"Submitted to {first_role}"
         aa.pending_with = first_step.user_group
+        assigned = await resolve_authority_user(db, first_role, user.department_id)
+        if not assigned:
+            raise HTTPException(status_code=409, detail=f"No active authority is configured for {first_role}.")
+        aa.assigned_authority_id = assigned.id
     else:
         # If all steps are skipped (rare, but theoretically possible), auto-grant
         aa.status = "Administrative Approval Granted"
@@ -1300,6 +1305,10 @@ async def action_aa(
                     break
 
     is_pi_resub = (aa.status == "Returned to PI" and aa.pending_with and aa.pending_with.upper() == "PI")
+
+    if not is_pi_resub and aa.pending_with and not aa.pending_with.startswith("Nominee"):
+        if not assigned_user_may_act(user, aa.assigned_authority_id, aa.pending_with, aa.pi.department_id):
+            raise HTTPException(status_code=403, detail="Only the assigned authority for the current workflow step may act.")
 
     if is_pi_resub:
         if aa.pi_id != user.id:
@@ -1872,6 +1881,27 @@ async def action_aa(
         remarks=remarks
     )
     db.add(hist)
+
+    # Bind the next step before commit. This prevents another user in the same
+    # broad role group from claiming a pending approval.
+    if aa.pending_with and aa.pending_with != "PI" and not aa.pending_with.startswith("Nominee"):
+        assigned = await resolve_authority_user(db, aa.pending_with, aa.pi.department_id)
+        if not assigned:
+            raise HTTPException(status_code=409, detail=f"No active authority is configured for {aa.pending_with}.")
+        aa.assigned_authority_id = assigned.id
+    elif aa.pending_with and aa.pending_with.startswith("Nominee"):
+        try:
+            nominee_order = int(aa.pending_with.split()[-1])
+        except (ValueError, IndexError):
+            nominee_order = 0
+        nominee = next((n for n in (await db.execute(
+            select(AdministrativeApprovalNominee).where(
+                and_(AdministrativeApprovalNominee.approval_id == aa.id, AdministrativeApprovalNominee.step_order == nominee_order)
+            )
+        )).scalars().all()), None)
+        aa.assigned_authority_id = nominee.nominee_id if nominee else None
+    else:
+        aa.assigned_authority_id = aa.pi_id if aa.pending_with == "PI" else None
     
     await db.commit()
     return {"message": f"Request {hist_status.lower()} successfully.", "status": aa.status, "aa_number": aa.aa_number}
