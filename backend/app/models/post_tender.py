@@ -49,6 +49,10 @@ class PostTenderFormEvent(Base):
     event: Mapped[str] = mapped_column(String(40), nullable=False)
     remarks: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     payload: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    frozen_actor_name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    frozen_designation: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    frozen_department: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    frozen_signature_path: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=func.now(), nullable=False)
 
     form = relationship("PostTenderForm", back_populates="events")

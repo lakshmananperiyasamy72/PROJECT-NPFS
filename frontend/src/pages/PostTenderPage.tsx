@@ -1,100 +1,53 @@
 import React, { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { FileCheck2, Save, Send, ShieldCheck } from 'lucide-react';
+import { Download, FileCheck2, Eye, Plus, Save, Send, ShieldCheck, MessageSquare } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { postTenderApi, prApi } from '../services/api';
 
 const FORM_TYPES = [
-  ['technical_evaluation_minutes', 'Technical Evaluation Minutes'],
-  ['technical_comparative', 'Technical Comparative Statement'],
-  ['techno_commercial_comparative', 'Single-Bid Techno-Commercial Comparison'],
-  ['financial_comparative', 'Financial Comparative Statement'],
-  ['financial_approval_single', 'Financial Approval, Single-Bid'],
-  ['financial_approval_two', 'Financial Approval, Two-Bid'],
-  ['negotiation_approval', 'Negotiation Approval'],
-  ['tender_cancellation', 'Tender Cancellation'],
-  ['po_cancellation', 'Purchase Order Cancellation'],
-  ['ld_waiver', 'LD Waiver'],
-  ['delivery_extension', 'Delivery Extension'],
+  ['technical_evaluation_minutes', 'Technical Evaluation Minutes'], ['technical_comparative', 'Technical Comparative Statement'],
+  ['techno_commercial_comparative', 'Single-Bid Techno-Commercial Comparison'], ['financial_comparative', 'Financial Comparative Statement'],
+  ['financial_approval_single', 'Financial Approval, Single-Bid'], ['financial_approval_two', 'Financial Approval, Two-Bid'],
+  ['negotiation_approval', 'Negotiation Approval'], ['tender_cancellation', 'Tender Cancellation'],
+  ['po_cancellation', 'Purchase Order Cancellation'], ['ld_waiver', 'LD Waiver'], ['delivery_extension', 'Delivery Extension'],
 ] as const;
-
-const blankPayload = (formType: string) => JSON.stringify({
-  bid_system: formType.includes('single') || formType === 'techno_commercial_comparative' ? 'single_bid' : 'two_bid',
-  committee: { venue: '', date: '', time: '', members: [] },
-  vendors: [],
-  remarks: '',
-}, null, 2);
+type Vendor = { name: string; bidder_id: string; qualified: boolean; rejection_reason: string; quoted_amount: string; gst_amount: string; ranking?: string };
+type Item = { name: string; make_model: string; quantity: string; unit_price: string; gst_amount: string };
+const initialVendor = (): Vendor => ({ name: '', bidder_id: '', qualified: true, rejection_reason: '', quoted_amount: '', gst_amount: '0' });
+const initialItem = (): Item => ({ name: '', make_model: '', quantity: '1', unit_price: '', gst_amount: '0' });
+const Field: React.FC<{ label: string; value: any; onChange: (value: string) => void; type?: string; required?: boolean }> = ({ label, value, onChange, type = 'text', required }) => <label className="text-xs font-bold text-slate-600 block">{label}{required ? ' *' : ''}<input type={type} value={value ?? ''} onChange={e => onChange(e.target.value)} className="input-field mt-1 w-full bg-white" /></label>;
 
 export const PostTenderPage: React.FC = () => {
-  const [selectedPr, setSelectedPr] = useState('');
-  const [formType, setFormType] = useState<string>(FORM_TYPES[0][0]);
-  const [payloadText, setPayloadText] = useState(blankPayload(formType));
-  const [formId, setFormId] = useState<number | null>(null);
-  const [busy, setBusy] = useState(false);
-  const { data: prsData } = useQuery({ queryKey: ['post-tender-prs'], queryFn: () => prApi.list({ limit: 200 }).then(r => r.data) });
-  const prs = prsData?.items || [];
-  const { data: context, refetch } = useQuery({
-    queryKey: ['post-tender-context', selectedPr],
-    queryFn: () => postTenderApi.context(Number(selectedPr)).then(r => r.data),
-    enabled: !!selectedPr,
-  });
-  const selectedForm = useMemo(() => context?.forms?.find((form: any) => form.id === formId), [context, formId]);
-
-  const changeType = (value: string) => { setFormType(value); setFormId(null); setPayloadText(blankPayload(value)); };
-  const save = async () => {
-    if (!selectedPr) return toast.error('Select a purchase indent first.');
-    let payload: object;
-    try { payload = JSON.parse(payloadText); } catch { return toast.error('Payload must be valid JSON.'); }
-    setBusy(true);
-    try {
-      const response = await postTenderApi.save(Number(selectedPr), formType, payload);
-      setFormId(response.data.id); await refetch(); toast.success('Draft saved.');
-    } catch (error: any) { toast.error(error.response?.data?.detail || 'Unable to save draft.'); }
-    finally { setBusy(false); }
-  };
-  const action = async (fn: () => Promise<any>, message: string) => {
-    if (!formId) return toast.error('Save a draft first.');
-    setBusy(true); try { await fn(); await refetch(); toast.success(message); } catch (error: any) { toast.error(error.response?.data?.detail || 'Action failed.'); } finally { setBusy(false); }
-  };
+  const [selectedPr, setSelectedPr] = useState(''); const [formType, setFormType] = useState<string>(FORM_TYPES[0][0]); const [formId, setFormId] = useState<number | null>(null); const [busy, setBusy] = useState(false);
+  const [committee, setCommittee] = useState({ venue: '', date: '', time: '', members: '' }); const [vendors, setVendors] = useState<Vendor[]>([initialVendor()]); const [items, setItems] = useState<Item[]>([initialItem()]);
+  const [common, setCommon] = useState({ purpose: '', conflict_declaration: false, remarks: '', recommended_vendor: '', accepted_terms: '', reason: '', committee_recommendation: '', all_technically_ineligible: false, technical_evaluation_form_id: '', l1_vendor: '', original_l1_price: '', negotiated_price: '', po_number: '', supplier_name: '', due_date: '', reasons: '' });
+  const [opinion, setOpinion] = useState({ referred_to_id: '', query: '' });
+  const { data: prsData } = useQuery({ queryKey: ['post-tender-prs'], queryFn: () => prApi.list({ limit: 200 }).then(r => r.data) }); const prs = prsData?.items || [];
+  const { data: context, refetch } = useQuery({ queryKey: ['post-tender-context', selectedPr], queryFn: () => postTenderApi.context(Number(selectedPr)).then(r => r.data), enabled: !!selectedPr });
+  const selectedForm = useMemo(() => context?.forms?.find((form: any) => form.id === formId), [context, formId]); const isFinancial = formType.includes('financial') || formType === 'techno_commercial_comparative'; const isCancellation = formType === 'tender_cancellation' || formType === 'po_cancellation';
+  const totals = useMemo(() => items.map(item => { const basic = ((Number(item.quantity) || 0) * (Number(item.unit_price) || 0)).toFixed(2); return { basic, total: (Number(basic) + (Number(item.gst_amount) || 0)).toFixed(2) }; }), [items]);
+  const payload = () => ({ bid_system: formType.includes('single') || formType === 'techno_commercial_comparative' ? 'single_bid' : 'two_bid', committee: { ...committee, members: committee.members.split(',').map(v => v.trim()).filter(Boolean) }, vendors: vendors.map((v, i) => ({ ...v, ranking: v.ranking || (isFinancial ? `L${i + 1}` : undefined) })), items: items.map((item, i) => ({ ...item, quantity: Number(item.quantity), basic_cost: totals[i].basic, total_amount: totals[i].total })), ...common });
+  const updateCommon = (key: keyof typeof common, value: any) => setCommon(prev => ({ ...prev, [key]: value })); const updateVendor = (i: number, key: keyof Vendor, value: any) => setVendors(rows => rows.map((r, n) => n === i ? { ...r, [key]: value } : r)); const updateItem = (i: number, key: keyof Item, value: any) => setItems(rows => rows.map((r, n) => n === i ? { ...r, [key]: value } : r));
+  const run = async (fn: () => Promise<any>, success: string) => { setBusy(true); try { await fn(); await refetch(); toast.success(success); } catch (error: any) { toast.error(error.response?.data?.detail || 'Action failed.'); } finally { setBusy(false); } };
+  const save = () => { if (!selectedPr) return toast.error('Select a purchase indent first.'); return run(async () => { const res = await postTenderApi.save(Number(selectedPr), formType, payload()); setFormId(res.data.id); }, 'Structured draft saved.'); };
+  const resetForm = (value: string) => { setFormType(value); setFormId(null); setCommittee({ venue: '', date: '', time: '', members: '' }); setVendors([initialVendor()]); setItems([initialItem()]); };
+  const seekOpinion = () => run(() => postTenderApi.seekOpinion(formId!, opinion), 'Opinion requested.');
 
   return <div className="space-y-6">
-    <div className="bg-white border border-slate-200 rounded-lg p-6 shadow-sm">
-      <div className="flex items-center gap-3 mb-1"><FileCheck2 className="text-[#1a3a6b]" size={22} /><h1 className="text-lg font-extrabold text-[#1a3a6b]">Tender and Post-Tender Workbench</h1></div>
-      <p className="text-xs text-slate-500">Institutional forms are versioned, approval-controlled, and linked to the original purchase indent.</p>
-    </div>
-    <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-      <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4 xl:col-span-2">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <label className="text-xs font-bold text-slate-600">Purchase Indent
-            <select value={selectedPr} onChange={e => { setSelectedPr(e.target.value); setFormId(null); }} className="input-field mt-1 w-full bg-white">
-              <option value="">Select a purchase indent</option>{prs.map((pr: any) => <option key={pr.id} value={pr.id}>{pr.icr_number || `#${pr.id}`} — {pr.initiator?.name || 'Purchase Indent'}</option>)}
-            </select>
-          </label>
-          <label className="text-xs font-bold text-slate-600">Institutional Form
-            <select value={formType} onChange={e => changeType(e.target.value)} className="input-field mt-1 w-full bg-white">
-              {FORM_TYPES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select>
-          </label>
-        </div>
-        <label className="text-xs font-bold text-slate-600 block">Structured form payload
-          <textarea value={payloadText} onChange={e => setPayloadText(e.target.value)} rows={22} className="font-mono text-xs input-field mt-1 w-full bg-slate-950 text-emerald-100" spellCheck={false} />
-        </label>
-        <div className="flex flex-wrap gap-2">
-          <button onClick={save} disabled={busy} className="btn-primary flex items-center gap-2"><Save size={14} /> Save draft</button>
-          <button onClick={() => action(() => postTenderApi.submit(formId!), 'Submitted for approval.')} disabled={busy || !formId} className="px-4 py-2 rounded bg-amber-600 text-white text-xs font-bold flex items-center gap-2"><Send size={14} /> Submit</button>
-          <button onClick={() => action(() => postTenderApi.approve(formId!), 'Approved.')} disabled={busy || !formId} className="px-4 py-2 rounded bg-emerald-700 text-white text-xs font-bold flex items-center gap-2"><ShieldCheck size={14} /> Approve</button>
-          <button onClick={() => action(() => postTenderApi.apply(formId!), 'Approved decision applied.')} disabled={busy || !formId || selectedForm?.status !== 'approved'} className="px-4 py-2 rounded border border-red-300 text-red-700 text-xs font-bold">Apply approved decision</button>
-        </div>
-      </section>
-      <aside className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
-        <h2 className="text-sm font-extrabold text-slate-800">Document index</h2>
-        {!selectedPr ? <p className="text-xs text-slate-500">Select a purchase indent to load the workflow record.</p> : <>
-          <div className="text-xs text-slate-600 space-y-1"><div><b>ICR:</b> {context?.source?.icr_number || '—'}</div><div><b>Tender:</b> {context?.source?.tender_reference_number || '—'}</div><div><b>Bid system:</b> {context?.source?.bid_system || '—'}</div></div>
-          <div className="border-t pt-3 space-y-2 max-h-[520px] overflow-auto">{(context?.document_index || []).map((item: any) => <div key={`${item.title}-${item.serial_number}`} className="rounded border border-slate-100 p-2"><div className="text-xs font-bold text-slate-700">{item.serial_number}. {item.title}</div><div className="text-[10px] text-slate-500">{item.reference || 'No reference'} · {item.approval_status}</div></div>)}</div>
-        </>}
-      </aside>
-    </div>
+    <div className="bg-white border border-slate-200 rounded-lg p-6 shadow-sm"><div className="flex items-center gap-3"><FileCheck2 className="text-[#1a3a6b]" size={22} /><h1 className="text-lg font-extrabold text-[#1a3a6b]">Tender and Post-Tender Workbench</h1></div><p className="text-xs text-slate-500 mt-1">Structured institutional forms, committee signatures, approval history, and controlled accounting actions.</p></div>
+    <div className="grid grid-cols-1 xl:grid-cols-3 gap-6"><section className="bg-white border border-slate-200 rounded-lg p-5 space-y-5 xl:col-span-2">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4"><label className="text-xs font-bold text-slate-600">Purchase Indent<select value={selectedPr} onChange={e => { setSelectedPr(e.target.value); setFormId(null); }} className="input-field mt-1 w-full bg-white"><option value="">Select a purchase indent</option>{prs.map((pr: any) => <option key={pr.id} value={pr.id}>{pr.icr_number || `#${pr.id}`} — {pr.initiator?.name || 'Purchase Indent'}</option>)}</select></label><label className="text-xs font-bold text-slate-600">Institutional Form *<select value={formType} onChange={e => resetForm(e.target.value)} className="input-field mt-1 w-full bg-white">{FORM_TYPES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label></div>
+      {(formType.includes('technical') || isFinancial || isCancellation) && <div className="border-t pt-4"><h2 className="text-sm font-extrabold text-slate-800 mb-3">Committee Meeting Details</h2><div className="grid grid-cols-1 md:grid-cols-3 gap-3"><Field label="Venue" value={committee.venue} onChange={v => setCommittee({ ...committee, venue: v })} required /><Field label="Date" type="date" value={committee.date} onChange={v => setCommittee({ ...committee, date: v })} required /><Field label="Time" value={committee.time} onChange={v => setCommittee({ ...committee, time: v })} required /></div><Field label="Committee members, comma-separated" value={committee.members} onChange={v => setCommittee({ ...committee, members: v })} required /></div>}
+      {(formType.includes('technical') || isFinancial || formType === 'negotiation_approval') && <div className="border-t pt-4"><div className="flex justify-between items-center mb-3"><h2 className="text-sm font-extrabold text-slate-800">Bidder Register and Comparison</h2><button type="button" onClick={() => setVendors([...vendors, initialVendor()])} className="text-xs text-[#1a3a6b] font-bold flex items-center gap-1"><Plus size={13} /> Add bidder</button></div>{vendors.map((vendor, index) => <div key={index} className="grid grid-cols-1 md:grid-cols-6 gap-2 mb-2 items-end"><Field label="Bidder name" value={vendor.name} onChange={v => updateVendor(index, 'name', v)} required /><Field label="Bidder ID" value={vendor.bidder_id} onChange={v => updateVendor(index, 'bidder_id', v)} /><label className="text-xs font-bold text-slate-600">Technical status<select value={vendor.qualified ? 'qualified' : 'rejected'} onChange={e => updateVendor(index, 'qualified', e.target.value === 'qualified')} className="input-field mt-1 w-full bg-white"><option value="qualified">Qualified</option><option value="rejected">Disqualified</option></select></label>{!vendor.qualified ? <Field label="Rejection reason" value={vendor.rejection_reason} onChange={v => updateVendor(index, 'rejection_reason', v)} required /> : <span />}{isFinancial && <Field label="Quoted price" type="number" value={vendor.quoted_amount} onChange={v => updateVendor(index, 'quoted_amount', v)} required />}{isFinancial && <Field label="GST" type="number" value={vendor.gst_amount} onChange={v => updateVendor(index, 'gst_amount', v)} />}</div>)}</div>}
+      {isFinancial && <div className="text-xs bg-blue-50 rounded p-3">Financial ranking is calculated only from technically eligible bidders. GST-inclusive totals are calculated in the preview and revalidated by the backend.</div>}
+      {isFinancial && <div className="border-t pt-4"><div className="flex justify-between items-center mb-3"><h2 className="text-sm font-extrabold text-slate-800">Approved Items and Amount</h2><button type="button" onClick={() => setItems([...items, initialItem()])} className="text-xs text-[#1a3a6b] font-bold flex items-center gap-1"><Plus size={13} /> Add item</button></div>{items.map((item, index) => <div key={index} className="grid grid-cols-1 md:grid-cols-5 gap-2 mb-2"><Field label="Item" value={item.name} onChange={v => updateItem(index, 'name', v)} required /><Field label="Make and model" value={item.make_model} onChange={v => updateItem(index, 'make_model', v)} /><Field label="Qty" type="number" value={item.quantity} onChange={v => updateItem(index, 'quantity', v)} required /><Field label="Unit price" type="number" value={item.unit_price} onChange={v => updateItem(index, 'unit_price', v)} required /><Field label={`GST — total ₹${totals[index].total}`} type="number" value={item.gst_amount} onChange={v => updateItem(index, 'gst_amount', v)} /></div>)}</div>}
+      {formType === 'negotiation_approval' && <div className="grid grid-cols-1 md:grid-cols-4 gap-3"><Field label="L1 supplier" value={common.l1_vendor} onChange={v => updateCommon('l1_vendor', v)} required /><Field label="Original L1 price" type="number" value={common.original_l1_price} onChange={v => updateCommon('original_l1_price', v)} required /><Field label="Negotiated price" type="number" value={common.negotiated_price} onChange={v => updateCommon('negotiated_price', v)} /><Field label="Reason for negotiation" value={common.reason} onChange={v => updateCommon('reason', v)} required /></div>}
+      {isCancellation && <div className="space-y-3"><Field label="Reason for cancellation" value={common.reason} onChange={v => updateCommon('reason', v)} required /><Field label="Committee recommendation" value={common.committee_recommendation} onChange={v => updateCommon('committee_recommendation', v)} required /><label className="text-xs font-bold text-slate-600 flex items-center gap-2"><input type="checkbox" checked={common.all_technically_ineligible} onChange={e => updateCommon('all_technically_ineligible', e.target.checked)} /> All bidders technically ineligible</label>{common.all_technically_ineligible && <Field label="Technical Evaluation form ID" value={common.technical_evaluation_form_id} onChange={v => updateCommon('technical_evaluation_form_id', v)} required />}</div>}
+      {(formType === 'financial_approval_single' || formType === 'financial_approval_two') && <div className="grid grid-cols-1 md:grid-cols-2 gap-3"><Field label="Recommended vendor" value={common.recommended_vendor} onChange={v => updateCommon('recommended_vendor', v)} required /><Field label="Accepted terms and conditions" value={common.accepted_terms} onChange={v => updateCommon('accepted_terms', v)} required /></div>}
+      {(formType === 'ld_waiver' || formType === 'delivery_extension') && <div className="grid grid-cols-1 md:grid-cols-4 gap-3"><Field label="PO number" value={common.po_number} onChange={v => updateCommon('po_number', v)} required /><Field label="Supplier name" value={common.supplier_name} onChange={v => updateCommon('supplier_name', v)} required /><Field label="Due date" type="date" value={common.due_date} onChange={v => updateCommon('due_date', v)} required /><Field label="Reasons for exception" value={common.reasons} onChange={v => updateCommon('reasons', v)} required /></div>}
+      {formType.includes('technical') && <label className="text-xs font-bold text-slate-600 flex items-center gap-2"><input type="checkbox" checked={common.conflict_declaration} onChange={e => updateCommon('conflict_declaration', e.target.checked)} /> I declare participating bidders are not related to committee members.</label>}<Field label="Remarks" value={common.remarks} onChange={v => updateCommon('remarks', v)} />
+      <div className="flex flex-wrap gap-2"><button onClick={save} disabled={busy || !selectedPr} className="btn-primary flex items-center gap-2"><Save size={14} /> Save structured draft</button><button onClick={() => run(() => postTenderApi.submit(formId!), 'Submitted for workflow approval.')} disabled={busy || !formId} className="px-4 py-2 rounded bg-amber-600 text-white text-xs font-bold flex items-center gap-2"><Send size={14} /> Submit</button><button onClick={() => run(() => postTenderApi.approve(formId!), 'Approved by current authority.')} disabled={busy || !formId} className="px-4 py-2 rounded bg-emerald-700 text-white text-xs font-bold flex items-center gap-2"><ShieldCheck size={14} /> Approve</button><button onClick={() => run(() => postTenderApi.apply(formId!), 'Approved decision applied.')} disabled={busy || !formId || selectedForm?.status !== 'approved'} className="px-4 py-2 rounded border border-red-300 text-red-700 text-xs font-bold">Apply decision</button></div>{formId && <div className="flex gap-3"><a href={`/api/post-tender/forms/${formId}/preview`} target="_blank" rel="noreferrer" className="text-xs text-[#1a3a6b] font-bold flex items-center gap-1"><Eye size={13} /> Preview PDF layout</a><a href={`/api/post-tender/forms/${formId}/pdf`} className="text-xs text-[#1a3a6b] font-bold flex items-center gap-1"><Download size={13} /> Download PDF</a></div>}
+    </section><aside className="bg-white border border-slate-200 rounded-lg p-5 space-y-4"><h2 className="text-sm font-extrabold text-slate-800">Document index and history</h2>{!selectedPr ? <p className="text-xs text-slate-500">Select a purchase indent to load authorized records.</p> : <><div className="text-xs text-slate-600 space-y-1"><div><b>ICR:</b> {context?.source?.icr_number || '—'}</div><div><b>Tender:</b> {context?.source?.tender_reference_number || '—'}</div><div><b>Bid system:</b> {context?.source?.bid_system || '—'}</div></div><div className="border-t pt-3 space-y-2 max-h-[330px] overflow-auto">{(context?.document_index || []).map((item: any) => <div key={`${item.title}-${item.serial_number}`} className="rounded border border-slate-100 p-2"><div className="text-xs font-bold text-slate-700">{item.serial_number}. {item.title}</div><div className="text-[10px] text-slate-500">{item.reference || 'No reference'} · {item.approval_status}</div></div>)}</div>{selectedForm?.approval_history?.length > 0 && <div className="border-t pt-3"><h3 className="text-xs font-bold text-slate-700 mb-2">Approval history</h3>{selectedForm.approval_history.map((event: any) => <div key={event.id} className="text-[10px] border-b border-slate-100 py-2"><b>{event.actor_name}</b> — {event.event}<br />{event.remarks || ''}</div>)}</div>}<div className="border-t pt-3"><h3 className="text-xs font-bold text-slate-700 mb-2 flex items-center gap-1"><MessageSquare size={13} /> Seek Opinion</h3><div className="space-y-2"><Field label="Eligible recipient ID" value={opinion.referred_to_id} onChange={v => setOpinion({ ...opinion, referred_to_id: v })} /><Field label="Question" value={opinion.query} onChange={v => setOpinion({ ...opinion, query: v })} /><button onClick={seekOpinion} disabled={!formId || busy} className="text-xs font-bold text-[#1a3a6b]">Request opinion</button></div></div></>}</aside></div>
   </div>;
 };
-
 export default PostTenderPage;

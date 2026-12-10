@@ -151,6 +151,7 @@ export const postTenderApi = {
   approve: (formId: number, remarks?: string) => api.post(`/post-tender/forms/${formId}/approve`, { remarks }),
   reject: (formId: number, reason: string) => api.post(`/post-tender/forms/${formId}/reject`, { reason }),
   apply: (formId: number, remarks?: string) => api.post(`/post-tender/forms/${formId}/apply`, { remarks }),
+  seekOpinion: (formId: number, data: { referred_to_id: string; query: string }) => api.post(`/post-tender/forms/${formId}/seek-opinion`, data),
 };
 
 // Budget
