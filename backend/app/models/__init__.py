@@ -15,6 +15,7 @@ from app.models.administrative_approval import (
     AdministrativeApprovalWorkflow, AdministrativeApprovalNominee
 )
 from app.models.notification import Notification
+from app.models.supporting_approval import SupportingApproval, SupportingApprovalHistory
 from app.models.post_tender import PostTenderForm, PostTenderFormEvent
 
 __all__ = [
@@ -32,6 +33,7 @@ __all__ = [
     "Asset", "AssetMovement", "AssetLog", "InstallationRecord",
     "AdministrativeApproval", "AdministrativeApprovalHistory", "AdministrativeApprovalWorkflow", "AdministrativeApprovalNominee",
     "Notification",
+    "SupportingApproval", "SupportingApprovalHistory",
     "PostTenderForm", "PostTenderFormEvent",
 ]
 

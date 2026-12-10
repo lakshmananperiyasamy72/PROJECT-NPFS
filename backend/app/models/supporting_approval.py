@@ -16,7 +16,7 @@ class SupportingApproval(Base):
         index=True,
     )
     budget_file_id: Mapped[int] = mapped_column(
-        ForeignKey("budget_masters.id", ondelete="RESTRICT"),
+        ForeignKey("budget_master.id", ondelete="RESTRICT"),
         nullable=False,
         index=True,
     )
