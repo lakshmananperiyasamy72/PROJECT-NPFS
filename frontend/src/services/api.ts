@@ -339,3 +339,25 @@ export const notificationsApi = {
   read: (id: number) => api.post(`/notifications/${id}/read`),
 };
 
+
+// Supporting Approvals (LPC, PAC, Nomination, GTE, Specifications)
+export const supportingApprovalsApi = {
+  list: (aaId?: number) =>
+    api.get('/supporting-approvals', { params: aaId !== undefined ? { aa_id: aaId } : undefined }),
+  get: (id: number) => api.get(`/supporting-approvals/${id}`),
+  create: (data: {
+    aa_id?: number;
+    budget_file_id: number;
+    financial_year?: string;
+    procurement_mode: string;
+    form_type: string;
+    form_data: Record<string, any>;
+  }) => api.post('/supporting-approvals', data),
+  update: (id: number, formData: Record<string, any>) =>
+    api.put(`/supporting-approvals/${id}`, { form_data: formData }),
+  submit: (id: number) => api.post(`/supporting-approvals/${id}/submit`),
+  act: (id: number, action: 'approve_forward' | 'approve' | 'reject' | 'return', remarks = '') =>
+    api.post(`/supporting-approvals/${id}/act`, { action, remarks }),
+  downloadPdf: (id: number) =>
+    api.get(`/supporting-approvals/${id}/pdf`, { responseType: 'blob' }),
+};
