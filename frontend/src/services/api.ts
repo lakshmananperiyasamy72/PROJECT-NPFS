@@ -144,6 +144,16 @@ export const prApi = {
   createPurchaseOrder: (id: number, data: object) => api.post(`/pr/${id}/purchase-order`, data),
 };
 
+export const postTenderApi = {
+  context: (prId: number) => api.get(`/post-tender/pr/${prId}/context`),
+  save: (prId: number, formType: string, payload: object) => api.post(`/post-tender/pr/${prId}/forms/${formType}`, payload),
+  submit: (formId: number, remarks?: string) => api.post(`/post-tender/forms/${formId}/submit`, { remarks }),
+  approve: (formId: number, remarks?: string) => api.post(`/post-tender/forms/${formId}/approve`, { remarks }),
+  reject: (formId: number, reason: string) => api.post(`/post-tender/forms/${formId}/reject`, { reason }),
+  apply: (formId: number, remarks?: string) => api.post(`/post-tender/forms/${formId}/apply`, { remarks }),
+  seekOpinion: (formId: number, data: { referred_to_id: string; query: string }) => api.post(`/post-tender/forms/${formId}/seek-opinion`, data),
+};
+
 // Budget
 export const budgetApi = {
   files: () => api.get('/budget/files'),
@@ -360,4 +370,10 @@ export const supportingApprovalsApi = {
     api.post(`/supporting-approvals/${id}/act`, { action, remarks }),
   downloadPdf: (id: number) =>
     api.get(`/supporting-approvals/${id}/pdf`, { responseType: 'blob' }),
+  eligibleOpinionRecipients: (id: number) =>
+    api.get(`/supporting-approvals/${id}/eligible-opinion-recipients`),
+  seekOpinion: (id: number, data: { referred_to_id: number; query: string; consultation_scope?: 'workflow' | 'all_staff' }) =>
+    api.post(`/supporting-approvals/${id}/seek-opinion`, data),
+  respondOpinion: (id: number, response: string) =>
+    api.post(`/supporting-approvals/${id}/respond-opinion`, { response }),
 };

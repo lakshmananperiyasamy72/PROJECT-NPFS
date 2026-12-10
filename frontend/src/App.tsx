@@ -23,6 +23,8 @@ import { FormsDashboardPage } from './pages/FormsDashboard';
 import { AdministrativeApprovalsListPage } from './pages/AdministrativeApprovalsList';
 import { AdministrativeApprovalCreatePage } from './pages/AdministrativeApprovalCreate';
 import { AdministrativeApprovalDetailPage } from './pages/AdministrativeApprovalDetail';
+import { SupportingApprovalsPage } from './pages/SupportingApprovalsPage';
+import PostTenderPage from './pages/PostTenderPage';
 
 
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -90,12 +92,14 @@ const App: React.FC = () => {
         <Route path="/dashboard" element={<ProtectedRoute><DashboardPage /></ProtectedRoute>} />
         <Route path="/pr" element={<ProtectedRoute prRestricted><PRListPage /></ProtectedRoute>} />
         <Route path="/forms" element={<ProtectedRoute><FormsDashboardPage /></ProtectedRoute>} />
+        <Route path="/post-tender" element={<ProtectedRoute><PostTenderPage /></ProtectedRoute>} />
         <Route path="/pr/create" element={<ProtectedRoute roles={['faculty']}><NewPRPage /></ProtectedRoute>} />
         <Route path="/pr/:id" element={<ProtectedRoute prRestricted><WithIdKey component={PRDetailPage} /></ProtectedRoute>} />
         <Route path="/profile" element={<ProtectedRoute><ProfilePage /></ProtectedRoute>} />
         <Route path="/administrative-approvals" element={<ProtectedRoute><AdministrativeApprovalsListPage /></ProtectedRoute>} />
         <Route path="/administrative-approvals/create" element={<ProtectedRoute roles={['faculty']}><AdministrativeApprovalCreatePage /></ProtectedRoute>} />
         <Route path="/administrative-approvals/:id" element={<ProtectedRoute><WithIdKey component={AdministrativeApprovalDetailPage} /></ProtectedRoute>} />
+        <Route path="/supporting-approvals" element={<ProtectedRoute><SupportingApprovalsPage /></ProtectedRoute>} />
 
 
         <Route path="/budget" element={<ProtectedRoute roles={['faculty', 'hod', 'admin', 'dean_approver', 'apex_approver']}><BudgetPage /></ProtectedRoute>} />

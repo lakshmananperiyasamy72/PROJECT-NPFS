@@ -696,6 +696,37 @@ async def create_aa(
     if not steps:
         raise HTTPException(status_code=422, detail="No Administrative Approval workflow configured. Please configure one in Admin Settings → Workflows.")
 
+    # Gate AA submission when supporting approvals are linked or specified
+    from app.models.supporting_approval import SupportingApproval
+    sa_ids = [int(x) for x in (body.get("supporting_approval_ids") or []) if x is not None]
+    linked_sas: list[SupportingApproval] = []
+    if sa_ids:
+        sa_res = await db.execute(select(SupportingApproval).where(SupportingApproval.id.in_(sa_ids)))
+        linked_sas = list(sa_res.scalars().all())
+        if len(linked_sas) != len(set(sa_ids)):
+            raise HTTPException(status_code=404, detail="One or more linked supporting approvals were not found.")
+    if body.get("draft_id"):
+        draft_sa_res = await db.execute(
+            select(SupportingApproval).where(SupportingApproval.aa_id == int(body["draft_id"]))
+        )
+        seen_sa_ids = {s.id for s in linked_sas}
+        for s in draft_sa_res.scalars().all():
+            if s.id not in seen_sa_ids:
+                linked_sas.append(s)
+
+    approved_sa_types: set[str] = set()
+    for s in linked_sas:
+        if s.initiator_id != user.id:
+            raise HTTPException(status_code=403, detail="Cannot link a supporting approval belonging to another user.")
+        if s.budget_file_id != budget_file.id:
+            raise HTTPException(status_code=422, detail="Linked supporting approval must belong to the same budget file.")
+        if s.status != "approved" or not s.is_frozen:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Supporting approval #{s.id} ({s.form_type.upper()}) must be approved before submitting Administrative Approval.",
+            )
+        approved_sa_types.add(s.form_type.lower())
+
     if calculated_items is not None:
         # Structured submission uploads documents while the record is still a draft.
         if not body.get("draft_id"):
@@ -713,10 +744,11 @@ async def create_aa(
             or (needs_sub_method and body.get("sub_procurement_method") == "gem" and mode_of_procurement in ("PAC", "Nomination"))
             or (not needs_sub_method and mode_of_procurement in ("PAC", "Nomination", "Committee purchase (GFR 155)", "Direct Purchase (GFR 154)"))
         )
-        if authority_required and not existing_draft.authority_approval_path:
+        has_approved_sa_authority = bool(approved_sa_types & {"pac", "nomination", "lpc", "gte"})
+        if authority_required and not existing_draft.authority_approval_path and not has_approved_sa_authority:
             raise HTTPException(status_code=422, detail="Competent authority approval or CPPP NIT document is required.")
         pac_required = mode_of_procurement == "PAC" and (not needs_sub_method or body.get("sub_procurement_method") == "outside_gem")
-        if pac_required and (not existing_draft.pac_dept_cert_path or not existing_draft.pac_vendor_cert_path):
+        if pac_required and "pac" not in approved_sa_types and (not existing_draft.pac_dept_cert_path or not existing_draft.pac_vendor_cert_path):
             raise HTTPException(status_code=422, detail="Department and vendor PAC certificates are required.")
 
     # Create the AdministrativeApproval request
@@ -833,7 +865,11 @@ async def create_aa(
         remarks="Submitted for Administrative Approval"
     )
     db.add(hist)
-    
+
+    for s in linked_sas:
+        if s.aa_id is None:
+            s.aa_id = aa.id
+
     # Notify first approver group if request is active
     if aa.pending_with:
         await notify_group(

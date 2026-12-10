@@ -66,6 +66,30 @@ class BudgetService:
             )
         await self.db.flush()
 
+    async def reverse_deducted_amount(self, pr: PurchaseRequest) -> None:
+        """Reverse a PO deduction exactly once after an approved cancellation.
+
+        The caller must perform the immutable cancellation-event guard. This
+        method only changes utilized balance and never releases more than the
+        recorded utilized amount.
+        """
+        result = await self.db.execute(
+            select(PurchaseRequestItem).where(PurchaseRequestItem.purchase_request_id == pr.id)
+        )
+        items = result.scalars().all()
+        deltas = defaultdict(float)
+        for item in items:
+            if item.budget_file_id is not None:
+                deltas[item.budget_file_id] += item.estimated_total
+        for budget_file_id, delta in deltas.items():
+            await self.db.execute(
+                update(BudgetMaster)
+                .where(BudgetMaster.id == budget_file_id)
+                .values(utilized_amount=func.greatest(0.0, BudgetMaster.utilized_amount - delta))
+                .execution_options(synchronize_session=False)
+            )
+        await self.db.flush()
+
     async def deduct_amount(self, pr: PurchaseRequest) -> None:
         """Deduct budget on purchase order issuance. Atomic transfer from locked to deducted balance."""
         result = await self.db.execute(

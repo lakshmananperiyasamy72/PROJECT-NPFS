@@ -16,6 +16,9 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
+    inspector = sa.inspect(op.get_bind())
+    if "supporting_approvals" in inspector.get_table_names():
+        return
     op.create_table(
         "supporting_approvals",
         sa.Column("id", sa.Integer(), primary_key=True, index=True),

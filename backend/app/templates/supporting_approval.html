@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>NIT Tiruchirappalli — {{ form_title }}</title>
+  <style>
+    @page {
+      size: A4;
+      margin: 12mm 12mm 15mm 12mm;
+      {% if watermark_uri %}
+      background-image: url("{{ watermark_uri }}");
+      background-repeat: no-repeat;
+      background-position: center;
+      background-size: 420px;
+      {% endif %}
+      @bottom-right {
+        content: "Page " counter(page) " of " counter(pages);
+        font-family: Arial, sans-serif;
+        font-size: 8pt;
+        color: #555;
+      }
+    }
+    body { font-family: Arial, sans-serif; color: #222; line-height: 1.38; font-size: 9pt; margin: 0; padding: 0; }
+    .header-box { text-align: center; border-bottom: 2px solid #1a3a6b; padding-bottom: 6px; margin-bottom: 10px; }
+    .inst-name { font-size: 13pt; font-weight: bold; color: #1a3a6b; letter-spacing: 0.5px; }
+    .doc-title { font-size: 11.5pt; font-weight: bold; color: #1a3a6b; text-transform: uppercase; margin-top: 4px; text-decoration: underline; }
+    .meta-line { font-size: 8.5pt; color: #475569; margin-top: 3px; }
+    .section-title { font-size: 9.5pt; font-weight: bold; color: #1a3a6b; border-bottom: 1.2px solid #1a3a6b; padding-bottom: 2px; margin-top: 12px; margin-bottom: 6px; text-transform: uppercase; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 8px; font-size: 8.5pt; }
+    th, td { border: 1px solid #cbd5e1; padding: 4px 6px; text-align: left; vertical-align: top; }
+    th { background-color: #f1f5f9; color: #1e293b; font-weight: bold; }
+    tr { page-break-inside: avoid; }
+    .decl-box { border: 1px solid #cbd5e1; background: #f8fafc; padding: 8px; margin-top: 6px; font-size: 8.5pt; }
+    .sig-grid { width: 100%; margin-top: 12px; }
+    .sig-img { max-height: 36px; max-width: 120px; display: block; margin-bottom: 2px; }
+    .badge { display: inline-block; padding: 2px 6px; font-size: 8pt; font-weight: bold; border-radius: 3px; background: #e2e8f0; color: #0f172a; }
+    .text-right { text-align: right; }
+  </style>
+</head>
+<body>
+  <div class="header-box">
+    <div class="inst-name">NATIONAL INSTITUTE OF TECHNOLOGY TIRUCHIRAPPALLI</div>
+    <div class="doc-title">{{ form_title }}</div>
+    <div class="meta-line">
+      Form ID: SA-{{ sa.id }} | File No: {{ sa.budget_file_no or 'N/A' }} | FY: {{ sa.financial_year }} |
+      Status: <span class="badge">{{ sa.status | upper }}</span>
+    </div>
+  </div>
+
+  <div class="section-title">1. Purchase Indentor &amp; Fund Details</div>
+  <table>
+    <tr>
+      <th style="width:24%;">Name of the Department</th>
+      <td style="width:26%;">{{ sa.department }}</td>
+      <th style="width:24%;">Laboratory / Office</th>
+      <td style="width:26%;">{{ fd.get('laboratory_office') or '—' }}</td>
+    </tr>
+    <tr>
+      <th>Purchase Indentor</th>
+      <td>{{ sa.initiator_name or '—' }} ({{ sa.initiator_designation or 'Faculty' }})</td>
+      <th>Email</th>
+      <td>{{ sa.initiator_email or '—' }}</td>
+    </tr>
+    <tr>
+      <th>Source of Fund</th>
+      <td>{{ sa.source_of_fund or '—' }} {% if fd.get('project_code') %}({{ fd.get('project_code') }}){% endif %}</td>
+      <th>Allocated Budget</th>
+      <td>Rs. {{ allocated_budget_fmt }}</td>
+    </tr>
+    <tr>
+      <th>Procurement Mode</th>
+      <td>{{ sa.procurement_mode }}</td>
+      <th>Estimated Amount (incl. GST)</th>
+      <td><strong>Rs. {{ estimated_amount_fmt }}</strong></td>
+    </tr>
+    {% if estimated_amount > 6000000 %}
+    <tr>
+      <th>BoG Resolution No. (&gt; ₹60L)</th>
+      <td>{{ fd.get('bog_resolution_number') or '—' }}</td>
+      <th>FC Resolution No. (&gt; ₹60L)</th>
+      <td>{{ fd.get('fc_resolution_number') or '—' }}</td>
+    </tr>
+    {% endif %}
+  </table>
+
+  {% if items %}
+  <div class="section-title">2. Details of Indented Items</div>
+  <table>
+    <thead>
+      <tr>
+        <th>S.No</th>
+        <th>Description of Item</th>
+        <th class="text-right">Qty</th>
+        <th class="text-right">Unit Cost (Rs.)</th>
+        <th class="text-right">GST %</th>
+        <th class="text-right">GST Amt (Rs.)</th>
+        <th class="text-right">Total Cost (Rs.)</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for item in items %}
+      <tr>
+        <td>{{ loop.index }}</td>
+        <td>{{ item.description }}{% if item.make_model %} ({{ item.make_model }}){% endif %}</td>
+        <td class="text-right">{{ item.qty }}</td>
+        <td class="text-right">{{ item.unit_cost_fmt }}</td>
+        <td class="text-right">{{ item.gst_rate }}%</td>
+        <td class="text-right">{{ item.gst_amount_fmt }}</td>
+        <td class="text-right">{{ item.total_cost_fmt }}</td>
+      </tr>
+      {% endfor %}
+      <tr>
+        <th colspan="6" class="text-right">Grand Total (Rs.)</th>
+        <th class="text-right">{{ grand_total_fmt }}</th>
+      </tr>
+    </tbody>
+  </table>
+  <p><strong>Grand Total (in words):</strong> {{ grand_total_words }}</p>
+  {% endif %}
+
+  {% if sa.form_type == 'lpc' %}
+  <div class="section-title">3. Local Purchase Committee (GFR 155) Justification</div>
+  <div class="decl-box">
+    <p><strong>Reasons for LPC Procurement:</strong> {{ fd.get('reasons') or '—' }}</p>
+    <p><strong>GeM Non-Availability Verified:</strong> {{ 'Yes' if fd.get('gem_non_availability_confirmed') else 'No' }}</p>
+    <p>The department has preliminarily verified the local market and confirmed that the indented item(s) are not available on the GeM portal. The committee shall survey the market and record the certificate in accordance with GFR 155 before placing the PO.</p>
+  </div>
+  {% if fd.get('prospective_vendors') %}
+  <div class="section-title">Annexure: Prospective Vendors in the Market</div>
+  <table>
+    <thead><tr><th>Sl. No.</th><th>Name of the Firm</th><th>Address</th><th>Contact</th></tr></thead>
+    <tbody>
+      {% for v in fd.get('prospective_vendors', []) %}
+      <tr><td>{{ loop.index }}</td><td>{{ v.name }}</td><td>{{ v.address }}</td><td>{{ v.contact }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+
+  {% elif sa.form_type == 'pac' %}
+  <div class="section-title">3. Proprietary Article Certificate (PAC) Details</div>
+  <table>
+    <tr><th style="width:35%;">Make &amp; Model</th><td>{{ fd.get('make_model') or '—' }}</td></tr>
+    <tr><th>Manufacturer / OEM</th><td>{{ fd.get('manufacturer') or '—' }}</td></tr>
+    <tr><th>Authorised Dealers / Stockists</th><td>{{ fd.get('authorized_dealers') or '—' }}</td></tr>
+    <tr><th>Department PAC Executed Attached</th><td>{{ 'Yes' if fd.get('pac_dept_attached') else 'No' }}</td></tr>
+    <tr><th>OEM PAC Attached</th><td>{{ 'Yes' if fd.get('pac_oem_attached') else 'No' }}</td></tr>
+    <tr><th>Sole-Authorization Certificate (if dealer)</th><td>{{ 'Yes' if fd.get('sole_auth_attached') else 'N/A / No' }}</td></tr>
+    <tr><th>Finance Concurrence Reference</th><td>{{ fd.get('finance_concurrence_ref') or '—' }}</td></tr>
+  </table>
+  <div class="decl-box">
+    <p><strong>Clause 6(a) [Mandatory]:</strong> [{{ 'X' if fd.get('clause_6a') else ' ' }}] This is the only firm that manufactures/stocks this item.</p>
+    <p><strong>Clause 6(b):</strong> [{{ 'X' if fd.get('clause_6b') else ' ' }}] No other make or model is acceptable for the reasons: {{ fd.get('clause_6b_reasons') or '—' }}</p>
+    <p><strong>Clause 6(c):</strong> [{{ 'X' if fd.get('clause_6c') else ' ' }}] A similar article is not manufactured/sold by any other firm, which could be used in lieu.</p>
+  </div>
+  {% if fd.get('past_pac_history') %}
+  <div class="section-title">Past Three Years PAC Purchase History</div>
+  <table>
+    <thead><tr><th>Supplier</th><th>Order/Tender Ref &amp; Date</th><th>Qty</th><th>Basic Rate (Rs.)</th><th>Adverse Performance</th></tr></thead>
+    <tbody>
+      {% for row in fd.get('past_pac_history', []) %}
+      <tr><td>{{ row.supplier }}</td><td>{{ row.order_ref }}</td><td>{{ row.qty }}</td><td>{{ row.basic_rate }}</td><td>{{ row.adverse_remarks or 'None' }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+
+  {% elif sa.form_type == 'nomination' %}
+  <div class="section-title">3. Single Source Selection by Nomination (GFR 194)</div>
+  <table>
+    <tr><th style="width:35%;">Proposed Supplier Name &amp; Address</th><td>{{ fd.get('supplier_name') or '—' }}</td></tr>
+    <tr><th>Reasons for Nomination (GFR 194)</th><td>{{ fd.get('reasons') or '—' }}</td></tr>
+    <tr><th>Reliability &amp; Competency Certified</th><td>{{ 'Yes' if fd.get('reliability_declaration') else 'No' }}</td></tr>
+    <tr><th>Price Reasonableness Certified</th><td>{{ 'Yes' if fd.get('price_reasonableness_declaration') else 'No' }}</td></tr>
+  </table>
+
+  {% elif sa.form_type == 'specifications' %}
+  <div class="section-title">3. Technical Sub-Committee (TSC) Meeting &amp; Finalized Specifications</div>
+  <table>
+    <tr><th style="width:24%;">Meeting Venue</th><td style="width:26%;">{{ fd.get('meeting_venue') or '—' }}</td><th style="width:24%;">Meeting Date &amp; Time</th><td style="width:26%;">{{ fd.get('meeting_date') or '—' }} {{ fd.get('meeting_time') or '' }}</td></tr>
+    <tr><th>Nature of Item</th><td>{{ fd.get('nature_of_item') or '—' }}</td><th>Category of Item</th><td>{{ fd.get('category_of_item') or '—' }}</td></tr>
+    <tr><th>Item Name</th><td>{{ fd.get('item_name') or '—' }}</td><th>Purpose</th><td>{{ fd.get('purpose') or '—' }}</td></tr>
+    <tr><th>Specifications</th><td colspan="3">{{ fd.get('specifications_text') or '—' }}</td></tr>
+    <tr><th>OEM Authorization Required</th><td>{{ 'Yes' if fd.get('oem_auth_required') else 'No' }} {{ fd.get('oem_auth_justification') or '' }}</td><th>Pre-bid Meeting</th><td>{{ 'Yes' if fd.get('pre_bid_required') else 'No' }} {{ fd.get('pre_bid_details') or '' }}</td></tr>
+    <tr><th>Installation &amp; Commissioning</th><td>{{ 'Yes' if fd.get('installation_required') else 'No' }} (Site ready: {{ fd.get('site_ready') or 'N/A' }})</td><th>Warranty (Months)</th><td>{{ fd.get('warranty_months') or '—' }}</td></tr>
+    <tr><th>Delivery (Weeks) &amp; Location</th><td>{{ fd.get('delivery_weeks') or '—' }} wks @ {{ fd.get('delivery_location') or '—' }}</td><th>Performance Security / EMD</th><td>{{ fd.get('performance_security_pct') or '5%' }} / {{ fd.get('emd_pct') or '2%' }}</td></tr>
+    {% if estimated_amount > 500000 %}
+    <tr><th>MII Minimum Local Content (&gt; ₹5L)</th><td colspan="3">{{ fd.get('mii_applicable') or '—' }}</td></tr>
+    {% endif %}
+  </table>
+  <div class="decl-box">
+    <strong>GFR 144 Generic Specification &amp; Non-Piecemeal Declaration:</strong> [{{ 'X' if fd.get('generic_declaration') else ' ' }}]
+    Certified that the specifications are generic and broad-based without restrictive parameters, demand is not split into piecemeal purchases, and specifications meet basic departmental needs.
+  </div>
+
+  {% elif sa.form_type == 'gte' %}
+  <div class="section-title">3. Global Tender Enquiry (GTE) Approval Details</div>
+  <table>
+    <tr><th style="width:35%;">Item Description</th><td>{{ fd.get('item_description') or '—' }}</td></tr>
+    <tr><th>Justification for Global Tender Enquiry</th><td>{{ fd.get('justification_gte') or '—' }}</td></tr>
+    <tr><th>GeM Non-Availability Verified</th><td>{{ 'Yes' if fd.get('gem_non_availability_confirmed') else 'No' }}</td></tr>
+    <tr><th>Ministry / Competent Exemption Ref (if applicable)</th><td>{{ fd.get('ministry_approval_reference') or '—' }}</td></tr>
+  </table>
+  {% endif %}
+
+  {% if committee_members %}
+  <div class="section-title">Committee Composition</div>
+  <table>
+    <thead><tr><th>Sl. No.</th><th>Role / Designation</th><th>Member Name</th></tr></thead>
+    <tbody>
+      {% for m in committee_members %}
+      <tr><td>{{ loop.index }}</td><td>{{ m.slot }}</td><td>{{ m.name }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+
+  <div class="section-title">Approval Workflow &amp; Digital Signatures</div>
+  <table class="sig-grid">
+    <thead>
+      <tr>
+        <th>Authority / Actor</th>
+        <th>Action</th>
+        <th>Remarks</th>
+        <th>Digital Signature &amp; Timestamp</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for h in sa.history %}
+      <tr>
+        <td><strong>{{ h.actor_name or '—' }}</strong><br><small>{{ h.designation or '' }} ({{ h.department or '' }})</small></td>
+        <td>{{ h.action | upper }}</td>
+        <td>{{ h.remarks or '—' }}</td>
+        <td>
+          {% if h.signature_uri %}
+          <img src="{{ h.signature_uri }}" class="sig-img" alt="Signature">
+          {% endif %}
+          <small>{{ h.acted_at or '' }}</small>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</body>
+</html>
