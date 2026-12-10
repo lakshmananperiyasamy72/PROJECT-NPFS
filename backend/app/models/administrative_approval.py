@@ -1,7 +1,7 @@
 from __future__ import annotations
 from datetime import datetime
 from typing import Optional, List, TYPE_CHECKING
-from sqlalchemy import String, Integer, DateTime, Float, ForeignKey, func, Text, Boolean
+from sqlalchemy import String, Integer, DateTime, Float, ForeignKey, func, Text, Boolean, JSON
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.database import Base
 
@@ -44,6 +44,15 @@ class AdministrativeApproval(Base):
     pac_vendor_cert_path: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
     sub_procurement_method: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)  # 'gem', 'outside_gem', 'cppp'
     generic_specification_declaration: Mapped[bool] = mapped_column(Boolean, default=False, nullable=True)
+    # Structured AA creation data. Nullable for compatibility with historical approvals.
+    item_details: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
+    form_details: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    laboratory_office: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    nature_of_item: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
+    bog_resolution_number: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    fc_resolution_number: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    basis_of_estimation: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    estimated_amount: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     
     created_at: Mapped[datetime] = mapped_column(DateTime, default=func.now())
     approved_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)

@@ -4013,6 +4013,57 @@ async def reinitiate_pr(
     }
 
 
+async def get_eligible_opinion_recipients(pr_id: int, current_user_id: int, db: AsyncSession) -> list[dict]:
+    """Return deduplicated previous workflow participants for this PR, most recent first."""
+    hist_res = await db.execute(
+        select(PurchaseRequestHistory)
+        .options(
+            selectinload(PurchaseRequestHistory.current_approver).selectinload(User.role),
+            selectinload(PurchaseRequestHistory.current_approver).selectinload(User.department),
+        )
+        .where(
+            and_(
+                PurchaseRequestHistory.purchase_request_id == pr_id,
+                PurchaseRequestHistory.current_approver_id.isnot(None),
+                PurchaseRequestHistory.current_approver_id != current_user_id,
+                PurchaseRequestHistory.status.notin_(["Referred for Consultation", "Consultation Responded"]),
+            )
+        )
+        .order_by(PurchaseRequestHistory.acted_at.desc(), PurchaseRequestHistory.id.desc())
+    )
+    rows = hist_res.scalars().all()
+    seen: set[int] = set()
+    recipients: list[dict] = []
+    for h in rows:
+        u = h.current_approver
+        if not u or u.id in seen:
+            continue
+        seen.add(u.id)
+        recipients.append({
+            "user_id": u.id,
+            "name": u.name,
+            "designation": u.designation or (u.role.name if u.role else ""),
+            "department": u.department.name if u.department else "Central Office",
+            "previous_stage": h.status,
+            "previous_action_date": h.acted_at.isoformat() if h.acted_at else None,
+        })
+    return recipients
+
+
+@router.get("/{pr_id}/refer/eligible-recipients")
+async def list_eligible_opinion_recipients(
+    pr_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    res = await db.execute(select(PurchaseRequest).where(PurchaseRequest.id == pr_id))
+    pr = res.scalar_one_or_none()
+    if not pr:
+        raise HTTPException(status_code=404, detail="Purchase request not found")
+    await verify_pr_access(pr, user, db)
+    return await get_eligible_opinion_recipients(pr.id, user.id, db)
+
+
 @router.post("/{pr_id}/refer")
 async def refer_pr(
     pr_id: int,
@@ -4082,13 +4133,25 @@ async def refer_pr(
 
     referred_to_id = body.get("referred_to_id")
     query = body.get("query")
+    consultation_scope = body.get("consultation_scope", "workflow")
     if not referred_to_id:
         raise HTTPException(status_code=400, detail="referred_to_id is required")
     if not query or not query.strip():
         raise HTTPException(status_code=400, detail="Consultation query is required")
+    if int(referred_to_id) == user.id:
+        raise HTTPException(status_code=400, detail="You cannot refer a purchase request to yourself")
 
-    # Validate referred_to user
-    target_res = await db.execute(select(User).where(User.id == referred_to_id))
+    # Validate referred_to user based on consultation_scope
+    if consultation_scope != "all_staff":
+        eligible = await get_eligible_opinion_recipients(pr.id, user.id, db)
+        eligible_ids = {r["user_id"] for r in eligible}
+        if int(referred_to_id) not in eligible_ids:
+            raise HTTPException(
+                status_code=400,
+                detail="Selected user is not an eligible previous workflow participant for this file",
+            )
+
+    target_res = await db.execute(select(User).where(User.id == int(referred_to_id)))
     target_user = target_res.scalar_one_or_none()
     if not target_user:
         raise HTTPException(status_code=400, detail="Selected consultation user not found")

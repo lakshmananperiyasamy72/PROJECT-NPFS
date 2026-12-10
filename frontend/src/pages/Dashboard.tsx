@@ -850,16 +850,16 @@ export const DashboardPage: React.FC = () => {
                 return true;
               }).length;
 
-              let statusColor = 'bg-emerald-500';
+              let textColor = 'text-emerald-600';
               let statusText = 'No Action Required';
               let borderStyle = 'border-slate-200';
 
               if (pendingUserCount > 0) {
-                statusColor = 'bg-rose-500';
+                textColor = 'text-rose-600';
                 statusText = `${pendingUserCount} Action Required`;
                 borderStyle = 'border-rose-350 ring-1 ring-rose-50/50';
               } else if (underReviewCount > 0) {
-                statusColor = 'bg-amber-400';
+                textColor = 'text-amber-600';
                 statusText = `${underReviewCount} Under Review`;
                 borderStyle = 'border-slate-250';
               }
@@ -881,9 +881,8 @@ export const DashboardPage: React.FC = () => {
                     {stage.desc}
                   </p>
 
-                  <div className={`w-full mt-4 pt-2.5 border-t border-slate-100 flex items-center gap-1.5`}>
-                    <span className={`w-1.5 h-1.5 rounded-full ${statusColor}`} />
-                    <span className="text-[10px] font-extrabold tracking-wider uppercase text-slate-600">
+                  <div className={`w-full mt-4 pt-2.5 border-t border-slate-100 flex items-center`}>
+                    <span className={`text-[10px] font-extrabold tracking-wider uppercase ${textColor}`}>
                       {statusText}
                     </span>
                   </div>

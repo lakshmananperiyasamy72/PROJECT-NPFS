@@ -52,6 +52,7 @@ export const AASummaryTable: React.FC<AASummaryTableProps> = ({ aa, formatCurren
   const gstAmount = aa.gst_amount || aa.item_info?.gst_amount || 0;
   const unitCost = aa.item_info?.unit_cost || (quantity > 0 ? (totalCost - gstAmount) / quantity : 0);
   const itemDescription = aa.item_description || aa.item_info?.item_description || '—';
+  const itemRows = Array.isArray(aa.items) && aa.items.length ? aa.items : [{ description: itemDescription, quantity, unit_cost: unitCost, gst_rate: gstRate, gst_amount: gstAmount, total_cost: totalCost }];
 
   const modeOfProcurement = aa.mode_of_procurement || aa.procurement_info?.mode_of_procurement || '—';
   const subMethod = aa.sub_procurement_method || aa.procurement_info?.sub_procurement_method;
@@ -147,6 +148,9 @@ export const AASummaryTable: React.FC<AASummaryTableProps> = ({ aa, formatCurren
               <td style={labelStyle}>Estimated Amount (Incl. GST)</td>
               <td style={{ ...cellStyle, fontWeight: 'bold' }} colSpan={3}>{formatCurrency(totalCost)}</td>
             </tr>
+            <tr><td style={labelStyle}>Laboratory / Office</td><td style={cellStyle}>{aa.laboratory_office || '—'}</td><td style={labelStyle}>Allocated Budget</td><td style={cellStyle}>{formatCurrency(aa.budget_info?.allocated_budget)}</td></tr>
+            <tr><td style={labelStyle}>Nature of Requirement</td><td style={cellStyle}>{aa.form_details?.nature_of_requirement || '—'}</td><td style={labelStyle}>Employee ID</td><td style={cellStyle}>{aa.form_details?.employee_id || '—'}</td></tr>
+            {totalCost > 6000000 && <tr><td style={labelStyle}>BoG Resolution</td><td style={cellStyle}>{aa.bog_resolution_number || '—'}</td><td style={labelStyle}>FC Resolution</td><td style={cellStyle}>{aa.fc_resolution_number || '—'}</td></tr>}
           </tbody>
         </table>
       </div>
@@ -167,15 +171,15 @@ export const AASummaryTable: React.FC<AASummaryTableProps> = ({ aa, formatCurren
             </tr>
           </thead>
           <tbody>
-            <tr>
-              <td style={{ ...cellStyle, textAlign: 'center' }}>1</td>
-              <td style={cellStyle}>{itemDescription}</td>
-              <td style={{ ...cellStyle, textAlign: 'center' }}>{quantity}</td>
-              <td style={{ ...cellStyle, textAlign: 'right' }}>{formatCurrency(unitCost)}</td>
-              <td style={{ ...cellStyle, textAlign: 'center' }}>{gstRate}%</td>
-              <td style={{ ...cellStyle, textAlign: 'right' }}>{formatCurrency(gstAmount)}</td>
-              <td style={{ ...cellStyle, textAlign: 'right', fontWeight: 'bold' }}>{formatCurrency(totalCost)}</td>
-            </tr>
+            {itemRows.map((item: any, index: number) => <tr key={`${index}-${item.description}`}>
+              <td style={{ ...cellStyle, textAlign: 'center' }}>{index + 1}</td>
+              <td style={cellStyle}>{item.description}</td>
+              <td style={{ ...cellStyle, textAlign: 'center' }}>{item.quantity}</td>
+              <td style={{ ...cellStyle, textAlign: 'right' }}>{formatCurrency(item.unit_cost)}</td>
+              <td style={{ ...cellStyle, textAlign: 'center' }}>{item.gst_rate}%</td>
+              <td style={{ ...cellStyle, textAlign: 'right' }}>{formatCurrency(item.gst_amount)}</td>
+              <td style={{ ...cellStyle, textAlign: 'right', fontWeight: 'bold' }}>{formatCurrency(item.total_cost)}</td>
+            </tr>)}
             <tr>
               <td colSpan={6} style={{ ...cellStyle, textAlign: 'right', fontWeight: 'bold', backgroundColor: '#f0f0f0' }}>
                 Grand Total (Incl. GST):
@@ -197,6 +201,7 @@ export const AASummaryTable: React.FC<AASummaryTableProps> = ({ aa, formatCurren
         {sectionHead('Section 2b – Compliance Information')}
         <table style={tableStyle}>
           <tbody>
+            <tr><td style={{ ...labelStyle, width: '25%' }}>Nature of Item</td><td style={cellStyle}>{aa.nature_of_item || '?'}</td><td style={{ ...labelStyle, width: '25%' }}>Basis of Estimation</td><td style={cellStyle}>{aa.basis_of_estimation || '?'}</td></tr>
             <tr>
               <td style={{ ...labelStyle, width: '25%' }}>Category of Item</td>
               <td style={cellStyle}>{itemCategory}</td>
