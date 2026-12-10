@@ -40,9 +40,12 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const queryBudgetId = searchParams.get('budget_id');
+  const queryDraftId = searchParams.get('draft_id');
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const [submitting, setSubmitting] = useState(false);
+  const [draftId, setDraftId] = useState<number | undefined>(queryDraftId ? Number(queryDraftId) : undefined);
+  const [draftHydrated, setDraftHydrated] = useState(false);
 
   // Form states
   const [selectedBudgetId, setSelectedBudgetId] = useState<number | ''>(
@@ -67,6 +70,14 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
   ]);
   const [modeOfProcurement, setModeOfProcurement] = useState('GeM');
   const [justification, setJustification] = useState('');
+  const [laboratoryOffice, setLaboratoryOffice] = useState('');
+  const [natureOfItem, setNatureOfItem] = useState<'Goods' | 'Services' | ''>('');
+  const [basisOfEstimation, setBasisOfEstimation] = useState('');
+  const [estimatedAmount, setEstimatedAmount] = useState('');
+  const [bogResolutionNumber, setBogResolutionNumber] = useState('');
+  const [fcResolutionNumber, setFcResolutionNumber] = useState('');
+  const [stockEntryDetails, setStockEntryDetails] = useState('');
+  const [formDetails, setFormDetails] = useState<Record<string, any>>({});
   const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
 
   // Compliance states
@@ -78,6 +89,7 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
   
   // Files
   const [basisOfEstimationFile, setBasisOfEstimationFile] = useState<File | null>(null);
+  const [existingDocuments, setExistingDocuments] = useState<Record<string, boolean>>({});
   const [gemNonAvailabilityFile, setGemNonAvailabilityFile] = useState<File | null>(null);
   const [authorityApprovalFile, setAuthorityApprovalFile] = useState<File | null>(null);
   const [pacDeptCertFile, setPacDeptCertFile] = useState<File | null>(null);
@@ -109,6 +121,12 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
     queryFn: () => budgetApi.files().then((r) => r.data),
     refetchOnMount: 'always',
   });
+  const { data: draftResponse } = useQuery({
+    queryKey: ['aa-draft', queryDraftId],
+    queryFn: () => aaApi.get(Number(queryDraftId)).then(r => r.data),
+    enabled: !!queryDraftId,
+  });
+  const draftData = draftResponse;
 
   const selectedBudget = useMemo(() => {
     return budgetFiles.find((f: any) => f.id === selectedBudgetId);
@@ -116,7 +134,7 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
 
   // Sync initial item from selected budget file
   useEffect(() => {
-    if (selectedBudget) {
+    if (selectedBudget && itemsList.length === 1 && !itemsList[0].description) {
       setItemsList([{
         id: Date.now().toString(),
         description: selectedBudget.item_name || '',
@@ -127,18 +145,65 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
     }
   }, [selectedBudget]);
 
+  useEffect(() => {
+    if (!draftData || draftHydrated) return;
+    setSelectedBudgetId(draftData.budget_file_id || '');
+    setDraftId(draftData.id);
+    setLaboratoryOffice(draftData.laboratory_office || draftData.form_details?.laboratory_office || '');
+    setNatureOfItem(draftData.nature_of_item || '');
+    setBasisOfEstimation(draftData.basis_of_estimation || '');
+    setEstimatedAmount(draftData.estimated_amount != null ? String(draftData.estimated_amount) : '');
+    setBogResolutionNumber(draftData.bog_resolution_number || '');
+    setFcResolutionNumber(draftData.fc_resolution_number || '');
+    setFormDetails(draftData.form_details || {});
+    setModeOfProcurement(draftData.mode_of_procurement || 'GeM');
+    setJustification(draftData.justification === 'Draft' ? '' : draftData.justification || '');
+    setItemCategory(draftData.item_category || 'Assets');
+    setStockAvailable(draftData.stock_availability || 'No');
+    setPresentStock(draftData.present_stock || '');
+    setPrevFileNo(draftData.prev_file_no || '');
+    setJustificationProcurement(draftData.justification_procurement || '');
+    setStockEntryDetails(draftData.form_details?.stock_entry_details || '');
+    setExistingDocuments({
+      basis_of_estimation: !!draftData.basis_of_estimation_path,
+      gem_non_availability: !!draftData.gem_non_availability_path,
+      authority_approval: !!draftData.authority_approval_path,
+      pac_dept_cert: !!draftData.pac_dept_cert_path,
+      pac_vendor_cert: !!draftData.pac_vendor_cert_path,
+    });
+    if (draftData.items?.length) setItemsList(draftData.items.map((item: any, index: number) => ({
+      id: `${draftData.id}-${index}`, description: item.description || '', qty: Number(item.quantity || 1), unitCost: Number(item.unit_cost || 0), gstRate: Number(item.gst_rate || 0),
+    })));
+    setDraftHydrated(true);
+  }, [draftData, draftHydrated]);
+
   // System Calculations
   const calculatedValues = useMemo(() => {
     let baseCost = 0;
     let gstAmount = 0;
     itemsList.forEach(item => {
-      const itemBase = item.qty * item.unitCost;
+      const itemBase = Math.round(item.qty * item.unitCost * 100) / 100;
       baseCost += itemBase;
-      gstAmount += itemBase * (item.gstRate / 100);
+      gstAmount += Math.round(itemBase * item.gstRate) / 100;
     });
-    const totalCost = baseCost + gstAmount;
+    baseCost = Math.round(baseCost * 100) / 100;
+    gstAmount = Math.round(gstAmount * 100) / 100;
+    const totalCost = Math.round((baseCost + gstAmount) * 100) / 100;
     return { gstAmount, totalCost, baseCost };
   }, [itemsList]);
+
+  useEffect(() => {
+    if (!estimatedAmount || Number(estimatedAmount) === 0) setEstimatedAmount(calculatedValues.totalCost.toFixed(2));
+  }, [calculatedValues.totalCost]);
+
+  useEffect(() => {
+    if (!basisOfEstimation) return;
+    const estimateKey = basisFields[basisOfEstimation]?.find(label => label.includes('Estimated Amount Including GST'));
+    if (estimateKey) {
+      const key = `basis_${estimateKey.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
+      setFormDetails(current => ({ ...current, [key]: estimatedAmount || calculatedValues.totalCost.toFixed(2) }));
+    }
+  }, [basisOfEstimation, calculatedValues.totalCost, estimatedAmount]);
 
   // Validate preconditions
   const nomineeSelectionCompleted = useMemo(() => {
@@ -156,6 +221,12 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
   const SUB_METHOD_MODES = ['PAC', 'Limited Tender Enquiry', 'Nomination', 'Global Tender Enquiry', 'Direct Purchase (GFR 154)', 'Committee purchase (GFR 155)'];
   const needsSubMethod = SUB_METHOD_MODES.includes(modeOfProcurement);
   const isPureGem = modeOfProcurement === 'GeM';
+  const basisFields: Record<string, string[]> = {
+    'Budgetary Quote': ['Quotation Reference Number', 'Supplier Name', 'Quoted Amount Including GST'],
+    'Previous Purchase': ['Previous File Number / Purchase Order Reference', 'Supplier Name', 'Previous Purchase Amount', 'Current Estimated Amount Including GST'],
+    'Market Survey': ['Market Survey Reference', 'Estimated Amount Including GST'],
+    Others: ['Specify Basis of Estimation', 'Reference Details', 'Estimated Amount Including GST'],
+  };
 
   // Document requirement flags derived from (mode × sub_method)
   const showGemNonAvail = needsSubMethod
@@ -169,6 +240,62 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
     : ['PAC', 'Nomination', 'Committee purchase (GFR 155)', 'Direct Purchase (GFR 154)'].includes(modeOfProcurement);
 
   const showPacCerts = modeOfProcurement === 'PAC' && (!needsSubMethod || subProcurementMethod === 'outside_gem');
+
+  const handleSaveDraft = async () => {
+    if (!selectedBudgetId) { toast.error('Select a budget allocation before saving a draft.'); return; }
+    setSubmitting(true);
+    try {
+      const draftPayload = {
+        budget_file_id: selectedBudgetId,
+        items: itemsList.map(i => ({ description: i.description, quantity: i.qty, unit_cost: i.unitCost, gst_rate: i.gstRate })),
+        laboratory_office: laboratoryOffice,
+        nature_of_item: natureOfItem,
+        basis_of_estimation: basisOfEstimation,
+        nature_of_requirement: formDetails.nature_of_requirement || '',
+        estimated_amount: Number(estimatedAmount || 0),
+        bog_resolution_number: calculatedValues.totalCost > 6000000 ? (bogResolutionNumber || null) : null,
+        fc_resolution_number: calculatedValues.totalCost > 6000000 ? (fcResolutionNumber || null) : null,
+        form_details: { ...formDetails, laboratory_office: laboratoryOffice, stock_entry_details: stockEntryDetails },
+        mode_of_procurement: modeOfProcurement,
+        sub_procurement_method: needsSubMethod ? subProcurementMethod : null,
+        justification,
+        item_category: itemCategory,
+        stock_availability: stockAvailable,
+        present_stock: presentStock,
+        prev_file_no: prevFileNo,
+        justification_procurement: justificationProcurement,
+      };
+      const saved = await aaApi.saveDraft(draftPayload, draftId);
+      setDraftId(saved.data.id);
+      if (attachmentFile) await aaApi.uploadAttachment(saved.data.id, attachmentFile);
+      if (basisOfEstimationFile) await aaApi.uploadAttachment(saved.data.id, basisOfEstimationFile, 'basis_of_estimation');
+      if (gemNonAvailabilityFile) await aaApi.uploadAttachment(saved.data.id, gemNonAvailabilityFile, 'gem_non_availability');
+      if (authorityApprovalFile) await aaApi.uploadAttachment(saved.data.id, authorityApprovalFile, 'authority_approval');
+      if (pacDeptCertFile) await aaApi.uploadAttachment(saved.data.id, pacDeptCertFile, 'pac_dept_cert');
+      if (pacVendorCertFile) await aaApi.uploadAttachment(saved.data.id, pacVendorCertFile, 'pac_vendor_cert');
+      if (basisOfEstimationFile || gemNonAvailabilityFile || authorityApprovalFile || pacDeptCertFile || pacVendorCertFile) setExistingDocuments({
+        basis_of_estimation: !!basisOfEstimationFile || existingDocuments.basis_of_estimation,
+        gem_non_availability: !!gemNonAvailabilityFile || existingDocuments.gem_non_availability,
+        authority_approval: !!authorityApprovalFile || existingDocuments.authority_approval,
+        pac_dept_cert: !!pacDeptCertFile || existingDocuments.pac_dept_cert,
+        pac_vendor_cert: !!pacVendorCertFile || existingDocuments.pac_vendor_cert,
+      });
+      if (!draftId) navigate(`/administrative-approvals/create?draft_id=${saved.data.id}`, { replace: true });
+      toast.success('Draft saved.');
+      queryClient.invalidateQueries({ queryKey: ['administrative-approvals'] });
+    } catch (err: any) {
+      toast.error(err.response?.data?.detail || 'Failed to save draft.');
+    } finally { setSubmitting(false); }
+  };
+
+  const removeAttachment = async (docType: string) => {
+    if (!draftId) return;
+    try {
+      await aaApi.removeAttachment(draftId, docType);
+      setExistingDocuments({ ...existingDocuments, [docType]: false });
+      toast.success('Supporting document removed from draft.');
+    } catch (err: any) { toast.error(err.response?.data?.detail || 'Could not remove the supporting document.'); }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -205,27 +332,44 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
         toast.error('Reference of previous file number is mandatory.');
         return;
       }
+      if (!stockEntryDetails.trim()) {
+        toast.error('Stock entry details are mandatory when stock is available.');
+        return;
+      }
       if (!justificationProcurement.trim()) {
         toast.error('Justification for present procurement is mandatory.');
         return;
       }
     }
 
+    if (!laboratoryOffice.trim() || !natureOfItem || !basisOfEstimation) {
+      toast.error('Laboratory/office, nature of item, and basis of estimation are required.');
+      return;
+    }
+    if (Math.round(Number(estimatedAmount) * 100) !== Math.round(calculatedValues.totalCost * 100)) {
+      toast.error('Estimated amount must match the calculated item grand total.');
+      return;
+    }
+    if (calculatedValues.totalCost > 6000000 && (!bogResolutionNumber.trim() || !fcResolutionNumber.trim())) {
+      toast.error('BoG and FC resolution numbers are required above Rs. 60,00,000.');
+      return;
+    }
+
     // Attachment validation
-    if (!basisOfEstimationFile) {
+    if (!basisOfEstimationFile && !existingDocuments.basis_of_estimation) {
       toast.error('Basis of estimation file must be attached.');
       return;
     }
-    if (showGemNonAvail && !gemNonAvailabilityFile) {
+    if (showGemNonAvail && !gemNonAvailabilityFile && !existingDocuments.gem_non_availability) {
       toast.error('GeM Non-Availability report is required for procurement outside GeM.');
       return;
     }
-    if (showAuthorityApproval && !authorityApprovalFile) {
+    if (showAuthorityApproval && !authorityApprovalFile && !existingDocuments.authority_approval) {
       toast.error(subProcurementMethod === 'cppp' ? 'CPPP NIT document must be attached.' : 'Basic approval from competent authority must be attached.');
       return;
     }
     if (showPacCerts) {
-      if (!pacDeptCertFile || !pacVendorCertFile) {
+      if ((!pacDeptCertFile && !existingDocuments.pac_dept_cert) || (!pacVendorCertFile && !existingDocuments.pac_vendor_cert)) {
         toast.error('Both department and vendor PAC certificates must be attached.');
         return;
       }
@@ -249,13 +393,22 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
 
     setSubmitting(true);
     try {
-      const response = await aaApi.create({
+      const payload = {
         budget_file_id: selectedBudgetId as number,
         quantity: itemsList.reduce((acc, i) => acc + i.qty, 0),
         item_description: itemsList.map(i => `${i.description} (Qty: ${i.qty}, Cost: ${i.unitCost}, GST: ${i.gstRate}%)`).join('\n'),
         gst_rate: itemsList[0]?.gstRate || 18,
         total_cost: calculatedValues.totalCost,
         gst_amount: calculatedValues.gstAmount,
+        estimated_amount: Number(estimatedAmount),
+        items: itemsList.map(i => ({ description: i.description, quantity: i.qty, unit_cost: i.unitCost, gst_rate: i.gstRate })),
+        laboratory_office: laboratoryOffice,
+        nature_of_item: natureOfItem,
+        basis_of_estimation: basisOfEstimation,
+        nature_of_requirement: formDetails.nature_of_requirement || '',
+        bog_resolution_number: bogResolutionNumber || null,
+        fc_resolution_number: fcResolutionNumber || null,
+        form_details: { ...formDetails, laboratory_office: laboratoryOffice, stock_entry_details: stockAvailable === 'Yes' ? stockEntryDetails : '' },
         mode_of_procurement: modeOfProcurement,
         sub_procurement_method: needsSubMethod ? subProcurementMethod : null,
         justification,
@@ -265,29 +418,19 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
         prev_file_no: stockAvailable === 'Yes' ? prevFileNo : null,
         justification_procurement: stockAvailable === 'Yes' ? justificationProcurement : null,
         generic_specification_declaration: declEligibility && declDemandDivision,
-      });
-      const newAaId = response.data.id;
-      if (newAaId) {
-        // Sequentially upload all files
-        if (attachmentFile) {
-          await aaApi.uploadAttachment(newAaId, attachmentFile);
-        }
-        if (basisOfEstimationFile) {
-          await aaApi.uploadAttachment(newAaId, basisOfEstimationFile, 'basis_of_estimation');
-        }
-        if (gemNonAvailabilityFile) {
-          await aaApi.uploadAttachment(newAaId, gemNonAvailabilityFile, 'gem_non_availability');
-        }
-        if (authorityApprovalFile) {
-          await aaApi.uploadAttachment(newAaId, authorityApprovalFile, 'authority_approval');
-        }
-        if (pacDeptCertFile) {
-          await aaApi.uploadAttachment(newAaId, pacDeptCertFile, 'pac_dept_cert');
-        }
-        if (pacVendorCertFile) {
-          await aaApi.uploadAttachment(newAaId, pacVendorCertFile, 'pac_vendor_cert');
-        }
-      }
+      };
+      const draftResponse = await aaApi.saveDraft(payload, draftId);
+      const activeDraftId = draftResponse.data.id;
+      setDraftId(activeDraftId);
+      if (attachmentFile) await aaApi.uploadAttachment(activeDraftId, attachmentFile);
+      if (basisOfEstimationFile) await aaApi.uploadAttachment(activeDraftId, basisOfEstimationFile, 'basis_of_estimation');
+      if (gemNonAvailabilityFile) await aaApi.uploadAttachment(activeDraftId, gemNonAvailabilityFile, 'gem_non_availability');
+      if (authorityApprovalFile) await aaApi.uploadAttachment(activeDraftId, authorityApprovalFile, 'authority_approval');
+      if (pacDeptCertFile) await aaApi.uploadAttachment(activeDraftId, pacDeptCertFile, 'pac_dept_cert');
+      if (pacVendorCertFile) await aaApi.uploadAttachment(activeDraftId, pacVendorCertFile, 'pac_vendor_cert');
+      setExistingDocuments({ basis_of_estimation: true, gem_non_availability: !!gemNonAvailabilityFile || existingDocuments.gem_non_availability, authority_approval: !!authorityApprovalFile || existingDocuments.authority_approval, pac_dept_cert: !!pacDeptCertFile || existingDocuments.pac_dept_cert, pac_vendor_cert: !!pacVendorCertFile || existingDocuments.pac_vendor_cert });
+      if (!draftId) navigate(`/administrative-approvals/create?draft_id=${activeDraftId}`, { replace: true });
+      await aaApi.create({ ...payload, draft_id: activeDraftId });
       toast.success('Administrative Approval request submitted successfully.');
       queryClient.invalidateQueries({ queryKey: ['administrative-approvals'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard-aas'] });
@@ -417,6 +560,32 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
                   </tr>
                 </tbody>
               </table>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-4 font-sans">
+                <label className="text-xs font-semibold text-slate-700">Laboratory / Office <span className="text-rose-500">*</span>
+                  <input value={laboratoryOffice} onChange={e => setLaboratoryOffice(e.target.value)} className="mt-1 w-full border border-slate-300 rounded-lg py-2 px-3 text-sm" required />
+                </label>
+                <label className="text-xs font-semibold text-slate-700">Employee ID
+                  <input value={formDetails.employee_id || ''} onChange={e => setFormDetails({ ...formDetails, employee_id: e.target.value })} className="mt-1 w-full border border-slate-300 rounded-lg py-2 px-3 text-sm" placeholder="Enter if unavailable in profile" />
+                </label>
+                <label className="text-xs font-semibold text-slate-700">Contact Number
+                  <input value={formDetails.contact_number || ''} onChange={e => setFormDetails({ ...formDetails, contact_number: e.target.value })} className="mt-1 w-full border border-slate-300 rounded-lg py-2 px-3 text-sm" placeholder="Enter contact number" />
+                </label>
+                <label className="text-xs font-semibold text-slate-700">Nature of Requirement <span className="text-rose-500">*</span>
+                  <select value={formDetails.nature_of_requirement || ''} onChange={e => setFormDetails({ ...formDetails, nature_of_requirement: e.target.value })} className="mt-1 w-full border border-slate-300 rounded-lg py-2 px-3 text-sm bg-white" required>
+                    <option value="">Select requirement</option><option>Research</option><option>Teaching &amp; Laboratory</option><option>Academic</option><option>Office</option>
+                  </select>
+                </label>
+              </div>
+              <div className="mt-3 grid grid-cols-2 md:grid-cols-4 gap-3 font-sans text-xs">
+                <div>Settled utilized: <strong>{formatCurrency(selectedBudget.utilized_amount || 0)}</strong></div>
+                <div>Outstanding commitments: <strong>{formatCurrency(selectedBudget.committed_amount || 0)}</strong></div>
+                <div>Estimated incl. GST: <strong>{formatCurrency(calculatedValues.totalCost)}</strong></div>
+                <div>Projected remaining: <strong className={calculatedValues.totalCost > selectedBudget.available_amount ? 'text-rose-700' : 'text-emerald-700'}>{formatCurrency(selectedBudget.available_amount - calculatedValues.totalCost)}</strong></div>
+              </div>
+              {calculatedValues.totalCost > 6000000 && <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4 font-sans">
+                <label className="text-xs font-semibold text-slate-700">BoG Resolution Number <span className="text-rose-500">*</span><input value={bogResolutionNumber} onChange={e => setBogResolutionNumber(e.target.value)} className="mt-1 w-full border border-slate-300 rounded-lg py-2 px-3 text-sm" required /></label>
+                <label className="text-xs font-semibold text-slate-700">FC Resolution Number <span className="text-rose-500">*</span><input value={fcResolutionNumber} onChange={e => setFcResolutionNumber(e.target.value)} className="mt-1 w-full border border-slate-300 rounded-lg py-2 px-3 text-sm" required /></label>
+              </div>}
             </div>
 
             {/* Section 2 - Item Information */}
@@ -425,7 +594,7 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
                 <span>Section 2 – Details of the required items</span>
                 <button 
                   type="button" 
-                  onClick={() => setItemsList([...itemsList, { id: Date.now().toString(), description: '', qty: 1, unitCost: 0, gstRate: 18 }])}
+                  onClick={() => { setEstimatedAmount(''); setItemsList([...itemsList, { id: Date.now().toString(), description: '', qty: 1, unitCost: 0, gstRate: 18 }]); }}
                   className="text-xs text-blue-600 hover:underline font-normal normal-case"
                 >
                   + Add Item
@@ -442,22 +611,18 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
                       <th style={{ border: '1px solid #000', padding: '4px', width: '10%' }}>GST %</th>
                       <th style={{ border: '1px solid #000', padding: '4px', width: '10%' }}>GST Amount (Rs.)</th>
                       <th style={{ border: '1px solid #000', padding: '4px', width: '15%' }}>Total Cost (Rs.)</th>
+                      <th style={{ border: '1px solid #000', padding: '4px' }}>Action</th>
                     </tr>
                   </thead>
                   <tbody>
                     {itemsList.map((item, index) => {
-                      const itemBase = item.qty * item.unitCost;
-                      const itemGst = itemBase * (item.gstRate / 100);
+                      const itemBase = Math.round(item.qty * item.unitCost * 100) / 100;
+                      const itemGst = Math.round(itemBase * item.gstRate) / 100;
                       const itemTotal = itemBase + itemGst;
                       return (
                         <tr key={item.id}>
                           <td style={{ border: '1px solid #000', padding: '4px' }}>
-                            <div className="flex items-center justify-center gap-1">
-                              {index + 1}
-                              {itemsList.length > 1 && (
-                                <button type="button" onClick={() => setItemsList(itemsList.filter(i => i.id !== item.id))} className="text-rose-500 text-xs ml-1" title="Remove row">×</button>
-                              )}
-                            </div>
+                            {index + 1}
                           </td>
                           <td style={{ border: '1px solid #000', padding: '2px' }}>
                             <textarea
@@ -473,8 +638,9 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
                             <input
                               type="number"
                               min="1"
+                              max={selectedBudget.quantity}
                               value={item.qty || ''}
-                              onChange={(e) => setItemsList(itemsList.map(i => i.id === item.id ? { ...i, qty: Math.max(1, parseInt(e.target.value) || 0) } : i))}
+                              onChange={(e) => { setEstimatedAmount(''); setItemsList(itemsList.map(i => i.id === item.id ? { ...i, qty: Math.max(1, parseInt(e.target.value) || 0) } : i)); }}
                               onWheel={(e) => (e.target as HTMLInputElement).blur()}
                               style={{ width: '100%', border: 'none', background: 'transparent', outline: 'none', textAlign: 'center', fontSize: '12.5px', fontFamily: 'inherit' }}
                               required
@@ -486,7 +652,7 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
                               min="0"
                               step="0.01"
                               value={item.unitCost === 0 ? '' : item.unitCost}
-                              onChange={(e) => setItemsList(itemsList.map(i => i.id === item.id ? { ...i, unitCost: parseFloat(e.target.value) || 0 } : i))}
+                              onChange={(e) => { setEstimatedAmount(''); setItemsList(itemsList.map(i => i.id === item.id ? { ...i, unitCost: parseFloat(e.target.value) || 0 } : i)); }}
                               onWheel={(e) => (e.target as HTMLInputElement).blur()}
                               style={{ width: '100%', border: 'none', background: 'transparent', outline: 'none', textAlign: 'center', fontSize: '12.5px', fontFamily: 'inherit' }}
                               placeholder="0.00"
@@ -500,7 +666,7 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
                               max="100"
                               step="0.1"
                               value={item.gstRate === 0 ? '' : item.gstRate}
-                              onChange={(e) => setItemsList(itemsList.map(i => i.id === item.id ? { ...i, gstRate: parseFloat(e.target.value) || 0 } : i))}
+                              onChange={(e) => { setEstimatedAmount(''); setItemsList(itemsList.map(i => i.id === item.id ? { ...i, gstRate: parseFloat(e.target.value) || 0 } : i)); }}
                               onWheel={(e) => (e.target as HTMLInputElement).blur()}
                               style={{ width: '100%', border: 'none', background: 'transparent', outline: 'none', textAlign: 'center', fontSize: '12.5px', fontFamily: 'inherit' }}
                               placeholder="0"
@@ -520,6 +686,7 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
                 </table>
               </div>
               <div style={{ marginTop: '16px', textAlign: 'right', fontSize: '12.5px', color: '#000' }}>
+                <div className="text-xs text-slate-700">Total Basic Amount: <strong>{formatCurrency(calculatedValues.baseCost)}</strong> ? Total GST Amount: <strong>{formatCurrency(calculatedValues.gstAmount)}</strong></div>
                 <div style={{ marginBottom: '8px' }}>
                   <span style={{ marginRight: '16px' }}>Grand Total Rs.</span>
                   <span style={{ fontWeight: 'bold', borderBottom: '1px solid #000', paddingBottom: '2px', display: 'inline-block', minWidth: '120px', textAlign: 'center' }}>
@@ -534,63 +701,22 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
                 </div>
               </div>
 
-                {/* Compliance additions under Section 2 */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 border-t pt-4">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-2">Category of Item <span className="text-rose-500">*</span></label>
-                    <div className="flex gap-4">
-                      <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
-                        <input
-                          type="radio"
-                          name="itemCategory"
-                          value="Assets"
-                          checked={itemCategory === 'Assets'}
-                          onChange={() => setItemCategory('Assets')}
-                          className="accent-[#1a3a6b]"
-                        />
-                        Assets
-                      </label>
-                      <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
-                        <input
-                          type="radio"
-                          name="itemCategory"
-                          value="Consumables"
-                          checked={itemCategory === 'Consumables'}
-                          onChange={() => setItemCategory('Consumables')}
-                          className="accent-[#1a3a6b]"
-                        />
-                        Consumables
-                      </label>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-2">Availability of Item in the Department? <span className="text-rose-500">*</span></label>
-                    <div className="flex gap-4">
-                      <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
-                        <input
-                          type="radio"
-                          name="stockAvailable"
-                          value="Yes"
-                          checked={stockAvailable === 'Yes'}
-                          onChange={() => setStockAvailable('Yes')}
-                          className="accent-[#1a3a6b]"
-                        />
-                        Yes
-                      </label>
-                      <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
-                        <input
-                          type="radio"
-                          name="stockAvailable"
-                          value="No"
-                          checked={stockAvailable === 'No'}
-                          onChange={() => setStockAvailable('No')}
-                          className="accent-[#1a3a6b]"
-                        />
-                        No
-                      </label>
-                    </div>
-                  </div>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 border-t pt-4">
+                  <label className="block text-xs font-semibold text-slate-700">Nature of Item <span className="text-rose-500">*</span>
+                    <select value={natureOfItem} onChange={e => setNatureOfItem(e.target.value as 'Goods' | 'Services' | '')} className="mt-1 w-full border border-slate-300 rounded-lg py-2 px-3 text-sm bg-white" required>
+                      <option value="">Select nature</option><option>Goods</option><option>Services</option>
+                    </select>
+                  </label>
+                  <label className="block text-xs font-semibold text-slate-700">Category of Item <span className="text-rose-500">*</span>
+                    <select value={itemCategory} onChange={e => setItemCategory(e.target.value as 'Assets' | 'Consumables')} className="mt-1 w-full border border-slate-300 rounded-lg py-2 px-3 text-sm bg-white" required>
+                      <option>Assets</option><option>Consumables</option>
+                    </select>
+                  </label>
+                  <label className="block text-xs font-semibold text-slate-700">Availability in Department <span className="text-rose-500">*</span>
+                    <select value={stockAvailable} onChange={e => setStockAvailable(e.target.value as 'Yes' | 'No')} className="mt-1 w-full border border-slate-300 rounded-lg py-2 px-3 text-sm bg-white" required>
+                      <option>Yes</option><option>No</option>
+                    </select>
+                  </label>
                 </div>
 
                 {stockAvailable === 'Yes' && (
@@ -606,6 +732,10 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
                           className="w-full border border-slate-300 rounded-lg py-2 px-3 text-sm focus:outline-none focus:ring-1 focus:ring-[#1a3a6b] bg-white"
                           required={stockAvailable === 'Yes'}
                         />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">Stock Entry Details <span className="text-rose-500">*</span></label>
+                        <input type="text" value={stockEntryDetails} onChange={e => setStockEntryDetails(e.target.value)} className="w-full border border-slate-300 rounded-lg py-2 px-3 text-sm bg-white" required placeholder="Register or stock ledger reference" />
                       </div>
                       <div>
                         <label className="block text-xs font-semibold text-slate-700 mb-1">Reference of Previous File No. <span className="text-rose-500">*</span></label>
@@ -907,9 +1037,30 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
                     accept=".pdf,.png,.jpg,.jpeg"
                     onChange={(e) => setBasisOfEstimationFile(e.target.files?.[0] || null)}
                     className="text-xs text-slate-600"
-                    required
+                    required={!existingDocuments.basis_of_estimation}
                   />
+                  {existingDocuments.basis_of_estimation && draftId && <div className="flex items-center gap-3 text-xs"><a className="text-blue-700 underline" href={`/api/administrative-approvals/${draftId}/attachments/basis_of_estimation`} target="_blank" rel="noreferrer">{draftData?.form_details?.document_metadata?.basis_of_estimation?.filename || 'View current supporting document'}</a><span className="text-emerald-700">{draftData?.form_details?.document_metadata?.basis_of_estimation?.status || 'Uploaded'}</span>{draftData?.form_details?.document_metadata?.basis_of_estimation?.size_bytes && <span>{(draftData.form_details.document_metadata.basis_of_estimation.size_bytes / 1024).toFixed(1)} KB</span>}<button type="button" onClick={() => removeAttachment('basis_of_estimation')} className="text-rose-700 underline">Remove</button></div>}
+                  {basisOfEstimationFile && <span className="text-xs text-slate-600">{basisOfEstimationFile.name} · {(basisOfEstimationFile.size / 1024).toFixed(1)} KB ready</span>}
                 </div>
+
+                <label className="block text-xs font-semibold text-slate-700">Basis of Estimation <span className="text-rose-500">*</span>
+                  <select value={basisOfEstimation} onChange={e => setBasisOfEstimation(e.target.value)} className="mt-1 w-full border border-slate-300 rounded-lg py-2 px-3 text-sm bg-white" required>
+                    <option value="">Select basis</option><option>Budgetary Quote</option><option>Previous Purchase</option><option>Market Survey</option><option>Others</option>
+                  </select>
+                </label>
+                {basisOfEstimation && <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {basisFields[basisOfEstimation]?.map(label => {
+                    const key = `basis_${label.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
+                    const isEstimatedTotal = label.includes('Estimated Amount Including GST');
+                    return <label key={key} className="block text-xs font-semibold text-slate-700">{label} <span className="text-rose-500">*</span>
+                      <input type={label.toLowerCase().includes('amount') ? 'number' : 'text'} min="0" step="0.01" value={isEstimatedTotal ? estimatedAmount : (formDetails[key] || '')} onChange={e => isEstimatedTotal ? (setEstimatedAmount(e.target.value), setFormDetails({ ...formDetails, [key]: e.target.value })) : setFormDetails({ ...formDetails, [key]: e.target.value })} className="mt-1 w-full border border-slate-300 rounded-lg py-2 px-3 text-sm" required />
+                    </label>;
+                  })}
+                </div>}
+                <label className="block text-xs font-semibold text-slate-700">Estimated Amount Including GST <span className="text-rose-500">*</span>
+                  <input type="number" min="0" step="0.01" value={estimatedAmount} onChange={e => setEstimatedAmount(e.target.value)} className="mt-1 w-full border border-slate-300 rounded-lg py-2 px-3 text-sm" required />
+                </label>
+                {Math.round(Number(estimatedAmount || 0) * 100) !== Math.round(calculatedValues.totalCost * 100) && <p className="text-sm text-rose-700">Estimation differs from item total by {formatCurrency(Math.abs(Number(estimatedAmount || 0) - calculatedValues.totalCost))}. Correct the amount or item details before submission.</p>}
 
                 {/* GeM Non-Availability (required when outside_gem sub-method, or non-GeM standalone modes) */}
                 {showGemNonAvail && (
@@ -923,7 +1074,7 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
                       accept=".pdf,.png,.jpg,.jpeg"
                       onChange={(e) => setGemNonAvailabilityFile(e.target.files?.[0] || null)}
                       className="text-xs text-slate-600"
-                      required={showGemNonAvail}
+                      required={showGemNonAvail && !existingDocuments.gem_non_availability}
                     />
                   </div>
                 )}
@@ -950,7 +1101,7 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
                       accept=".pdf,.png,.jpg,.jpeg"
                       onChange={(e) => setAuthorityApprovalFile(e.target.files?.[0] || null)}
                       className="text-xs text-slate-600"
-                      required
+                      required={!existingDocuments.authority_approval}
                     />
                   </div>
                 )}
@@ -970,7 +1121,7 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
                         accept=".pdf,.png,.jpg,.jpeg"
                         onChange={(e) => setPacDeptCertFile(e.target.files?.[0] || null)}
                         className="text-xs text-slate-600"
-                        required={showPacCerts}
+                        required={showPacCerts && !existingDocuments.pac_dept_cert}
                       />
                     </div>
 
@@ -984,7 +1135,7 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
                         accept=".pdf,.png,.jpg,.jpeg"
                         onChange={(e) => setPacVendorCertFile(e.target.files?.[0] || null)}
                         className="text-xs text-slate-600"
-                        required={showPacCerts}
+                        required={showPacCerts && !existingDocuments.pac_vendor_cert}
                       />
                     </div>
                   </div>
@@ -1003,6 +1154,10 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
                     className="text-xs text-slate-600"
                   />
                 </div>
+                {draftId && Object.entries(existingDocuments).filter(([key, exists]) => exists && key !== 'basis_of_estimation').map(([key]) => {
+                  const metadata = draftData?.form_details?.document_metadata?.[key];
+                  return <div key={key} className="flex flex-wrap items-center gap-3 text-xs text-slate-600"><a className="text-blue-700 underline" href={`/api/administrative-approvals/${draftId}/attachments/${key}`} target="_blank" rel="noreferrer">{metadata?.filename || key.replace(/_/g, ' ')}</a><span className="text-emerald-700">{metadata?.status || 'Uploaded'}</span>{metadata?.size_bytes && <span>{(metadata.size_bytes / 1024).toFixed(1)} KB</span>}<button type="button" onClick={() => removeAttachment(key)} className="text-rose-700 underline">Remove</button></div>;
+                })}
               </div>
             </div>
 
@@ -1128,6 +1283,7 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
 
             {/* Submission Controls */}
             <div className="flex gap-4 items-center justify-end">
+              <button type="button" onClick={handleSaveDraft} disabled={submitting} className="btn-secondary py-2 px-4 border border-slate-300 hover:bg-slate-50 rounded text-slate-700 font-semibold text-sm disabled:opacity-50">{submitting ? 'Saving...' : 'Save Draft'}</button>
               <button
                 type="button"
                 className="btn-secondary py-2 px-4 border border-slate-300 hover:bg-slate-50 rounded text-slate-700 font-semibold text-sm"

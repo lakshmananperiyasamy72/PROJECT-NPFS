@@ -237,11 +237,14 @@ export const AdministrativeApprovalDetailPage: React.FC = () => {
           </div>
         </div>
         
-        <DocumentActions
-          source={`/api/administrative-approvals/${aa.id}/print`}
-          name="Administrative Approval Report.pdf"
-          className="shrink-0"
-        />
+        <div className="flex items-center gap-2 shrink-0">
+          {aa.status === 'Draft' && user?.id === aa.pi_id && <button type="button" onClick={() => navigate(`/administrative-approvals/create?draft_id=${aa.id}`)} className="btn-secondary py-2 px-3 border border-slate-300 rounded text-slate-700 text-sm font-semibold"><Edit size={14} className="inline mr-1" />Edit Draft</button>}
+          {aa.status !== 'Draft' && <DocumentActions
+            source={`/api/administrative-approvals/${aa.id}/print`}
+            name="Administrative Approval Report.pdf"
+            className="shrink-0"
+          />}
+        </div>
       </div>
 
       {/* Completion Banner */}
