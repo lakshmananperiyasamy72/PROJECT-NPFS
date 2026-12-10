@@ -9,6 +9,98 @@ from app.models.administrative_approval import AdministrativeApproval, Administr
 from app.routers.administrative_approval import create_aa, list_aas, get_aa_detail, action_aa, upload_aa_attachment
 
 
+async def _structured_aa_payload(db_session, total=591180):
+    faculty = (await db_session.execute(select(User).where(User.email == "faculty.cse@nitt.edu"))).scalar_one()
+    await db_session.refresh(faculty, ["role"])
+    budget = (await db_session.execute(select(BudgetMaster).where(BudgetMaster.allocated_initiator_id == faculty.id))).scalars().first()
+    assert budget is not None
+    budget.quantity = 15
+    budget.total_allocation = 2_000_000
+    budget.unit_cost = 50_000
+    budget.file_no = "NITT/F.No.AA-ITEMS/CAPEX/2026-27/CSE"
+    budget.committed_amount = 0
+    budget.utilized_amount = 0
+    budget.expert1_id = faculty.id
+    budget.expert2_id = faculty.id
+    draft = AdministrativeApproval(
+        budget_file_id=budget.id, pi_id=faculty.id, quantity=1,
+        item_description="Draft", gst_rate=0, mode_of_procurement="GeM",
+        justification="Draft", gst_amount=0, total_cost=0, status="Draft",
+        basis_of_estimation_path="aa_attachments/quote.pdf",
+    )
+    db_session.add(draft)
+    await db_session.flush()
+    payload = {
+        "draft_id": draft.id, "budget_file_id": budget.id, "quantity": 15,
+        "item_description": "Equipment and supplies", "gst_rate": 18,
+        "total_cost": -1, "gst_amount": -1,
+        "items": [
+            {"description": "Workstations", "quantity": 10, "unit_cost": 50000, "gst_rate": 18},
+            {"description": "Cables", "quantity": 5, "unit_cost": 200, "gst_rate": 18},
+        ],
+        "estimated_amount": total,
+        "laboratory_office": "CSE Lab 1", "nature_of_item": "Goods",
+        "basis_of_estimation": "Budgetary Quote",
+        "form_details": {
+            "laboratory_office": "CSE Lab 1", "nature_of_requirement": "Research",
+            "basis_quotation_reference_number": "Q-01", "basis_supplier_name": "Supplier",
+            "basis_quoted_amount_including_gst": "591180",
+        },
+        "mode_of_procurement": "GeM", "justification": "Required for research",
+        "item_category": "Assets", "stock_availability": "No",
+        "generic_specification_declaration": True,
+    }
+    return faculty, budget, draft, payload
+
+
+@pytest.mark.asyncio
+async def test_structured_aa_recalculates_multiple_item_gst_server_side(db_session):
+    faculty, _, draft, payload = await _structured_aa_payload(db_session)
+    db_session.commit = db_session.flush
+    result = await create_aa(payload, db_session, faculty)
+    saved = await db_session.get(AdministrativeApproval, result["id"])
+    assert saved.id == draft.id
+    assert saved.total_cost == 591180
+    assert saved.gst_amount == 90180
+    assert len(saved.item_details) == 2
+    assert saved.item_details[0]["basic_amount"] == 500000
+    assert saved.item_details[0]["gst_amount"] == 90000
+
+
+@pytest.mark.asyncio
+async def test_structured_aa_rejects_estimate_mismatch(db_session):
+    faculty, _, _, payload = await _structured_aa_payload(db_session, total=591179)
+    with pytest.raises(HTTPException) as exc:
+        await create_aa(payload, db_session, faculty)
+    assert exc.value.status_code == 422
+    assert "must match" in exc.value.detail
+
+
+@pytest.mark.asyncio
+async def test_structured_aa_requires_bog_and_fc_only_above_six_million(db_session):
+    faculty, budget, _, payload = await _structured_aa_payload(db_session, total=6_000_000)
+    db_session.commit = db_session.flush
+    budget.total_allocation = 8_000_000
+    payload["quantity"] = 1
+    payload["items"] = [{"description": "Equipment", "quantity": 1, "unit_cost": 6_000_000, "gst_rate": 0}]
+    payload["estimated_amount"] = 6_000_000
+    payload["bog_resolution_number"] = None
+    payload["fc_resolution_number"] = None
+    result = await create_aa(payload, db_session, faculty)
+    aa = await db_session.get(AdministrativeApproval, result["id"])
+    assert aa.bog_resolution_number is None and aa.fc_resolution_number is None
+
+    _, budget, _, payload = await _structured_aa_payload(db_session, total=6_000_001)
+    budget.total_allocation = 8_000_000
+    payload["items"] = [{"description": "Equipment", "quantity": 1, "unit_cost": 6_000_001, "gst_rate": 0}]
+    payload["estimated_amount"] = 6_000_001
+    payload["bog_resolution_number"] = None
+    payload["fc_resolution_number"] = None
+    with pytest.raises(HTTPException) as exc:
+        await create_aa(payload, db_session, faculty)
+    assert exc.value.status_code == 422
+
+
 @pytest.mark.asyncio
 async def test_administrative_approval_workflow(db_session):
     # Commit mocks

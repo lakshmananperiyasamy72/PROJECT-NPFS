@@ -1,6 +1,7 @@
 import math
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from fastapi import APIRouter, Depends, HTTPException, Query, File, UploadFile
-from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, StreamingResponse, FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, or_, desc, update
 from sqlalchemy.orm import selectinload
@@ -14,6 +15,35 @@ from app.models.budget import BudgetMaster, FinancialYear
 from app.models.administrative_approval import AdministrativeApproval, AdministrativeApprovalHistory, AdministrativeApprovalNominee
 
 router = APIRouter(prefix="/api/administrative-approvals", tags=["administrative-approvals"])
+
+
+def _normalize_draft_items(items: list) -> tuple[list, Decimal, Decimal]:
+    normalized = []
+    basic_sum = Decimal("0.00")
+    gst_sum = Decimal("0.00")
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        try:
+            qty = Decimal(str(item.get("quantity", item.get("qty", 1)) or 1))
+            unit_cost = Decimal(str(item.get("unit_cost", 0) or 0))
+            rate = Decimal(str(item.get("gst_rate", 0) or 0))
+            if not (qty.is_finite() and unit_cost.is_finite() and rate.is_finite()) or qty <= 0 or unit_cost < 0 or rate < 0 or rate > 100:
+                raise InvalidOperation
+            basic = (qty * unit_cost).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            tax = (basic * rate / Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            quantity = int(qty) if qty == qty.to_integral_value() else float(qty)
+        except (InvalidOperation, TypeError, ValueError):
+            quantity, unit_cost, rate = 1, Decimal("0"), Decimal("0")
+            basic = tax = Decimal("0.00")
+        basic_sum += basic
+        gst_sum += tax
+        normalized.append({
+            **item, "description": str(item.get("description", "")),
+            "quantity": quantity, "unit_cost": float(unit_cost), "gst_rate": float(rate),
+            "basic_amount": float(basic), "gst_amount": float(tax), "total_cost": float(basic + tax),
+        })
+    return normalized, basic_sum, gst_sum
 
 
 def _resolve_pending_with(aa: AdministrativeApproval) -> str:
@@ -129,7 +159,7 @@ async def resolve_aa_pending_step(db: AsyncSession, aa: AdministrativeApproval, 
 
 async def realign_aa_routing(db: AsyncSession, aa: AdministrativeApproval) -> None:
     # Skip finalized stages or if returned to PI
-    if not aa.status or aa.status in ("Administrative Approval Granted", "Rejected") or aa.status == "Returned to PI":
+    if not aa.status or aa.status in ("Administrative Approval Granted", "Rejected", "Draft") or aa.status == "Returned to PI":
         return
 
     # Eager-load all relationships needed below.  db.refresh() with relationship
@@ -339,6 +369,105 @@ async def _get_aa_workflow_steps(db: AsyncSession, total_cost: float, mode_of_pr
     return steps
 
 
+@router.post("/draft")
+async def save_aa_draft(
+    body: dict,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    await db.refresh(user, ["role"])
+    group_key = user.role.group_key if user.role else None
+    if group_key not in ("faculty", "hod"):
+        raise HTTPException(status_code=403, detail="Only PI/Faculty can save Administrative Approval drafts.")
+    budget_id = body.get("budget_file_id")
+    if not budget_id:
+        raise HTTPException(status_code=400, detail="Select a budget allocation before saving the draft.")
+    result = await db.execute(select(BudgetMaster).where(BudgetMaster.id == budget_id).with_for_update())
+    budget = result.scalar_one_or_none()
+    if not budget:
+        raise HTTPException(status_code=404, detail="Budget allocation not found.")
+    if group_key == "faculty" and budget.allocated_initiator_id != user.id:
+        raise HTTPException(status_code=403, detail="You do not have access to this budget allocation.")
+    draft_form_details = body.get("form_details") or {}
+    if not isinstance(draft_form_details, dict):
+        raise HTTPException(status_code=400, detail="form_details must be an object.")
+    items = body.get("items") or []
+    items, draft_basic_sum, draft_gst_sum = _normalize_draft_items(items)
+    item_text = "\n".join(str(i.get("description", "")) for i in items if isinstance(i, dict)) or "Draft item details"
+    aa = AdministrativeApproval(
+        budget_file_id=budget.id,
+        pi_id=user.id,
+        quantity=max(1, sum(int(float(i.get("quantity", 1) or 1)) for i in items if isinstance(i, dict))),
+        item_description=item_text,
+        gst_rate=0,
+        mode_of_procurement=body.get("mode_of_procurement") or "GeM",
+        justification=body.get("justification") or "Draft",
+        gst_amount=float(draft_gst_sum),
+        total_cost=float(draft_basic_sum + draft_gst_sum),
+        status="Draft",
+        pending_with=None,
+        item_details=items,
+        form_details=draft_form_details,
+        laboratory_office=body.get("laboratory_office"),
+        nature_of_item=body.get("nature_of_item"),
+        item_category=body.get("item_category"),
+        stock_availability=body.get("stock_availability"),
+        present_stock=body.get("present_stock"),
+        prev_file_no=body.get("prev_file_no"),
+        justification_procurement=body.get("justification_procurement"),
+        basis_of_estimation=body.get("basis_of_estimation"),
+        estimated_amount=body.get("estimated_amount"),
+        bog_resolution_number=body.get("bog_resolution_number"),
+        fc_resolution_number=body.get("fc_resolution_number"),
+        sub_procurement_method=body.get("sub_procurement_method"),
+    )
+    db.add(aa)
+    await db.commit()
+    return {"id": aa.id, "status": aa.status}
+
+
+@router.put("/{aa_id}/draft")
+async def update_aa_draft(
+    aa_id: int,
+    body: dict,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    result = await db.execute(select(AdministrativeApproval).where(AdministrativeApproval.id == aa_id).with_for_update())
+    aa = result.scalar_one_or_none()
+    await db.refresh(user, ["role"])
+    if not aa:
+        raise HTTPException(status_code=404, detail="Administrative Approval draft not found.")
+    if aa.pi_id != user.id or aa.status != "Draft":
+        raise HTTPException(status_code=403, detail="Only the PI can edit this draft.")
+    if "budget_file_id" in body:
+        budget = await db.get(BudgetMaster, body["budget_file_id"])
+        if not budget or (user.role and user.role.group_key == "faculty" and budget.allocated_initiator_id != user.id):
+            raise HTTPException(status_code=403, detail="You cannot select this budget allocation.")
+        aa.budget_file_id = budget.id
+    if "form_details" in body and not isinstance(body["form_details"], dict):
+        raise HTTPException(status_code=400, detail="form_details must be an object.")
+    for field in ("items", "form_details", "laboratory_office", "nature_of_item", "item_category", "stock_availability", "present_stock", "prev_file_no", "justification_procurement", "basis_of_estimation", "estimated_amount", "bog_resolution_number", "fc_resolution_number", "mode_of_procurement", "sub_procurement_method", "justification"):
+        source = "item_details" if field == "items" else field
+        if field in body:
+            if field == "form_details":
+                current = aa.form_details or {}
+                aa.form_details = {**current, **(body[field] or {}), "document_metadata": current.get("document_metadata", {})}
+            else:
+                if field == "items":
+                    normalized, draft_basic_sum, draft_gst_sum = _normalize_draft_items(body[field] or [])
+                    setattr(aa, source, normalized)
+                    aa.gst_amount = float(draft_gst_sum)
+                    aa.total_cost = float(draft_basic_sum + draft_gst_sum)
+                else:
+                    setattr(aa, source, body[field])
+    if body.get("items"):
+        aa.item_description = "\n".join(str(i.get("description", "")) for i in aa.item_details if isinstance(i, dict)) or "Draft item details"
+        aa.quantity = max(1, sum(int(float(i.get("quantity", 1) or 1)) for i in aa.item_details if isinstance(i, dict)))
+    await db.commit()
+    return {"id": aa.id, "status": aa.status}
+
+
 @router.post("")
 async def create_aa(
     body: dict,
@@ -368,6 +497,10 @@ async def create_aa(
     justification_procurement = body.get("justification_procurement")
     generic_specification_declaration = body.get("generic_specification_declaration", False)
     sub_procurement_method = body.get("sub_procurement_method")  # 'gem', 'outside_gem', 'cppp', or None
+    item_details = body.get("items")
+    form_details = body.get("form_details") or {}
+    if not isinstance(form_details, dict):
+        raise HTTPException(status_code=400, detail="form_details must be an object.")
     
     # Validation Rules
     if not budget_file_id:
@@ -440,16 +573,105 @@ async def create_aa(
             detail="HOD Nominee selection is not completed for this budget. Please contact HOD to configure nominees."
         )
         
-    # System Calculations
-    total_cost = body.get("total_cost")
-    gst_amount = body.get("gst_amount")
-    if total_cost is not None and gst_amount is not None:
+    # Recalculate structured item totals on the server using decimal arithmetic.
+    # Legacy clients remain supported; structured requests never trust client totals.
+    calculated_items = None
+    if item_details is not None:
+        if not isinstance(item_details, list) or not item_details:
+            raise HTTPException(status_code=400, detail="At least one item is required.")
+        calculated_items = []
+        base_sum = Decimal("0.00")
+        gst_sum = Decimal("0.00")
+        for index, item in enumerate(item_details, start=1):
+            if not isinstance(item, dict) or not str(item.get("description", "")).strip():
+                raise HTTPException(status_code=400, detail=f"Item {index}: description is required.")
+            try:
+                qty = Decimal(str(item.get("quantity", item.get("qty", ""))))
+                unit_cost = Decimal(str(item.get("unit_cost", "")))
+                rate = Decimal(str(item.get("gst_rate", "")))
+            except (InvalidOperation, TypeError):
+                raise HTTPException(status_code=400, detail=f"Item {index}: invalid quantity, unit cost, or GST rate.")
+            if not (qty.is_finite() and unit_cost.is_finite() and rate.is_finite()):
+                raise HTTPException(status_code=400, detail=f"Item {index}: values must be finite numbers.")
+            if qty <= 0 or qty != qty.to_integral_value() or unit_cost < 0 or rate < 0 or rate > 100:
+                raise HTTPException(status_code=400, detail=f"Item {index}: quantity, unit cost, or GST rate is out of range.")
+            basic = (qty * unit_cost).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            tax = (basic * rate / Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            row_total = basic + tax
+            base_sum += basic
+            gst_sum += tax
+            calculated_items.append({
+                "description": str(item["description"]).strip(), "quantity": int(qty),
+                "unit_cost": float(unit_cost), "gst_rate": float(rate),
+                "basic_amount": float(basic), "gst_amount": float(tax), "total_cost": float(row_total),
+            })
+        if sum(row["quantity"] for row in calculated_items) > budget_file.quantity:
+            raise HTTPException(status_code=422, detail=f"Total requested quantity exceeds the {budget_file.quantity} units in the selected budget allocation.")
+        total_cost = float(base_sum + gst_sum)
+        gst_amount = float(gst_sum)
+        estimated_amount = body.get("estimated_amount")
+        try:
+            estimated_amount = Decimal(str(estimated_amount)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        except (InvalidOperation, TypeError):
+            raise HTTPException(status_code=400, detail="Estimated amount including GST is required.")
+        if estimated_amount != Decimal(str(total_cost)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP):
+            raise HTTPException(status_code=422, detail="Estimated amount must match the item grand total including GST.")
+        if total_cost > 6_000_000 and (not str(body.get("bog_resolution_number") or "").strip() or not str(body.get("fc_resolution_number") or "").strip()):
+            raise HTTPException(status_code=422, detail="BoG and FC resolution numbers are required above Rs. 60,00,000.")
+        if not body.get("basis_of_estimation"):
+            raise HTTPException(status_code=422, detail="Basis of estimation is required.")
+        basis_kind = body.get("basis_of_estimation")
+        if basis_kind not in ("Budgetary Quote", "Previous Purchase", "Market Survey", "Others"):
+            raise HTTPException(status_code=422, detail="Select a valid basis of estimation.")
+        if not item_category or item_category.strip() not in ("Assets", "Consumables"):
+            raise HTTPException(status_code=400, detail="Item Category (Assets/Consumables) is mandatory.")
+        if not body.get("nature_of_item") or body.get("nature_of_item") not in ("Goods", "Services"):
+            raise HTTPException(status_code=400, detail="Nature of item is mandatory.")
+        if form_details.get("nature_of_requirement") not in ("Research", "Teaching & Laboratory", "Academic", "Office"):
+            raise HTTPException(status_code=422, detail="Select a valid nature of requirement.")
+        basis_required_fields = {
+            "Budgetary Quote": ["quotation_reference_number", "supplier_name", "quoted_amount_including_gst"],
+            "Previous Purchase": ["previous_file_number_purchase_order_reference", "supplier_name", "previous_purchase_amount", "current_estimated_amount_including_gst"],
+            "Market Survey": ["market_survey_reference", "estimated_amount_including_gst"],
+            "Others": ["specify_basis_of_estimation", "reference_details", "estimated_amount_including_gst"],
+        }
+        missing_basis = [key for key in basis_required_fields[basis_kind] if not str(form_details.get(f"basis_{key}") or "").strip()]
+        if missing_basis:
+            raise HTTPException(status_code=422, detail="Complete all required Basis of Estimation details.")
+        estimate_field = {
+            "Previous Purchase": "current_estimated_amount_including_gst",
+            "Market Survey": "estimated_amount_including_gst",
+            "Others": "estimated_amount_including_gst",
+        }.get(basis_kind)
+        if estimate_field:
+            try:
+                basis_estimate = Decimal(str(form_details.get(f"basis_{estimate_field}"))).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            except (InvalidOperation, TypeError):
+                raise HTTPException(status_code=422, detail="Basis estimate must be a valid amount.")
+            if basis_estimate != estimated_amount:
+                raise HTTPException(status_code=422, detail="Basis of Estimation amount must match the item grand total including GST.")
+        if stock_availability == "Yes" and not (form_details.get("stock_entry_details") or "").strip():
+            raise HTTPException(status_code=422, detail="Stock entry details are required when stock is available.")
+        if not str(form_details.get("laboratory_office") or "").strip():
+            raise HTTPException(status_code=422, detail="Laboratory or office name is required.")
+    else:
+        estimated_amount = None
+    if stock_availability == "No":
+        present_stock = prev_file_no = justification_procurement = None
+        if calculated_items is not None:
+            form_details = {**form_details, "stock_entry_details": ""}
+
+    # Legacy requests may supply historical scalar totals; these remain supported.
+    if calculated_items is None:
+        total_cost = body.get("total_cost")
+        gst_amount = body.get("gst_amount")
+    if calculated_items is None and total_cost is not None and gst_amount is not None:
         try:
             total_cost = float(total_cost)
             gst_amount = float(gst_amount)
         except (ValueError, TypeError):
             raise HTTPException(status_code=400, detail="Invalid total_cost or gst_amount.")
-    else:
+    elif calculated_items is None:
         base_cost = quantity * budget_file.unit_cost
         gst_amount = base_cost * (gst_rate / 100.0)
         total_cost = base_cost + gst_amount
@@ -474,8 +696,62 @@ async def create_aa(
     if not steps:
         raise HTTPException(status_code=422, detail="No Administrative Approval workflow configured. Please configure one in Admin Settings → Workflows.")
 
+    if calculated_items is not None:
+        # Structured submission uploads documents while the record is still a draft.
+        if not body.get("draft_id"):
+            raise HTTPException(status_code=422, detail="Save as a draft and upload the Basis of Estimation document before submission.")
+        existing_draft = await db.get(AdministrativeApproval, body.get("draft_id"))
+        if not existing_draft or not existing_draft.basis_of_estimation_path:
+            raise HTTPException(status_code=422, detail="Basis of Estimation supporting document is required before submission.")
+        needs_sub_method = mode_of_procurement in ("PAC", "Limited Tender Enquiry", "Nomination", "Global Tender Enquiry", "Direct Purchase (GFR 154)", "Committee purchase (GFR 155)")
+        outside_gem_required = body.get("sub_procurement_method") == "outside_gem" if needs_sub_method else mode_of_procurement != "GeM"
+        if outside_gem_required and not existing_draft.gem_non_availability_path:
+            raise HTTPException(status_code=422, detail="GeM Non-Availability report is required for this procurement mode.")
+        authority_required = (
+            body.get("sub_procurement_method") == "cppp"
+            or (needs_sub_method and body.get("sub_procurement_method") == "outside_gem" and mode_of_procurement in ("PAC", "Nomination", "Committee purchase (GFR 155)", "Direct Purchase (GFR 154)", "Global Tender Enquiry"))
+            or (needs_sub_method and body.get("sub_procurement_method") == "gem" and mode_of_procurement in ("PAC", "Nomination"))
+            or (not needs_sub_method and mode_of_procurement in ("PAC", "Nomination", "Committee purchase (GFR 155)", "Direct Purchase (GFR 154)"))
+        )
+        if authority_required and not existing_draft.authority_approval_path:
+            raise HTTPException(status_code=422, detail="Competent authority approval or CPPP NIT document is required.")
+        pac_required = mode_of_procurement == "PAC" and (not needs_sub_method or body.get("sub_procurement_method") == "outside_gem")
+        if pac_required and (not existing_draft.pac_dept_cert_path or not existing_draft.pac_vendor_cert_path):
+            raise HTTPException(status_code=422, detail="Department and vendor PAC certificates are required.")
+
     # Create the AdministrativeApproval request
-    aa = AdministrativeApproval(
+    draft_id = body.get("draft_id")
+    if draft_id:
+        draft_result = await db.execute(select(AdministrativeApproval).where(AdministrativeApproval.id == draft_id).with_for_update())
+        aa = draft_result.scalar_one_or_none()
+        if not aa or aa.pi_id != user.id or aa.status != "Draft":
+            raise HTTPException(status_code=403, detail="This draft cannot be submitted by this user.")
+        aa.budget_file_id = budget_file.id
+        aa.pi_id = user.id
+        aa.quantity = quantity
+        aa.item_description = item_description
+        aa.gst_rate = gst_rate
+        aa.mode_of_procurement = mode_of_procurement
+        aa.justification = justification
+        aa.gst_amount = gst_amount
+        aa.total_cost = total_cost
+        aa.item_category = item_category
+        aa.stock_availability = stock_availability
+        aa.present_stock = present_stock
+        aa.prev_file_no = prev_file_no
+        aa.justification_procurement = justification_procurement
+        aa.generic_specification_declaration = generic_specification_declaration
+        aa.sub_procurement_method = sub_procurement_method
+        aa.item_details = calculated_items
+        aa.form_details = {**(aa.form_details or {}), **form_details, "document_metadata": (aa.form_details or {}).get("document_metadata", {})} if calculated_items is not None else None
+        aa.laboratory_office = form_details.get("laboratory_office") if calculated_items is not None else None
+        aa.nature_of_item = body.get("nature_of_item") if calculated_items is not None else None
+        aa.bog_resolution_number = body.get("bog_resolution_number") if calculated_items is not None and total_cost > 6_000_000 else None
+        aa.fc_resolution_number = body.get("fc_resolution_number") if calculated_items is not None and total_cost > 6_000_000 else None
+        aa.basis_of_estimation = body.get("basis_of_estimation") if calculated_items is not None else None
+        aa.estimated_amount = estimated_amount
+    else:
+        aa = AdministrativeApproval(
         budget_file_id=budget_file.id,
         pi_id=user.id,
         quantity=quantity,
@@ -494,8 +770,16 @@ async def create_aa(
         justification_procurement=justification_procurement,
         generic_specification_declaration=generic_specification_declaration,
         sub_procurement_method=sub_procurement_method,
-    )
-    db.add(aa)
+        item_details=calculated_items,
+        form_details={**form_details, "document_metadata": {}} if calculated_items is not None else None,
+        laboratory_office=(form_details.get("laboratory_office") if calculated_items is not None else None),
+        nature_of_item=(body.get("nature_of_item") if calculated_items is not None else None),
+        bog_resolution_number=(body.get("bog_resolution_number") if calculated_items is not None and total_cost > 6_000_000 else None),
+        fc_resolution_number=(body.get("fc_resolution_number") if calculated_items is not None and total_cost > 6_000_000 else None),
+        basis_of_estimation=(body.get("basis_of_estimation") if calculated_items is not None else None),
+        estimated_amount=estimated_amount,
+        )
+        db.add(aa)
     await db.flush()
 
     # Pre-populate nominees from budget allocation
@@ -681,6 +965,14 @@ async def list_aas(
           'project_code': aa.budget_file.project_code or '-',
           'item_name': aa.budget_file.item_name,
           'total_cost': aa.total_cost,
+          'items': aa.item_details or [],
+          'form_details': aa.form_details or {},
+          'laboratory_office': aa.laboratory_office,
+          'nature_of_item': aa.nature_of_item,
+          'basis_of_estimation': aa.basis_of_estimation,
+          'estimated_amount': aa.estimated_amount,
+          'bog_resolution_number': aa.bog_resolution_number,
+          'fc_resolution_number': aa.fc_resolution_number,
           'status': aa.status,
           'pending_with': _resolve_pending_with(aa),
           'submitted_date': (
@@ -696,22 +988,22 @@ async def list_aas(
           'gst_rate': aa.gst_rate,
           'quantity': aa.quantity,
           'attachment_path': aa.attachment_path,
-          'attachment_url': f"/static/uploads/{aa.attachment_path}" if aa.attachment_path else None,
+          'attachment_url': f"/api/administrative-approvals/{aa.id}/attachments/attachment" if aa.attachment_path else None,
           'item_category': aa.item_category or '-',
           'stock_availability': aa.stock_availability or '-',
           'present_stock': aa.present_stock or '-',
           'prev_file_no': aa.prev_file_no or '-',
           'justification_procurement': aa.justification_procurement or '-',
           'basis_of_estimation_path': aa.basis_of_estimation_path,
-          'basis_of_estimation_url': f"/static/uploads/{aa.basis_of_estimation_path}" if aa.basis_of_estimation_path else None,
+          'basis_of_estimation_url': f"/api/administrative-approvals/{aa.id}/attachments/basis_of_estimation" if aa.basis_of_estimation_path else None,
           'gem_non_availability_path': aa.gem_non_availability_path,
-          'gem_non_availability_url': f"/static/uploads/{aa.gem_non_availability_path}" if aa.gem_non_availability_path else None,
+          'gem_non_availability_url': f"/api/administrative-approvals/{aa.id}/attachments/gem_non_availability" if aa.gem_non_availability_path else None,
           'authority_approval_path': aa.authority_approval_path,
-          'authority_approval_url': f"/static/uploads/{aa.authority_approval_path}" if aa.authority_approval_path else None,
+          'authority_approval_url': f"/api/administrative-approvals/{aa.id}/attachments/authority_approval" if aa.authority_approval_path else None,
           'pac_dept_cert_path': aa.pac_dept_cert_path,
-          'pac_dept_cert_url': f"/static/uploads/{aa.pac_dept_cert_path}" if aa.pac_dept_cert_path else None,
+          'pac_dept_cert_url': f"/api/administrative-approvals/{aa.id}/attachments/pac_dept_cert" if aa.pac_dept_cert_path else None,
           'pac_vendor_cert_path': aa.pac_vendor_cert_path,
-          'pac_vendor_cert_url': f"/static/uploads/{aa.pac_vendor_cert_path}" if aa.pac_vendor_cert_path else None,
+          'pac_vendor_cert_url': f"/api/administrative-approvals/{aa.id}/attachments/pac_vendor_cert" if aa.pac_vendor_cert_path else None,
           'generic_specification_declaration': aa.generic_specification_declaration,
           'nominees': [{
               'id': nom.id,
@@ -818,7 +1110,7 @@ async def get_aa_detail(
         "pi_id": aa.pi_id,
         "created_at": aa.created_at.isoformat() + "Z" if aa.created_at else None,
         "attachment_path": aa.attachment_path,
-        "attachment_url": f"/static/uploads/{aa.attachment_path}" if aa.attachment_path else None,
+        "attachment_url": f"/api/administrative-approvals/{aa.id}/attachments/attachment" if aa.attachment_path else None,
         "pi_signature_url": f"/static/uploads/{aa.pi.signature_path}" if aa.pi.signature_path else None,
         "pi_dept": aa.pi.department.short_code if aa.pi.department else "-",
         "pi_designation": aa.pi.designation or "-",
@@ -830,16 +1122,24 @@ async def get_aa_detail(
         "prev_file_no": aa.prev_file_no or "-",
         "justification_procurement": aa.justification_procurement or "-",
         "basis_of_estimation_path": aa.basis_of_estimation_path,
-        "basis_of_estimation_url": f"/static/uploads/{aa.basis_of_estimation_path}" if aa.basis_of_estimation_path else None,
+        "basis_of_estimation_url": f"/api/administrative-approvals/{aa.id}/attachments/basis_of_estimation" if aa.basis_of_estimation_path else None,
         "gem_non_availability_path": aa.gem_non_availability_path,
-        "gem_non_availability_url": f"/static/uploads/{aa.gem_non_availability_path}" if aa.gem_non_availability_path else None,
+        "gem_non_availability_url": f"/api/administrative-approvals/{aa.id}/attachments/gem_non_availability" if aa.gem_non_availability_path else None,
         "authority_approval_path": aa.authority_approval_path,
-        "authority_approval_url": f"/static/uploads/{aa.authority_approval_path}" if aa.authority_approval_path else None,
+        "authority_approval_url": f"/api/administrative-approvals/{aa.id}/attachments/authority_approval" if aa.authority_approval_path else None,
         "pac_dept_cert_path": aa.pac_dept_cert_path,
-        "pac_dept_cert_url": f"/static/uploads/{aa.pac_dept_cert_path}" if aa.pac_dept_cert_path else None,
+        "pac_dept_cert_url": f"/api/administrative-approvals/{aa.id}/attachments/pac_dept_cert" if aa.pac_dept_cert_path else None,
         "pac_vendor_cert_path": aa.pac_vendor_cert_path,
-        "pac_vendor_cert_url": f"/static/uploads/{aa.pac_vendor_cert_path}" if aa.pac_vendor_cert_path else None,
+        "pac_vendor_cert_url": f"/api/administrative-approvals/{aa.id}/attachments/pac_vendor_cert" if aa.pac_vendor_cert_path else None,
         "generic_specification_declaration": aa.generic_specification_declaration,
+        "items": aa.item_details or [],
+        "form_details": aa.form_details or {},
+        "laboratory_office": aa.laboratory_office,
+        "nature_of_item": aa.nature_of_item,
+        "basis_of_estimation": aa.basis_of_estimation,
+        "estimated_amount": aa.estimated_amount,
+        "bog_resolution_number": aa.bog_resolution_number,
+        "fc_resolution_number": aa.fc_resolution_number,
         
         # Section 1: Budget Information
         "budget_info": {
@@ -1541,6 +1841,95 @@ async def action_aa(
     return {"message": f"Request {hist_status.lower()} successfully.", "status": aa.status, "aa_number": aa.aa_number}
 
 
+@router.get("/{aa_id}/attachments/{doc_type}")
+async def download_aa_attachment(
+    aa_id: int,
+    doc_type: str,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    import os
+    from app.core.config import settings
+    allowed_fields = {
+        "attachment": "attachment_path",
+        "basis_of_estimation": "basis_of_estimation_path",
+        "gem_non_availability": "gem_non_availability_path",
+        "authority_approval": "authority_approval_path",
+        "pac_dept_cert": "pac_dept_cert_path",
+        "pac_vendor_cert": "pac_vendor_cert_path",
+    }
+    if doc_type not in allowed_fields:
+        raise HTTPException(status_code=404, detail="Attachment not found.")
+    result = await db.execute(
+        select(AdministrativeApproval)
+        .options(
+            selectinload(AdministrativeApproval.pi).selectinload(User.department),
+            selectinload(AdministrativeApproval.nominees),
+            selectinload(AdministrativeApproval.history),
+        )
+        .where(AdministrativeApproval.id == aa_id)
+    )
+    aa = result.scalar_one_or_none()
+    if not aa:
+        raise HTTPException(status_code=404, detail="Administrative Approval not found.")
+    await db.refresh(user, ["role"])
+    group = user.role.group_key if user.role else ""
+    allowed = aa.pi_id == user.id or any(n.nominee_id == user.id for n in aa.nominees)
+    allowed = allowed or (group == "hod" and user.department_id == aa.pi.department_id)
+    allowed = allowed or group in ("verifier_general", "internal_audit", "dean_approver", "apex_approver", "admin")
+    allowed = allowed or any(h.approver_id == user.id for h in aa.history)
+    if not allowed:
+        raise HTTPException(status_code=403, detail="Access denied.")
+    relative_path = getattr(aa, allowed_fields[doc_type], None)
+    if not relative_path:
+        raise HTTPException(status_code=404, detail="Attachment not found.")
+    root = os.path.abspath(settings.STORAGE_PATH)
+    full_path = os.path.abspath(os.path.join(root, relative_path))
+    if os.path.commonpath([root, full_path]) != root or not os.path.isfile(full_path):
+        raise HTTPException(status_code=404, detail="Attachment not found.")
+    metadata = (aa.form_details or {}).get("document_metadata", {}).get(doc_type, {})
+    download_name = os.path.basename(metadata.get("filename") or os.path.basename(full_path))
+    return FileResponse(full_path, filename=download_name, content_disposition_type="inline")
+
+
+@router.delete("/{aa_id}/attachments/{doc_type}")
+async def remove_aa_attachment(
+    aa_id: int,
+    doc_type: str,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    import os
+    from app.core.config import settings
+    fields = {
+        "attachment": "attachment_path", "basis_of_estimation": "basis_of_estimation_path",
+        "gem_non_availability": "gem_non_availability_path", "authority_approval": "authority_approval_path",
+        "pac_dept_cert": "pac_dept_cert_path", "pac_vendor_cert": "pac_vendor_cert_path",
+    }
+    if doc_type not in fields:
+        raise HTTPException(status_code=404, detail="Attachment not found.")
+    result = await db.execute(select(AdministrativeApproval).where(AdministrativeApproval.id == aa_id).with_for_update())
+    aa = result.scalar_one_or_none()
+    if not aa:
+        raise HTTPException(status_code=404, detail="Administrative Approval not found.")
+    if aa.pi_id != user.id or aa.status != "Draft":
+        raise HTTPException(status_code=403, detail="Only the PI can remove attachments from an unsubmitted draft.")
+    relative_path = getattr(aa, fields[doc_type], None)
+    if relative_path:
+        root = os.path.abspath(settings.STORAGE_PATH)
+        full_path = os.path.abspath(os.path.join(root, relative_path))
+        if os.path.commonpath([root, full_path]) == root and os.path.isfile(full_path):
+            os.remove(full_path)
+    setattr(aa, fields[doc_type], None)
+    details = dict(aa.form_details or {})
+    metadata = dict(details.get("document_metadata") or {})
+    metadata.pop(doc_type, None)
+    details["document_metadata"] = metadata
+    aa.form_details = details
+    await db.commit()
+    return {"message": "Attachment removed."}
+
+
 @router.post("/{aa_id}/attachment")
 async def upload_aa_attachment(
     aa_id: int,
@@ -1549,6 +1938,10 @@ async def upload_aa_attachment(
     db: AsyncSession = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    # FastAPI resolves Query defaults for HTTP requests; direct callers (including
+    # service tests) receive the Query object itself, so normalize it explicitly.
+    if not isinstance(doc_type, str):
+        doc_type = None
     result = await db.execute(
         select(AdministrativeApproval)
         .where(AdministrativeApproval.id == aa_id)
@@ -1563,6 +1956,8 @@ async def upload_aa_attachment(
     
     if group_key == "faculty" and aa.pi_id != user.id:
         raise HTTPException(status_code=403, detail="You do not have permission to upload files for this request.")
+    if aa.status in ("Administrative Approval Granted", "Rejected") or aa.approved_at is not None:
+        raise HTTPException(status_code=409, detail="Attachments cannot be modified after approval or rejection.")
         
     import os, uuid as _uuid
     from app.core.config import settings as _settings
@@ -1606,22 +2001,35 @@ async def upload_aa_attachment(
     else:
         aa.attachment_path = rel_path
 
+    details = dict(aa.form_details or {})
+    metadata = dict(details.get("document_metadata") or {})
+    metadata[doc_type or "attachment"] = {
+        "filename": os.path.basename(file.filename or filename),
+        "size_bytes": len(content),
+        "status": "uploaded",
+    }
+    details["document_metadata"] = metadata
+    aa.form_details = details
+
     db.add(aa)
     await db.commit()
     
     return {
         "message": "Attachment uploaded successfully.",
         "attachment_path": rel_path,
-        "attachment_url": f"/static/uploads/{rel_path}"
+        "attachment_url": f"/api/administrative-approvals/{aa.id}/attachments/{doc_type or 'attachment'}",
+        "filename": os.path.basename(file.filename or filename),
+        "size_bytes": len(content),
+        "status": "uploaded",
     }
 
 
 @router.get("/{aa_id}/print")
 async def print_aa(
     aa_id: int,
-    download: bool = True,
     db: AsyncSession = Depends(get_db),
-    user: User = Depends(get_current_user)
+    user: User = Depends(get_current_user),
+    download: bool = True,
 ):
     import io
     from app.services.pdf_service import PDFService

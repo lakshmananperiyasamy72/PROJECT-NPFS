@@ -910,6 +910,10 @@
             <td style="font-weight:bold;border:1px solid #ccc;padding:5px 8px;background:#f7f9fc;">Estimated Amount (Incl. GST)</td>
             <td colspan="3" style="border:1px solid #ccc;padding:5px 8px;font-weight:bold;color:#1a3a6b;">&#8377; {{ "%.2f"|format(grand_total) }}</td>
         </tr>
+        <tr><td style="font-weight:bold;border:1px solid #ccc;padding:5px 8px;background:#f7f9fc;">Laboratory / Office</td><td style="border:1px solid #ccc;padding:5px 8px;">{{ aa.laboratory_office or (aa.form_details or {}).get('laboratory_office', '?') }}</td><td style="font-weight:bold;border:1px solid #ccc;padding:5px 8px;background:#f7f9fc;">Allocated Budget</td><td style="border:1px solid #ccc;padding:5px 8px;">{{ aa.budget_file.total_allocation|format_inr }}</td></tr>
+        <tr><td style="font-weight:bold;border:1px solid #ccc;padding:5px 8px;background:#f7f9fc;">Nature of Requirement</td><td colspan="3" style="border:1px solid #ccc;padding:5px 8px;">{{ (aa.form_details or {}).get('nature_of_requirement', '?') }}</td></tr>
+        <tr><td style="font-weight:bold;border:1px solid #ccc;padding:5px 8px;background:#f7f9fc;">Employee ID</td><td style="border:1px solid #ccc;padding:5px 8px;">{{ (aa.form_details or {}).get('employee_id', '?') }}</td><td style="font-weight:bold;border:1px solid #ccc;padding:5px 8px;background:#f7f9fc;">Contact</td><td style="border:1px solid #ccc;padding:5px 8px;">{{ (aa.form_details or {}).get('contact_number', '?') }}</td></tr>
+        {% if aa.total_cost > 6000000 %}<tr><td style="font-weight:bold;border:1px solid #ccc;padding:5px 8px;background:#f7f9fc;">BoG Resolution</td><td style="border:1px solid #ccc;padding:5px 8px;">{{ aa.bog_resolution_number }}</td><td style="font-weight:bold;border:1px solid #ccc;padding:5px 8px;background:#f7f9fc;">FC Resolution</td><td style="border:1px solid #ccc;padding:5px 8px;">{{ aa.fc_resolution_number }}</td></tr>{% endif %}
     </table>
 
     <!-- ===== SECTION 2a – Details of the Required Items ===== -->
@@ -957,7 +961,10 @@
             <td style="width:25%;font-weight:bold;border:1px solid #ccc;padding:5px 8px;background:#f7f9fc;">Stock Availability</td>
             <td style="width:25%;border:1px solid #ccc;padding:5px 8px;">{{ aa.stock_availability or '—' }}</td>
         </tr>
+        <tr><td style="font-weight:bold;border:1px solid #ccc;padding:5px 8px;background:#f7f9fc;">Nature of Item</td><td style="border:1px solid #ccc;padding:5px 8px;">{{ aa.nature_of_item or '?' }}</td><td style="font-weight:bold;border:1px solid #ccc;padding:5px 8px;background:#f7f9fc;">Basis of Estimation</td><td style="border:1px solid #ccc;padding:5px 8px;">{{ aa.basis_of_estimation or '?' }}</td></tr>
+        <tr><td style="font-weight:bold;border:1px solid #ccc;padding:5px 8px;background:#f7f9fc;">Estimation Reference Details</td><td colspan="3" style="border:1px solid #ccc;padding:5px 8px;white-space:pre-wrap;">{{ basis_details or '?' }}</td></tr>
         {% if aa.stock_availability == 'Yes' %}
+        <tr><td style="font-weight:bold;border:1px solid #ccc;padding:5px 8px;background:#f7f9fc;">Stock Entry Details</td><td colspan="3" style="border:1px solid #ccc;padding:5px 8px;">{{ (aa.form_details or {}).get('stock_entry_details', '?') }}</td></tr>
         <tr>
             <td style="font-weight:bold;border:1px solid #ccc;padding:5px 8px;background:#f7f9fc;">Present Stock Quantity</td>
             <td style="border:1px solid #ccc;padding:5px 8px;">{{ aa.present_stock or '—' }}</td>

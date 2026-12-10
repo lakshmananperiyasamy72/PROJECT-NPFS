@@ -802,11 +802,13 @@ class PDFService:
             name = aa.mode_of_procurement
 
         class MockItem:
-            def __init__(self, parent_aa):
-                self.quantity = parent_aa.quantity
-                self.estimated_total = parent_aa.total_cost - parent_aa.gst_amount
-                self.charges = parent_aa.gst_rate
-                self.item_description = parent_aa.item_description
+            def __init__(self, parent_aa, row=None):
+                self.quantity = row.get("quantity", 1) if row else parent_aa.quantity
+                self.estimated_total = row.get("basic_amount", parent_aa.total_cost - parent_aa.gst_amount) if row else parent_aa.total_cost - parent_aa.gst_amount
+                self.charges = row.get("gst_rate", parent_aa.gst_rate) if row else parent_aa.gst_rate
+                self.item_description = row.get("description", parent_aa.item_description) if row else parent_aa.item_description
+                self.gst_amount = row.get("gst_amount") if row else None
+                self.total_cost = row.get("total_cost") if row else None
                 self.budget_file = parent_aa.budget_file
                 self.availability = parent_aa.stock_availability or "No"
                 self.present_stock = parent_aa.present_stock or "-"
@@ -844,11 +846,12 @@ class PDFService:
                 self.procurement = MockProcurement()
                 self.basis_of_estimate_details = "Attached" if parent_aa.basis_of_estimation_path else "Budgetary Quote/previous purchase/Market survey"
                 self.form_data = {
-                    "laboratory_office": "-",
+                    **(parent_aa.form_details or {}),
+                    "laboratory_office": parent_aa.laboratory_office or (parent_aa.form_details or {}).get("laboratory_office", "-"),
                     "source_of_fund": parent_aa.budget_file.source_of_fund,
                     "source_of_fund_project_code": parent_aa.budget_file.project_code or "",
-                    "bog_resolution_no": "-",
-                    "fc_resolution_no": "-",
+                    "bog_resolution_no": parent_aa.bog_resolution_number or "-",
+                    "fc_resolution_no": parent_aa.fc_resolution_number or "-",
                     "item_category": parent_aa.item_category or "-",
                     "mii_clause": "Not Applicable",
                     "mii_justification": "-",
@@ -876,7 +879,7 @@ class PDFService:
                 self.assignments = []
                 self.aa_approved_at = parent_aa.approved_at
 
-        mock_items = [MockItem(aa)]
+        mock_items = [MockItem(aa, row) for row in (aa.item_details or [])] or [MockItem(aa)]
         mock_history = [MockHistory(h) for h in aa.history]
         pr = MockPR(aa, mock_items, mock_history)
 
@@ -978,8 +981,10 @@ class PDFService:
             qty = item.quantity or 1
             unit_cost = item.estimated_total / qty
             gst_pct = item.charges or 0.0
-            gst_amount = item.estimated_total * gst_pct / 100.0
-            total_cost = item.estimated_total + gst_amount
+            gst_amount = getattr(item, "gst_amount", None)
+            gst_amount = float(gst_amount) if gst_amount is not None else item.estimated_total * gst_pct / 100.0
+            total_cost = getattr(item, "total_cost", None)
+            total_cost = float(total_cost) if total_cost is not None else item.estimated_total + gst_amount
             calculated_grand_total += total_cost
             items_details.append({
                 "s_no": idx + 1,
@@ -1024,6 +1029,11 @@ class PDFService:
                 sanction_authority_date_str = aa_date_str
 
         file_nos_str = aa.budget_file.file_no if (aa.budget_file and aa.budget_file.file_no) else "-"
+        basis_details = "; ".join(
+            f"{key.removeprefix('basis_').replace('_', ' ').title()}: {value}"
+            for key, value in (aa.form_details or {}).items()
+            if key.startswith("basis_") and str(value).strip()
+        )
 
         # Sub-procurement method label
         _sub_method_map = {'gem': 'Via GeM Portal', 'outside_gem': 'Outside GeM', 'cppp': 'Via CPPP'}
@@ -1054,6 +1064,7 @@ class PDFService:
             "file_nos_str": file_nos_str,
             "module": "administrative_approval",
             "aa": aa,
+            "basis_details": basis_details,
             "history_serialized": history_serialized,
             "referrals_serialized": [],
             "documents_serialized": [],

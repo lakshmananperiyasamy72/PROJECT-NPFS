@@ -301,7 +301,20 @@ export const aaApi = {
     prev_file_no?: string | null;
     justification_procurement?: string | null;
     generic_specification_declaration: boolean;
+    items?: Array<{ description: string; quantity: number; unit_cost: number; gst_rate: number }>;
+    form_details?: Record<string, any>;
+    laboratory_office?: string;
+    nature_of_item?: string;
+    basis_of_estimation?: string;
+    estimated_amount?: number;
+    bog_resolution_number?: string | null;
+    fc_resolution_number?: string | null;
+    draft_id?: number;
   }) => api.post('/administrative-approvals', data),
+  saveDraft: (data: any, draftId?: number) => draftId
+    ? api.put(`/administrative-approvals/${draftId}/draft`, data)
+    : api.post('/administrative-approvals/draft', data),
+  removeAttachment: (id: number, docType: string) => api.delete(`/administrative-approvals/${id}/attachments/${docType}`),
   action: (id: number, action: 'Approve' | 'Send Back' | 'Reject', remarks: string, extraData?: any) =>
     api.post(`/administrative-approvals/${id}/action`, { action, remarks, ...extraData }),
   uploadAttachment: (id: number, file: File, docType?: string) => {
