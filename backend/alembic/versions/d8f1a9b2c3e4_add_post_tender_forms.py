@@ -18,6 +18,12 @@ def upgrade() -> None:
     # startup remains safe on both fresh and existing databases.
     inspector = sa.inspect(op.get_bind())
     if "post_tender_forms" in inspector.get_table_names():
+        # create_all() may have created the tables, but not a migration's
+        # later columns. Add the immutable signature snapshot columns below.
+        existing = {c["name"] for c in inspector.get_columns("post_tender_form_events")}
+        for name in ("frozen_actor_name", "frozen_designation", "frozen_department", "frozen_signature_path"):
+            if name not in existing:
+                op.add_column("post_tender_form_events", sa.Column(name, sa.String(length=500), nullable=True))
         return
     op.create_table(
         "post_tender_forms",
@@ -27,6 +33,10 @@ def upgrade() -> None:
         sa.Column("status", sa.String(length=30), nullable=False, server_default="draft"),
         sa.Column("version", sa.Integer(), nullable=False, server_default="1"),
         sa.Column("payload", sa.JSON(), nullable=False),
+        sa.Column("frozen_actor_name", sa.String(length=255)),
+        sa.Column("frozen_designation", sa.String(length=255)),
+        sa.Column("frozen_department", sa.String(length=255)),
+        sa.Column("frozen_signature_path", sa.String(length=500)),
         sa.Column("source_snapshot", sa.JSON(), nullable=False),
         sa.Column("created_by_id", sa.Integer(), sa.ForeignKey("users.id"), nullable=False),
         sa.Column("approved_by_id", sa.Integer(), sa.ForeignKey("users.id")),

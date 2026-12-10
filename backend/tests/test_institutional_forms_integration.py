@@ -409,10 +409,15 @@ async def test_post_tender_forms_lifecycle_and_validation():
         vendors = fin_res.json()["payload"]["vendors"]
         assert vendors[0]["name"] == "Vendor A" and vendors[0]["ranking"] == "L1"
         assert vendors[1]["name"] == "Vendor B" and vendors[1]["ranking"] == "L2"
+        assert vendors[0]["total_quoted_amount"] == "450000.00"
 
         tc_save = await client.post(
             f"/api/post-tender/pr/{pr_id}/forms/tender_cancellation",
-            json={"reason": "No responsive bids"},
+            json={
+                "reason": "No responsive bids",
+                "committee": {"venue": "Board Room", "date": "2026-12-10", "time": "10:00", "members": ["HOD"]},
+                "committee_recommendation": "Cancel and reinitiate after approval",
+            },
             cookies=_cookies(faculty),
         )
         assert tc_save.status_code == 200
