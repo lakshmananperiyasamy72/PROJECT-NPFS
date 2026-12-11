@@ -9,16 +9,20 @@ from app.core.database import get_db
 from app.core.deps import get_current_user, require_own_department
 from app.models.user import User, RoleManager, Department
 from app.models.budget import BudgetMaster, BudgetReallocation, FinancialYear, ProcurementManager
+from app.services.fund_ownership import (
+    authority_key,
+    authorized_fund_names,
+    fund_name_matches,
+)
 
 router = APIRouter(prefix="/api/budget", tags=["budget"])
 
 
 async def require_dean_budget(user: User = Depends(get_current_user)) -> User:
-    """Restrict budget re-allocation operations strictly to active, approved Dean Budget / Admin users."""
+    """Restrict reallocation to the distinct Dean Budget authority."""
     if not user.is_active or not user.is_approved:
         raise HTTPException(status_code=403, detail="Your account is not active or approved.")
-    group_key = user.role.group_key if user.role else None
-    if group_key not in ("dean_approver", "admin"):
+    if authority_key(user) != "dean_budget":
         raise HTTPException(status_code=403, detail="Only authorized Dean Budget users can perform budget re-allocation.")
     return user
 
@@ -112,6 +116,14 @@ async def get_budget_files(db: AsyncSession = Depends(get_db), user: User = Depe
     )
     result = await db.execute(query)
     entries = result.scalars().all()
+
+    key = authority_key(user)
+    if key:
+        owned_funds = await authorized_fund_names(db, user, "can_allocate")
+        entries = [
+            b for b in entries
+            if any(fund_name_matches(name, b.source_of_fund) for name in owned_funds)
+        ]
 
     # Fetch one HOD per department for committee display
     dept_ids = list({b.department_id for b in entries if b.department_id})
@@ -232,6 +244,13 @@ async def budget_overview(db: AsyncSession = Depends(get_db), user: User = Depen
     query = select(BudgetMaster).where(and_(*filters))
     result = await db.execute(query)
     entries = result.scalars().all()
+    key = authority_key(user)
+    if key:
+        owned_funds = await authorized_fund_names(db, user, "can_allocate")
+        entries = [
+            b for b in entries
+            if any(fund_name_matches(name, b.source_of_fund) for name in owned_funds)
+        ]
     total = sum(b.total_allocation for b in entries)
     locked = sum((b.committed_amount or 0.0) for b in entries)
     deducted = sum((b.utilized_amount or 0.0) for b in entries)
@@ -594,7 +613,7 @@ async def get_reallocation_candidates(
     search: Optional[str] = None,
     include_excluded: bool = False,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_dean_budget),
+    user: User = Depends(require_dean_budget),
 ):
     """List incomplete previous financial year budget files eligible for re-allocation."""
     from app.services.reallocation_service import list_reallocation_candidates
@@ -611,6 +630,7 @@ async def get_reallocation_candidates(
         file_status=file_status,
         search=search,
         include_excluded=include_excluded,
+        actor=user,
     )
 
 
@@ -619,7 +639,7 @@ async def get_reallocation_candidate_details(
     budget_id: int,
     target_financial_year_id: Optional[int] = None,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_dean_budget),
+    user: User = Depends(require_dean_budget),
 ):
     """Return full linked AA, PR, PO, GRN, Bill Passing, and signature history for a budget file."""
     from app.services.reallocation_service import get_reallocation_candidate_detail
@@ -628,6 +648,7 @@ async def get_reallocation_candidate_details(
         db,
         budget_id=budget_id,
         target_financial_year_id=target_financial_year_id,
+        actor=user,
     )
 
 
@@ -635,7 +656,7 @@ async def get_reallocation_candidate_details(
 async def preview_budget_reallocation(
     payload: ReallocationRequest,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_dean_budget),
+    user: User = Depends(require_dean_budget),
 ):
     """Preview and validate selected previous-FY budget files before reallocation confirmation."""
     from app.services.reallocation_service import preview_reallocation
@@ -644,6 +665,7 @@ async def preview_budget_reallocation(
         db,
         items=[item.model_dump() for item in payload.items],
         target_financial_year_id=payload.target_financial_year_id,
+        actor=user,
     )
 
 
@@ -669,7 +691,7 @@ async def execute_budget_reallocation(
 @router.get("/reallocations")
 async def list_budget_reallocations(
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_dean_budget),
+    user: User = Depends(require_dean_budget),
 ):
     """List completed budget re-allocation audit records."""
     res = await db.execute(
@@ -683,6 +705,11 @@ async def list_budget_reallocations(
         .order_by(BudgetReallocation.created_at.desc(), BudgetReallocation.id.desc())
     )
     rows = res.scalars().all()
+    owned_funds = await authorized_fund_names(db, user, "can_reallocate")
+    rows = [
+        r for r in rows
+        if any(fund_name_matches(name, r.original_budget.source_of_fund) for name in owned_funds)
+    ]
     return [
         {
             "id": r.id,

@@ -198,52 +198,20 @@ async def test_administrative_approval_workflow(db_session):
     assert aa.total_cost == 47200.0
     assert abs(aa.gst_amount - (40000.0 * 18.0 / 100.0)) < 0.01
 
-    # 4. HOD reviews and approves
+    # 4. HOD reviews and approves (GeM <= Rs. 2L is Category A: granted by HOD)
     hod_action_body = {
         "action": "Approve",
         "remarks": "Recommended for purchase."
     }
     action_res = await action_aa(aa_id, hod_action_body, db_session, hod)
-    assert action_res["status"] == "Pending with ADPD"
+    assert action_res["status"] == "Administrative Approval Granted"
+    assert action_res["aa_number"] is not None
 
     # Nominees should be marked Notified in non-blocking flow
     noms_res = await db_session.execute(
         select(AdministrativeApprovalNominee).where(AdministrativeApprovalNominee.approval_id == aa_id)
     )
     assert all(n.status == "Notified" for n in noms_res.scalars().all())
-
-    # 5. ADPD reviews and approves -> goes to Dean
-    adpd_action_body = {
-        "action": "Approve",
-        "remarks": "Budget verified, recommended."
-    }
-    action_res = await action_aa(aa_id, adpd_action_body, db_session, adpd)
-    assert action_res["status"] == "Pending with Dean"
-
-    # 5a. Dean reviews and approves -> goes to IA
-    dean_action_body = {
-        "action": "Approve",
-        "remarks": "Recommended by Dean."
-    }
-    action_res = await action_aa(aa_id, dean_action_body, db_session, dean)
-    assert action_res["status"] == "Pending with IA"
-
-    # 5b. IA reviews and approves -> goes to Director
-    ia_action_body = {
-        "action": "Approve",
-        "remarks": "Audited and verified."
-    }
-    action_res = await action_aa(aa_id, ia_action_body, db_session, ia_user)
-    assert action_res["status"] == "Pending with Director"
-
-    # 6. Director approves
-    dir_action_body = {
-        "action": "Approve",
-        "remarks": "Approved. Proceed with procurement."
-    }
-    action_res = await action_aa(aa_id, dir_action_body, db_session, director)
-    assert action_res["status"] == "Administrative Approval Granted"
-    assert action_res["aa_number"] is not None
 
     # Check committed budget balance
     await db_session.refresh(budget)
