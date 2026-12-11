@@ -353,6 +353,9 @@ export const DashboardLayout: React.FC<{ children: React.ReactNode }> = ({
                 <p className="text-[11px] text-slate-500 font-medium truncate">
                   தேசிய தொழில்நுட்பக் கழகம், திருச்சிராப்பள்ளி
                 </p>
+                <p className="text-[11px] text-slate-500 font-medium truncate">
+                  राष्ट्रीय प्रौद्योगिकी संस्थान, तिरुचिरापल्ली
+                </p>
               </div>
             </Link>
           </div>
