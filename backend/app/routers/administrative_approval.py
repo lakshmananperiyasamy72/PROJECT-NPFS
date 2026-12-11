@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 import math
+import os
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from fastapi import APIRouter, Depends, HTTPException, Query, File, UploadFile
 from fastapi.responses import HTMLResponse, StreamingResponse, FileResponse
@@ -9,12 +10,14 @@ from sqlalchemy.orm import selectinload
 from datetime import datetime, timezone
 from typing import Optional
 
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.models.user import User, RoleManager, Department
 from app.models.budget import BudgetMaster, FinancialYear
 from app.models.administrative_approval import AdministrativeApproval, AdministrativeApprovalHistory, AdministrativeApprovalNominee
 from app.services.authority_assignment import resolve_authority_user, assigned_user_may_act, _role_matches
+from app.services.demo_filter import synthetic_aa_exclusion_clause
 from app.services.institutional_rules import (
     RULE_VERSION,
     UnresolvedPolicyError,
@@ -518,6 +521,7 @@ async def save_aa_draft(
         bog_resolution_number=body.get("bog_resolution_number"),
         fc_resolution_number=body.get("fc_resolution_number"),
         sub_procurement_method=body.get("sub_procurement_method"),
+        generic_specification_declaration=bool(body.get("generic_specification_declaration", False)),
     )
     db.add(aa)
     await db.commit()
@@ -545,12 +549,14 @@ async def update_aa_draft(
         aa.budget_file_id = budget.id
     if "form_details" in body and not isinstance(body["form_details"], dict):
         raise HTTPException(status_code=400, detail="form_details must be an object.")
-    for field in ("items", "form_details", "laboratory_office", "nature_of_item", "item_category", "stock_availability", "present_stock", "prev_file_no", "justification_procurement", "basis_of_estimation", "estimated_amount", "bog_resolution_number", "fc_resolution_number", "mode_of_procurement", "sub_procurement_method", "justification"):
+    for field in ("items", "form_details", "laboratory_office", "nature_of_item", "item_category", "stock_availability", "present_stock", "prev_file_no", "justification_procurement", "basis_of_estimation", "estimated_amount", "bog_resolution_number", "fc_resolution_number", "mode_of_procurement", "sub_procurement_method", "justification", "generic_specification_declaration"):
         source = "item_details" if field == "items" else field
         if field in body:
             if field == "form_details":
                 current = aa.form_details or {}
                 aa.form_details = {**current, **(body[field] or {}), "document_metadata": current.get("document_metadata", {})}
+            elif field == "generic_specification_declaration":
+                aa.generic_specification_declaration = bool(body[field])
             else:
                 if field == "items":
                     normalized, draft_basic_sum, draft_gst_sum = _normalize_draft_items(body[field] or [])
@@ -1054,6 +1060,9 @@ async def list_aas(
             selectinload(AdministrativeApproval.nominees).selectinload(AdministrativeApprovalNominee.nominee)
         )
     )
+    demo_clause = synthetic_aa_exclusion_clause()
+    if demo_clause is not None:
+        query = query.where(demo_clause)
 
     # Scope requests based on role
     if group_key == "faculty":
@@ -1283,6 +1292,12 @@ async def get_aa_detail(
     elif group_key == "hod" and aa.pi.department_id != user.department_id:
         raise HTTPException(status_code=403, detail="Access denied.")
         
+    def _existing_sig_url(sig_path: Optional[str]) -> Optional[str]:
+        if not sig_path:
+            return None
+        abs_path = os.path.join(settings.STORAGE_PATH, sig_path.lstrip("/"))
+        return f"/static/uploads/{sig_path}" if os.path.isfile(abs_path) else None
+
     history_trail = []
     for h in sorted(aa.history, key=lambda x: x.acted_at):
         history_trail.append({
@@ -1292,7 +1307,7 @@ async def get_aa_detail(
             "status": h.status,
             "remarks": h.remarks or "-",
             "acted_at": h.acted_at.isoformat() + "Z" if h.acted_at else None,
-            "signature_url": f"/static/uploads/{h.approver.signature_path}" if (h.approver and h.approver.signature_path and h.status == "Approved") else None,
+            "signature_url": _existing_sig_url(h.approver.signature_path) if (h.approver and h.status == "Approved") else None,
             "approver_dept": h.approver.department.short_code if (h.approver and h.approver.department) else "-",
             "designation": h.approver.designation or "-",
         })
@@ -1308,20 +1323,24 @@ async def get_aa_detail(
             "status": nom.status,
             "remarks": nom.remarks or "-",
             "acted_at": nom.acted_at.isoformat() + "Z" if nom.acted_at else None,
-            "signature_url": f"/static/uploads/{nom.nominee.signature_path}" if (nom.nominee and nom.nominee.signature_path and nom.status == "Approved") else None,
+            "signature_url": _existing_sig_url(nom.nominee.signature_path) if (nom.nominee and nom.status == "Approved") else None,
             "nominee_dept": nom.nominee.department.short_code if (nom.nominee and nom.nominee.department) else "-",
         })
 
     return {
         "id": aa.id,
+        "budget_file_id": aa.budget_file_id,
         "aa_number": aa.aa_number or "-",
         "status": aa.status,
         "pending_with": _resolve_pending_with(aa),
+        "mode_of_procurement": aa.mode_of_procurement,
+        "sub_procurement_method": aa.sub_procurement_method,
+        "justification": aa.justification,
         "pi_id": aa.pi_id,
         "created_at": aa.created_at.isoformat() + "Z" if aa.created_at else None,
         "attachment_path": aa.attachment_path,
         "attachment_url": f"/api/administrative-approvals/{aa.id}/attachments/attachment" if aa.attachment_path else None,
-        "pi_signature_url": f"/static/uploads/{aa.pi.signature_path}" if aa.pi.signature_path else None,
+        "pi_signature_url": _existing_sig_url(aa.pi.signature_path) if aa.pi else None,
         "pi_dept": aa.pi.department.short_code if aa.pi.department else "-",
         "pi_designation": aa.pi.designation or "-",
         

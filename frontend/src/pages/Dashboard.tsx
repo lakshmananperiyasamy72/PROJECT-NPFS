@@ -127,7 +127,6 @@ const AuthorityDashboard: React.FC<{
 
       <div className="flex gap-3">
         <Link to="/budget" className="px-4 py-2 bg-[#1a3a6b] text-white rounded-md">Budget Allocation</Link>
-        <Link to="/budget?reallocation=1" className="px-4 py-2 border border-slate-300 rounded-md">Budget Reallocation</Link>
         <Link to="/administrative-approvals" className="px-4 py-2 border border-slate-300 rounded-md">Administrative Approvals</Link>
       </div>
     </div>

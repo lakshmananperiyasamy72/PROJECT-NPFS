@@ -150,14 +150,21 @@ export const DashboardLayout: React.FC<{ children: React.ReactNode }> = ({
 
   const visibleItems = NAV_ITEMS.filter((item) => {
     const authorityRole = (user?.role?.value || "").toLowerCase();
+    const isDeanBudget =
+      authorityRole === "dean_pd" &&
+      (user?.designation || "").trim().toLowerCase() === "dean p&d (budget)";
     const isAuthority = ["dean_pd", "dean_rc", "dean_sw", "registrar"].includes(authorityRole);
-    if (isAuthority) {
+
+    if (item.label === "Budget Reallocation") {
+      return isDeanBudget;
+    }
+
+    if (isAuthority && !isDeanBudget) {
       const authorityLabels = [
         "Dashboard",
         "Administrative Approvals",
         "Supporting Approvals",
         "Budget",
-        "Budget Reallocation",
         "Approved Files",
         "My Profile",
       ];
@@ -165,7 +172,7 @@ export const DashboardLayout: React.FC<{ children: React.ReactNode }> = ({
     }
     if (
       item.label === "Purchase Indents" &&
-      (user?.designation === "Dean P&D (Budget)" || authorityRole === "dean_pd")
+      (isDeanBudget || authorityRole === "dean_pd")
     ) {
       return false;
     }
