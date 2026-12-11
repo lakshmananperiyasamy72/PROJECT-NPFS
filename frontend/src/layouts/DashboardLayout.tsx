@@ -360,7 +360,7 @@ export const DashboardLayout: React.FC<{ children: React.ReactNode }> = ({
             </Link>
           </div>
 
-          <div className="hidden md:block text-left">
+          <div className="hidden md:block text-left px-3 py-1.5 rounded-lg border border-slate-200">
             <h1 className="text-sm font-bold text-[#1a3a6b] capitalize">
               {location.pathname === "/home"
                 ? "Home"
@@ -456,7 +456,7 @@ export const DashboardLayout: React.FC<{ children: React.ReactNode }> = ({
               )}
             </div>
 
-            <div className="text-right hidden sm:block">
+            <div className="text-right hidden sm:block px-3 py-1.5 rounded-lg border border-slate-200">
               <div className="text-xs font-bold text-slate-800">
                 {user?.name}
               </div>
