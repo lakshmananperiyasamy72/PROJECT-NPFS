@@ -99,10 +99,12 @@ export const BudgetPage: React.FC = () => {
     return acc;
   }, {});
 
-  const isWriteAllowed = user && (user.role?.group_key === 'admin' || user.role?.group_key === 'dean_approver');
+  const authorityRole = (user?.role?.value || '').toLowerCase();
+  const isAuthority = ['dean_pd', 'dean_rc', 'dean_sw', 'registrar'].includes(authorityRole);
+  const isWriteAllowed = user && (user.role?.group_key === 'admin' || isAuthority);
   const isHOD = user && user.role?.group_key === 'hod';
-  const isDirectorOrAdmin = user && (user.role?.value === 'director' || user.role?.group_key === 'apex_approver' || user.role?.group_key === 'admin');
-  const showActionsColumn = !(user?.designation === 'Dean P&D (Budget)');
+  const isDirectorOrAdmin = user && (user.role?.value === 'director' || user.role?.group_key === 'admin');
+  const showActionsColumn = true;
 
   // Committee assignment mutations
   const assignCommitteeMutation = useMutation({

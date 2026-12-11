@@ -45,6 +45,7 @@ from app.models.purchase_request import (
 )
 from app.models.user import Department, RoleManager, User
 from app.services.budget_service import BudgetService
+from app.services.fund_ownership import authorized_fund_names, fund_name_matches
 
 FILE_STATUSES: list[str] = [
     "Budget allocated but purchase not initiated",
@@ -787,6 +788,7 @@ async def list_reallocation_candidates(
     file_status: Optional[str] = None,
     search: Optional[str] = None,
     include_excluded: bool = False,
+    actor: Optional[User] = None,
 ) -> dict[str, Any]:
     """Fetch and filter incomplete previous-FY budget files eligible for reallocation."""
     target_fy, previous_fys = await resolve_target_and_previous_fys(db, target_financial_year_id)
@@ -843,6 +845,12 @@ async def list_reallocation_candidates(
         stmt = stmt.where(func.lower(BudgetMaster.category) == item_category.strip().lower())
 
     budgets = list((await db.execute(stmt)).scalars().all())
+    if actor is not None:
+        owned_funds = await authorized_fund_names(db, actor, "can_reallocate")
+        budgets = [
+            b for b in budgets
+            if any(fund_name_matches(name, b.source_of_fund) for name in owned_funds)
+        ]
     all_fnos = (await db.execute(select(BudgetMaster.file_no))).scalars().all()
     existing_file_nos_upper = {f.upper() for f in all_fnos if f}
     procs = list((await db.execute(select(ProcurementManager))).scalars().all())
@@ -914,6 +922,7 @@ async def get_reallocation_candidate_detail(
     db: AsyncSession,
     budget_id: int,
     target_financial_year_id: Optional[int] = None,
+    actor: Optional[User] = None,
 ) -> dict[str, Any]:
     """Return comprehensive audit, commitment, AA, PR, PO, GRN, Bill Passing, and signature details."""
     target_fy, _ = await resolve_target_and_previous_fys(db, target_financial_year_id)
@@ -933,6 +942,10 @@ async def get_reallocation_candidate_detail(
     bm = bm_res.scalar_one_or_none()
     if not bm:
         raise HTTPException(status_code=404, detail="Budget file not found.")
+    if actor is not None:
+        owned_funds = await authorized_fund_names(db, actor, "can_reallocate")
+        if not any(fund_name_matches(name, bm.source_of_fund) for name in owned_funds):
+            raise HTTPException(status_code=403, detail="Fund is not authorized for this authority")
 
     all_fnos = (await db.execute(select(BudgetMaster.file_no))).scalars().all()
     existing_file_nos_upper = {f.upper() for f in all_fnos if f}
@@ -1106,6 +1119,7 @@ async def preview_reallocation(
     db: AsyncSession,
     items: list[dict[str, Any]],
     target_financial_year_id: Optional[int] = None,
+    actor: Optional[User] = None,
 ) -> dict[str, Any]:
     """Validate and preview selected budget files prior to reallocation confirmation."""
     if not items:
@@ -1144,6 +1158,8 @@ async def preview_reallocation(
         .where(BudgetMaster.id.in_(budget_ids))
     )
     budgets_by_id = {b.id: b for b in bm_res.scalars().all()}
+    if actor is not None:
+        owned_funds = await authorized_fund_names(db, actor, "can_reallocate")
     for bid in budget_ids:
         if bid not in budgets_by_id:
             raise HTTPException(status_code=404, detail=f"Budget file {bid} not found.")
@@ -1152,6 +1168,10 @@ async def preview_reallocation(
                 status_code=400,
                 detail=f"Budget file '{budgets_by_id[bid].file_no}' does not belong to a previous financial year.",
             )
+        if actor is not None and not any(
+            fund_name_matches(name, budgets_by_id[bid].source_of_fund) for name in owned_funds
+        ):
+            raise HTTPException(status_code=403, detail="Fund is not authorized for this authority")
 
     all_fnos = (await db.execute(select(BudgetMaster.file_no))).scalars().all()
     existing_upper = {f.upper() for f in all_fnos if f}
@@ -1594,6 +1614,8 @@ async def execute_reallocation(
             detail="At least one budget file must be selected for reallocation.",
         )
 
+    owned_funds = await authorized_fund_names(db, actor, "can_reallocate")
+
     target_fy, previous_fys = await resolve_target_and_previous_fys(db, target_financial_year_id)
     prev_fy_ids = {fy.id for fy in previous_fys}
 
@@ -1642,6 +1664,8 @@ async def execute_reallocation(
         if bid not in budgets_by_id:
             raise HTTPException(status_code=404, detail=f"Budget file {bid} not found.")
         bm = budgets_by_id[bid]
+        if not any(fund_name_matches(name, bm.source_of_fund) for name in owned_funds):
+            raise HTTPException(status_code=403, detail="Fund is not authorized for this authority")
         if bm.financial_year_id not in prev_fy_ids:
             raise HTTPException(
                 status_code=400,

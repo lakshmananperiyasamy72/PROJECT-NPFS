@@ -37,9 +37,15 @@ const NAV_ITEMS: NavItem[] = [
   { label: "Home", icon: Home, href: "/home" },
   { label: "Dashboard", icon: LayoutDashboard, href: "/dashboard" },
   {
-    label: "Admin Approvals",
+    label: "Administrative Approvals",
     icon: PenLine,
     href: "/administrative-approvals",
+  },
+  {
+    label: "Supporting Approvals",
+    icon: PenLine,
+    href: "/supporting-approvals",
+    roles: ["dean_approver", "apex_approver"],
   },
   { label: "Purchase Indents", icon: FileText, href: "/pr" },
   {
@@ -47,6 +53,18 @@ const NAV_ITEMS: NavItem[] = [
     icon: Wallet,
     href: "/budget",
     roles: ["faculty", "hod", "admin", "dean_approver", "apex_approver"],
+  },
+  {
+    label: "Budget Reallocation",
+    icon: Wallet,
+    href: "/budget?reallocation=1",
+    roles: ["dean_approver", "apex_approver"],
+  },
+  {
+    label: "Approved Files",
+    icon: FileText,
+    href: "/administrative-approvals?tab=approved",
+    roles: ["dean_approver", "apex_approver"],
   },
   {
     label: "Deliveries",
@@ -131,9 +149,23 @@ export const DashboardLayout: React.FC<{ children: React.ReactNode }> = ({
   const unreadCount = unreadData?.count || 0;
 
   const visibleItems = NAV_ITEMS.filter((item) => {
+    const authorityRole = (user?.role?.value || "").toLowerCase();
+    const isAuthority = ["dean_pd", "dean_rc", "dean_sw", "registrar"].includes(authorityRole);
+    if (isAuthority) {
+      const authorityLabels = [
+        "Dashboard",
+        "Administrative Approvals",
+        "Supporting Approvals",
+        "Budget",
+        "Budget Reallocation",
+        "Approved Files",
+        "My Profile",
+      ];
+      return authorityLabels.includes(item.label);
+    }
     if (
       item.label === "Purchase Indents" &&
-      user?.designation === "Dean P&D (Budget)"
+      (user?.designation === "Dean P&D (Budget)" || authorityRole === "dean_pd")
     ) {
       return false;
     }

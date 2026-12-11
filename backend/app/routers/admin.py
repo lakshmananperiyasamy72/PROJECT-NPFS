@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.limiter import limiter
-from sqlalchemy import select, func, and_, or_, text
+from sqlalchemy import select, func, and_, or_, text, false
 from sqlalchemy.orm import selectinload
 from datetime import datetime
 from typing import Optional, List, Any
@@ -13,12 +13,18 @@ from app.core.security import get_password_hash
 from app.models.user import User, Department, RoleManager
 from app.models.budget import BudgetMaster, FinancialYear, PurchaseCategory, ProcurementManager, PhaseManager, Settings, SourceOfFund, BudgetReallocation
 from app.models.purchase_request import WorkFlowHierarchy, PurchaseRequest, PurchaseRequestItem, RequestStatus, PurchaseRequestHistory, PurchaseRequestFlow
+from app.services.fund_ownership import (
+    authority_key,
+    authorized_fund_names,
+    fund_sql_patterns,
+    require_fund_permission,
+)
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 AdminDep = Depends(require_roles("admin"))
 DeanOrAdminDep = Depends(require_roles("admin", "dean_approver", "apex_approver"))
 async def check_dean_budget_write(user=Depends(get_current_user)):
-    if user.role.group_key not in ("dean_approver", "admin"):
+    if authority_key(user) != "dean_budget" and (not user.role or user.role.group_key != "admin"):
         raise HTTPException(status_code=403, detail="Insufficient permissions")
     return user
 
@@ -901,6 +907,15 @@ async def list_budget(
         if department_id is not None:
             filters.append(BudgetMaster.department_id == department_id)
 
+    key = authority_key(user)
+    if key:
+        owned_funds = await authorized_fund_names(db, user, "can_allocate")
+        patterns = fund_sql_patterns(owned_funds)
+        if patterns:
+            filters.append(or_(*[BudgetMaster.source_of_fund.ilike(p) for p in patterns]))
+        else:
+            filters.append(false())
+
     if filters:
         base_query = base_query.where(and_(*filters))
 
@@ -1441,13 +1456,21 @@ async def generate_permanent_file_number(
 
 
 @router.get("/budget/{b_id}")
-async def get_budget_detail(b_id: int, db: AsyncSession = Depends(get_db), _=BudgetViewDep):
+async def get_budget_detail(
+    b_id: int,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+    _=BudgetViewDep,
+):
     result = await db.execute(
         select(BudgetMaster).where(BudgetMaster.id == b_id)
     )
     b = result.scalar_one_or_none()
     if not b:
         raise HTTPException(status_code=404, detail="Budget not found")
+    key = authority_key(user)
+    if key:
+        await require_fund_permission(db, user, b.source_of_fund, "can_allocate")
     committed = b.committed_amount if b.committed_amount is not None else 0.0
     utilized = b.utilized_amount if b.utilized_amount is not None else 0.0
     return {
@@ -1555,6 +1578,10 @@ async def create_budget(
 
     if group_key not in ("dean_approver", "admin", "hod"):
         raise HTTPException(status_code=403, detail="Insufficient permissions")
+
+    key = authority_key(user)
+    if key:
+        await require_fund_permission(db, user, source_of_fund, "can_allocate")
 
     # Allow Dean P&D (Budget) to create budgets
 
@@ -1678,6 +1705,15 @@ async def update_budget(b_id: int, body: dict, db: AsyncSession = Depends(get_db
     b = result.scalar_one_or_none()
     if not b:
         raise HTTPException(status_code=404, detail="Not found")
+
+    key = authority_key(user)
+    if key:
+        await require_fund_permission(
+            db,
+            user,
+            body.get("source_of_fund", b.source_of_fund),
+            "can_allocate",
+        )
 
     if group_key == "hod" and b.department_id != user.department_id:
         raise HTTPException(status_code=403, detail="HOD can only update budget files for their own department")

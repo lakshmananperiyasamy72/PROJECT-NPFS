@@ -64,6 +64,16 @@ class TestInstitutionalRules(unittest.TestCase):
         self.assertTrue(fs_above.requires_ia)
         self.assertIn(ROLE_IA, fs_above.approver_sequence)
 
+    def test_capex_research_purpose_routes_to_dean_pd_not_dean_rc(self):
+        fund = resolve_fund_authority(
+            "CAPEX (OH-35)",
+            purchase_type="research",
+            nature_of_requirement="Research",
+        )
+        self.assertEqual(fund.fund_category, "INSTITUTE_PLANNING")
+        self.assertEqual(fund.middle_approver_role, "Dean P&D")
+        self.assertEqual(fund.high_value_recommenders, ["Dean P&D"])
+
     def test_unresolved_fund_and_gte_blocked(self):
         with self.assertRaises(UnresolvedPolicyError):
             resolve_fund_authority("Unknown Custom Fund")
