@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 import math
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from fastapi import APIRouter, Depends, HTTPException, Query, File, UploadFile
@@ -13,7 +14,16 @@ from app.core.deps import get_current_user
 from app.models.user import User, RoleManager, Department
 from app.models.budget import BudgetMaster, FinancialYear
 from app.models.administrative_approval import AdministrativeApproval, AdministrativeApprovalHistory, AdministrativeApprovalNominee
-from app.services.authority_assignment import resolve_authority_user, assigned_user_may_act
+from app.services.authority_assignment import resolve_authority_user, assigned_user_may_act, _role_matches
+from app.services.institutional_rules import (
+    RULE_VERSION,
+    UnresolvedPolicyError,
+    canonicalize_procurement_mode,
+    required_supporting_form_type,
+    resolve_aa_rules,
+    resolve_fund_authority,
+    validate_procurement_eligibility,
+)
 
 router = APIRouter(prefix="/api/administrative-approvals", tags=["administrative-approvals"])
 
@@ -158,6 +168,72 @@ async def resolve_aa_pending_step(db: AsyncSession, aa: AdministrativeApproval, 
     return None
 
 
+@dataclass(frozen=True)
+class _ResolvedAAStep:
+    user_group: str
+    step_order: int
+    skip_condition: Optional[str] = None
+
+
+_INSTITUTIONAL_CANONICAL_MODES = {
+    "GeM",
+    "CPPP",
+    "Direct Purchase",
+    "LPC",
+    "Proprietary Purchase",
+    "Limited Tender",
+    "Nomination",
+    "Global Tender Enquiry",
+}
+_LEGACY_WORKFLOW_ROLES = {"ADPD", "Dean", "IA"}
+
+
+def _is_legacy_inflight_aa(form_details: Optional[dict], aa_history: Optional[list]) -> bool:
+    """Preserve in-flight historical AA workflows created before institutional_rules.py."""
+    if (form_details or {}).get("rule_version"):
+        return False
+    if not aa_history:
+        return False
+    return any((h.approver_role or "") in _LEGACY_WORKFLOW_ROLES for h in aa_history)
+
+
+async def _resolve_aa_steps_for_request(
+    db: AsyncSession,
+    total_cost: float,
+    mode_of_procurement: str,
+    budget_file: Optional[BudgetMaster],
+    form_details: Optional[dict] = None,
+    dept_name: Optional[str] = None,
+    aa_history: Optional[list] = None,
+    source_of_fund_id: Optional[int] = None,
+) -> list:
+    """Resolve AA workflow steps from institutional_rules.py, preserving legacy/custom workflows."""
+    if _is_legacy_inflight_aa(form_details, aa_history):
+        return await _get_aa_workflow_steps(db, total_cost, mode_of_procurement, source_of_fund_id)
+
+    canonical_mode = canonicalize_procurement_mode(mode_of_procurement)
+    if canonical_mode in _INSTITUTIONAL_CANONICAL_MODES:
+        try:
+            fund_auth = resolve_fund_authority(
+                source_of_fund=budget_file.source_of_fund if budget_file else None,
+                purchase_type=None,
+                nature_of_requirement=(form_details or {}).get("nature_of_requirement"),
+                department_name=dept_name,
+                project_code=budget_file.project_code if budget_file else None,
+            )
+            aa_rule = resolve_aa_rules(total_cost, canonical_mode, fund_auth)
+            return [
+                _ResolvedAAStep(user_group=role, step_order=idx)
+                for idx, role in enumerate(aa_rule.approver_sequence, start=1)
+            ]
+        except UnresolvedPolicyError:
+            if aa_history:
+                return await _get_aa_workflow_steps(db, total_cost, mode_of_procurement, source_of_fund_id)
+            raise
+
+    return await _get_aa_workflow_steps(db, total_cost, mode_of_procurement, source_of_fund_id)
+
+
 async def realign_aa_routing(db: AsyncSession, aa: AdministrativeApproval) -> None:
     # Skip finalized stages or if returned to PI
     if not aa.status or aa.status in ("Administrative Approval Granted", "Rejected", "Draft") or aa.status == "Returned to PI":
@@ -171,6 +247,7 @@ async def realign_aa_routing(db: AsyncSession, aa: AdministrativeApproval) -> No
         .options(
             selectinload(AdministrativeApproval.pi).selectinload(User.department),
             selectinload(AdministrativeApproval.budget_file).selectinload(BudgetMaster.financial_year),
+            selectinload(AdministrativeApproval.budget_file).selectinload(BudgetMaster.department),
         )
         .where(AdministrativeApproval.id == aa.id)
     )
@@ -182,10 +259,6 @@ async def realign_aa_routing(db: AsyncSession, aa: AdministrativeApproval) -> No
             select(SourceOfFund.id).where(SourceOfFund.name == aa.budget_file.source_of_fund)
         )
         source_of_fund_id = sof_res.scalar_one_or_none()
-        
-    steps = await _get_aa_workflow_steps(db, aa.total_cost, aa.mode_of_procurement, source_of_fund_id)
-    if not steps:
-        return
 
     # Fetch approval history from DB to avoid cached states
     from app.models.administrative_approval import AdministrativeApprovalHistory
@@ -194,6 +267,24 @@ async def realign_aa_routing(db: AsyncSession, aa: AdministrativeApproval) -> No
         .where(AdministrativeApprovalHistory.approval_id == aa.id)
     )
     aa_history = history_res.scalars().all()
+
+    dept_name = (
+        aa.budget_file.department.name
+        if aa.budget_file and aa.budget_file.department
+        else (aa.pi.department.name if aa.pi and aa.pi.department else None)
+    )
+    steps = await _resolve_aa_steps_for_request(
+        db,
+        aa.total_cost,
+        aa.mode_of_procurement,
+        aa.budget_file,
+        form_details=aa.form_details,
+        dept_name=dept_name,
+        aa_history=aa_history,
+        source_of_fund_id=source_of_fund_id,
+    )
+    if not steps:
+        return
 
     # Resolve expected next step
     next_step_data = await resolve_aa_pending_step(db, aa, steps, aa_history)
@@ -214,7 +305,11 @@ async def realign_aa_routing(db: AsyncSession, aa: AdministrativeApproval) -> No
     if aa.pending_with != expected_pending_with or aa.status != expected_status:
         aa.pending_with = expected_pending_with
         aa.status = expected_status
-        if expected_status == "Administrative Approval Granted":
+        if expected_pending_with and not expected_pending_with.startswith("Nominee") and expected_pending_with.upper() != "PI":
+            assigned = await resolve_authority_user(db, expected_pending_with, aa.pi.department_id if aa.pi else None)
+            aa.assigned_authority_id = assigned.id if assigned else None
+        elif expected_status == "Administrative Approval Granted":
+            aa.assigned_authority_id = None
             aa.approved_at = datetime.now()
             # Generate AA number
             dept_code = aa.pi.department.short_code if aa.pi and aa.pi.department else "GEN"
@@ -237,18 +332,20 @@ async def _get_aa_workflow_steps(db: AsyncSession, total_cost: float, mode_of_pr
     mops = mop_res.scalars().all()
     matching_mop = None
     
-    # Translate frontend mode_of_procurement to standard names
+    # Translate frontend mode_of_procurement to standard names without collapsing distinct modes
     mop_lower = mode_of_procurement.lower() if mode_of_procurement else ""
     if "gfr 154" in mop_lower:
         mop_lower = "direct purchase"
-    elif "gfr 155" in mop_lower or "committee purchase" in mop_lower:
-        mop_lower = "direct purchase"
-    elif "pac" in mop_lower or "nomination" in mop_lower:
+    elif "gfr 155" in mop_lower or "committee purchase" in mop_lower or mop_lower.strip() == "lpc":
+        mop_lower = "lpc"
+    elif "pac" in mop_lower or "proprietary" in mop_lower:
         mop_lower = "proprietary purchase"
+    elif "nomination" in mop_lower:
+        mop_lower = "nomination"
     elif "limited tender" in mop_lower:
         mop_lower = "limited tender"
-    elif "global tender" in mop_lower:
-        mop_lower = "cppp"
+    elif "global tender" in mop_lower or mop_lower.strip() == "gte":
+        mop_lower = "global tender enquiry"
         
     for m in mops:
         if m.name.lower() in mop_lower or mop_lower in m.name.lower():
@@ -684,7 +781,13 @@ async def create_aa(
             detail=f"Total Cost ₹{total_cost:,.2f} exceeds Available Budget Balance ₹{budget_file.available_balance:,.2f}."
         )
         
-    # Query workflow steps to set initial status and pending_with
+    # Validate procurement eligibility (GFR 154 <= 25,000; GTE blocked until configured)
+    try:
+        validate_procurement_eligibility(total_cost, mode_of_procurement)
+    except (ValueError, UnresolvedPolicyError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+    # Query workflow steps from institutional_rules.py (or custom DB workflow for non-institutional modes)
     source_of_fund_id = None
     if budget_file.source_of_fund:
         from app.models.budget import SourceOfFund
@@ -692,12 +795,24 @@ async def create_aa(
             select(SourceOfFund.id).where(SourceOfFund.name == budget_file.source_of_fund)
         )
         source_of_fund_id = sof_res.scalar_one_or_none()
-        
-    steps = await _get_aa_workflow_steps(db, total_cost, mode_of_procurement, source_of_fund_id)
+
+    dept_name = budget_file.department.name if budget_file.department else None
+    try:
+        steps = await _resolve_aa_steps_for_request(
+            db,
+            total_cost,
+            mode_of_procurement,
+            budget_file,
+            form_details=form_details,
+            dept_name=dept_name,
+            source_of_fund_id=source_of_fund_id,
+        )
+    except UnresolvedPolicyError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
     if not steps:
         raise HTTPException(status_code=422, detail="No Administrative Approval workflow configured. Please configure one in Admin Settings → Workflows.")
 
-    # Gate AA submission when supporting approvals are linked or specified
+    # Gate AA submission when supporting approvals are linked or required
     from app.models.supporting_approval import SupportingApproval
     sa_ids = [int(x) for x in (body.get("supporting_approval_ids") or []) if x is not None]
     linked_sas: list[SupportingApproval] = []
@@ -728,6 +843,14 @@ async def create_aa(
             )
         approved_sa_types.add(s.form_type.lower())
 
+    required_sa = required_supporting_form_type(mode_of_procurement, sub_procurement_method)
+    if required_sa is not None and calculated_items is None:
+        if required_sa not in approved_sa_types:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Approved {required_sa.upper()} supporting approval is mandatory for {mode_of_procurement} procurement.",
+            )
+
     if calculated_items is not None:
         # Structured submission uploads documents while the record is still a draft.
         if not body.get("draft_id"):
@@ -735,22 +858,38 @@ async def create_aa(
         existing_draft = await db.get(AdministrativeApproval, body.get("draft_id"))
         if not existing_draft or not existing_draft.basis_of_estimation_path:
             raise HTTPException(status_code=422, detail="Basis of Estimation supporting document is required before submission.")
-        needs_sub_method = mode_of_procurement in ("PAC", "Limited Tender Enquiry", "Nomination", "Global Tender Enquiry", "Direct Purchase (GFR 154)", "Committee purchase (GFR 155)")
-        outside_gem_required = body.get("sub_procurement_method") == "outside_gem" if needs_sub_method else mode_of_procurement != "GeM"
+        canonical_mode = canonicalize_procurement_mode(mode_of_procurement)
+        needs_sub_method = canonical_mode in ("Proprietary Purchase", "Limited Tender", "Nomination", "Global Tender Enquiry", "Direct Purchase", "LPC")
+        outside_gem_required = body.get("sub_procurement_method") == "outside_gem" if needs_sub_method else canonical_mode != "GeM"
         if outside_gem_required and not existing_draft.gem_non_availability_path:
             raise HTTPException(status_code=422, detail="GeM Non-Availability report is required for this procurement mode.")
         authority_required = (
             body.get("sub_procurement_method") == "cppp"
-            or (needs_sub_method and body.get("sub_procurement_method") == "outside_gem" and mode_of_procurement in ("PAC", "Nomination", "Committee purchase (GFR 155)", "Direct Purchase (GFR 154)", "Global Tender Enquiry"))
-            or (needs_sub_method and body.get("sub_procurement_method") == "gem" and mode_of_procurement in ("PAC", "Nomination"))
-            or (not needs_sub_method and mode_of_procurement in ("PAC", "Nomination", "Committee purchase (GFR 155)", "Direct Purchase (GFR 154)"))
+            or required_sa is not None
+            or (canonical_mode == "Direct Purchase" and body.get("sub_procurement_method") != "gem")
         )
-        has_approved_sa_authority = bool(approved_sa_types & {"pac", "nomination", "lpc", "gte"})
-        if authority_required and not existing_draft.authority_approval_path and not has_approved_sa_authority:
+        if required_sa is not None:
+            has_matching_sa = required_sa in approved_sa_types
+            # An unrelated supporting form must never satisfy a mandatory supporting approval.
+            if not has_matching_sa and (linked_sas or not existing_draft.authority_approval_path):
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Approved {required_sa.upper()} supporting approval is mandatory for {mode_of_procurement} procurement.",
+                )
+        elif authority_required and not existing_draft.authority_approval_path and not (approved_sa_types & {"pac", "nomination", "lpc", "gte"}):
             raise HTTPException(status_code=422, detail="Competent authority approval or CPPP NIT document is required.")
-        pac_required = mode_of_procurement == "PAC" and (not needs_sub_method or body.get("sub_procurement_method") == "outside_gem")
+        pac_required = canonical_mode == "Proprietary Purchase" and (not needs_sub_method or body.get("sub_procurement_method") == "outside_gem")
         if pac_required and "pac" not in approved_sa_types and (not existing_draft.pac_dept_cert_path or not existing_draft.pac_vendor_cert_path):
             raise HTTPException(status_code=422, detail="Department and vendor PAC certificates are required.")
+
+    # Persist institutional rule version metadata for auditability and historical preservation
+    resolved_rule_meta = {}
+    if canonicalize_procurement_mode(mode_of_procurement) in _INSTITUTIONAL_CANONICAL_MODES:
+        resolved_rule_meta = {
+            "rule_version": RULE_VERSION,
+            "canonical_procurement_mode": canonicalize_procurement_mode(mode_of_procurement),
+            "approver_sequence": [s.user_group for s in steps],
+        }
 
     # Create the AdministrativeApproval request
     draft_id = body.get("draft_id")
@@ -776,7 +915,7 @@ async def create_aa(
         aa.generic_specification_declaration = generic_specification_declaration
         aa.sub_procurement_method = sub_procurement_method
         aa.item_details = calculated_items
-        aa.form_details = {**(aa.form_details or {}), **form_details, "document_metadata": (aa.form_details or {}).get("document_metadata", {})} if calculated_items is not None else None
+        aa.form_details = {**(aa.form_details or {}), **form_details, **resolved_rule_meta, "document_metadata": (aa.form_details or {}).get("document_metadata", {})} if calculated_items is not None else (resolved_rule_meta or None)
         aa.laboratory_office = form_details.get("laboratory_office") if calculated_items is not None else None
         aa.nature_of_item = body.get("nature_of_item") if calculated_items is not None else None
         aa.bog_resolution_number = body.get("bog_resolution_number") if calculated_items is not None and total_cost > 6_000_000 else None
@@ -804,7 +943,7 @@ async def create_aa(
         generic_specification_declaration=generic_specification_declaration,
         sub_procurement_method=sub_procurement_method,
         item_details=calculated_items,
-        form_details={**form_details, "document_metadata": {}} if calculated_items is not None else None,
+        form_details=({**form_details, **resolved_rule_meta, "document_metadata": {}} if calculated_items is not None else (resolved_rule_meta or None)),
         laboratory_office=(form_details.get("laboratory_office") if calculated_items is not None else None),
         nature_of_item=(body.get("nature_of_item") if calculated_items is not None else None),
         bog_resolution_number=(body.get("bog_resolution_number") if calculated_items is not None and total_cost > 6_000_000 else None),
@@ -1260,6 +1399,7 @@ async def action_aa(
         .options(
             selectinload(AdministrativeApproval.pi).selectinload(User.department),
             selectinload(AdministrativeApproval.budget_file).selectinload(BudgetMaster.financial_year),
+            selectinload(AdministrativeApproval.budget_file).selectinload(BudgetMaster.department),
             selectinload(AdministrativeApproval.history)
         )
         .where(AdministrativeApproval.id == aa_id)
@@ -1276,7 +1416,7 @@ async def action_aa(
     )
     aa_history = history_res.scalars().all()
         
-    # Validate authorization based on status and pending_with using database configured steps
+    # Validate authorization based on status and pending_with using institutional rules (or legacy/custom workflows)
     source_of_fund_id = None
     if aa.budget_file and aa.budget_file.source_of_fund:
         from app.models.budget import SourceOfFund
@@ -1284,8 +1424,25 @@ async def action_aa(
             select(SourceOfFund.id).where(SourceOfFund.name == aa.budget_file.source_of_fund)
         )
         source_of_fund_id = sof_res.scalar_one_or_none()
-        
-    steps = await _get_aa_workflow_steps(db, aa.total_cost, aa.mode_of_procurement, source_of_fund_id)
+
+    dept_name = (
+        aa.budget_file.department.name
+        if aa.budget_file and aa.budget_file.department
+        else (aa.pi.department.name if aa.pi and aa.pi.department else None)
+    )
+    try:
+        steps = await _resolve_aa_steps_for_request(
+            db,
+            aa.total_cost,
+            aa.mode_of_procurement,
+            aa.budget_file,
+            form_details=aa.form_details,
+            dept_name=dept_name,
+            aa_history=aa_history,
+            source_of_fund_id=source_of_fund_id,
+        )
+    except UnresolvedPolicyError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
     if not steps:
         raise HTTPException(status_code=422, detail="No Administrative Approval workflow configured. Please configure one in Admin Settings → Workflows.")
 
@@ -1371,6 +1528,10 @@ async def action_aa(
             first_role = first_step.user_group
             aa.status = f"Submitted to {first_role}"
             aa.pending_with = first_step.user_group
+            assigned = await resolve_authority_user(db, first_role, aa.pi.department_id if aa.pi else user.department_id)
+            if not assigned:
+                raise HTTPException(status_code=409, detail=f"No active authority is configured for {first_role}.")
+            aa.assigned_authority_id = assigned.id
             
             # Notify group
             await notify_group(
@@ -1384,6 +1545,7 @@ async def action_aa(
         else:
             aa.status = "Administrative Approval Granted"
             aa.pending_with = None
+            aa.assigned_authority_id = None
             aa.approved_at = datetime.now()
             # Generate AA number
             dept_code = aa.pi.department.short_code if aa.pi.department else "GEN"
@@ -1590,43 +1752,9 @@ async def action_aa(
         current_step = steps[current_idx]
         req_group = current_step.user_group.lower()
         
-        # Check authorization
+        # Check authorization using strict role matching (Dean R&C != Dean P&D, Registrar != Director)
         def is_user_in_group(u: User, target_group: str) -> bool:
-            if not u.role:
-                return False
-            tg = target_group.lower().strip()
-            u_group = (u.role.group_key or "").lower().strip()
-            u_value = (u.role.value or "").lower().strip()
-            u_name = (u.role.name or "").lower().strip()
-            
-            def normalize(s):
-                return "".join(c for c in s if c.isalnum())
-                
-            tg_norm = normalize(tg)
-            u_group_norm = normalize(u_group)
-            u_value_norm = normalize(u_value)
-            u_name_norm = normalize(u_name)
-            
-            if tg == u_group or tg == u_value or tg == u_name:
-                return True
-            if tg_norm == u_group_norm or tg_norm == u_value_norm or tg_norm == u_name_norm:
-                return True
-                
-            if "dean" in tg_norm:
-                if "associate" in tg_norm or "adpd" in tg_norm:
-                    return "associate" in u_name_norm or "adpd" in u_value_norm or "adpd" in u_name_norm
-                else:
-                    if "associate" in u_name_norm or "adpd" in u_value_norm:
-                        return False
-                    return "dean" in u_group_norm or "dean" in u_value_norm or "dean" in u_name_norm
-            if "director" in tg_norm or "apex" in tg_norm:
-                return "director" in u_group_norm or "director" in u_value_norm or "director" in u_name_norm or "apex" in u_group_norm or "apex" in u_value_norm or "apex" in u_name_norm
-            if "hod" in tg_norm:
-                return "hod" in u_group_norm or "hod" in u_value_norm or "hod" in u_name_norm
-            if tg_norm == "ia" or "auditor" in tg_norm:
-                return "auditor" in u_group_norm or "auditor" in u_value_norm or "auditor" in u_name_norm or "ia" in u_group_norm or "ia" in u_value_norm or "ia" in u_name_norm
-                
-            return False
+            return _role_matches(u.role, target_group)
 
         if "hod" in req_group:
             if not is_user_in_group(user, req_group) or aa.pi.department_id != user.department_id:
@@ -1707,6 +1835,10 @@ async def action_aa(
                     next_role = next_step.user_group
                     aa.status = f"Pending with {next_role}"
                     aa.pending_with = next_role
+                    assigned = await resolve_authority_user(db, next_role, aa.pi.department_id if aa.pi else None)
+                    if not assigned:
+                        raise HTTPException(status_code=409, detail=f"No active authority is configured for {next_role}.")
+                    aa.assigned_authority_id = assigned.id
                     hist_status = "Approved"
                     await notify_group(
                         db,
@@ -1719,6 +1851,7 @@ async def action_aa(
                 else:
                     aa.status = "Administrative Approval Granted"
                     aa.pending_with = None
+                    aa.assigned_authority_id = None
                     aa.approved_at = datetime.now()
                     dept_code = aa.pi.department.short_code if aa.pi.department else "GEN"
                     fy_label = aa.budget_file.financial_year.label
@@ -1750,6 +1883,10 @@ async def action_aa(
                     next_role = next_step.user_group
                     aa.status = f"Pending with {next_role}"
                     aa.pending_with = next_role
+                    assigned = await resolve_authority_user(db, next_role, aa.pi.department_id if aa.pi else None)
+                    if not assigned:
+                        raise HTTPException(status_code=409, detail=f"No active authority is configured for {next_role}.")
+                    aa.assigned_authority_id = assigned.id
                     hist_status = "Approved"
                     
                     # Notify next role group
@@ -1764,6 +1901,7 @@ async def action_aa(
                 else:
                     aa.status = "Administrative Approval Granted"
                     aa.pending_with = None
+                    aa.assigned_authority_id = None
                     aa.approved_at = datetime.now()
                     
                     # Generate unique Administrative Approval Number
@@ -1797,6 +1935,7 @@ async def action_aa(
                 if prev_role == "PI":
                     aa.status = "Returned to PI"
                     aa.pending_with = "PI"
+                    aa.assigned_authority_id = aa.pi_id
                     hist_status = "Returned"
                     await send_notification(
                         db,
@@ -1825,6 +1964,7 @@ async def action_aa(
                         select(AdministrativeApprovalNominee).where(and_(AdministrativeApprovalNominee.approval_id == aa.id, AdministrativeApprovalNominee.step_order == nom_order))
                     )
                     nom_obj = nom_res.scalar_one_or_none()
+                    aa.assigned_authority_id = nom_obj.nominee_id if nom_obj else None
                     if nom_obj:
                         await send_notification(
                             db,
@@ -1836,6 +1976,8 @@ async def action_aa(
                 else:
                     aa.status = f"Returned to {prev_role}"
                     aa.pending_with = prev_role
+                    assigned = await resolve_authority_user(db, prev_role, aa.pi.department_id if aa.pi else None)
+                    aa.assigned_authority_id = assigned.id if assigned else None
                     hist_status = "Returned"
                     await notify_group(
                         db,
@@ -1848,6 +1990,7 @@ async def action_aa(
             else:
                 aa.status = "Returned to PI"
                 aa.pending_with = "PI"
+                aa.assigned_authority_id = aa.pi_id
                 hist_status = "Returned"
                 await send_notification(
                     db,
@@ -1860,6 +2003,7 @@ async def action_aa(
         elif action == "Reject":
             aa.status = "Rejected"
             aa.pending_with = None
+            aa.assigned_authority_id = None
             hist_status = "Rejected"
             
             await send_notification(
@@ -1904,7 +2048,12 @@ async def action_aa(
         aa.assigned_authority_id = aa.pi_id if aa.pending_with == "PI" else None
     
     await db.commit()
-    return {"message": f"Request {hist_status.lower()} successfully.", "status": aa.status, "aa_number": aa.aa_number}
+    return {
+        "message": f"Request {hist_status.lower()} successfully.",
+        "status": aa.status,
+        "pending_with": aa.pending_with,
+        "aa_number": aa.aa_number,
+    }
 
 
 @router.get("/{aa_id}/attachments/{doc_type}")

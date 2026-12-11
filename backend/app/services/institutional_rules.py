@@ -122,9 +122,11 @@ def resolve_fund_authority(
         )
 
     # 2. Research & Consultancy (R&C)
-    if any(k in sof for k in ("r&c", "research", "consultancy", "seed", "pmrf")) or (
+    # Only R&C-funded purchases or explicit project codes route to Dean R&C.
+    # CAPEX/REVEX purchases with purchase_type/nature="Research" must NOT route to Dean R&C.
+    if any(k in sof for k in ("r&c", "research", "consultancy", "seed", "pmrf", "project")) or (
         project_code and project_code.strip()
-    ) or ptype == "research":
+    ):
         return FundAuthorityResolution(
             fund_category="RND",
             is_student_fund=False,
@@ -149,8 +151,8 @@ def resolve_fund_authority(
             stores_rep_high=ROLE_DR_SP,
         )
 
-    # 4. Institute Planning & Development (CAPEX OH-35, REVEX OH-31, Hostel fund)
-    if any(k in sof for k in ("oh-35", "oh-31", "capex", "revex", "hostel", "institute")):
+    # 4. Institute Planning & Development (CAPEX OH-35, REVEX OH-31, OPEX, Hostel fund)
+    if any(k in sof for k in ("oh-35", "oh-31", "capex", "revex", "opex", "hostel", "institute")):
         return FundAuthorityResolution(
             fund_category="INSTITUTE_PLANNING",
             is_student_fund=False,
@@ -305,18 +307,98 @@ def resolve_financial_sanction_rules(
     )
 
 
+def canonicalize_procurement_mode(procurement_mode: Optional[str]) -> str:
+    """Map UI/legacy procurement labels to canonical procurement mode identities without collapsing LPC/PAC/Nomination/GTE."""
+    mode = _norm(procurement_mode)
+    if "gfr 154" in mode or mode == "direct purchase":
+        return MODE_DIRECT
+    if "gfr 155" in mode or "committee purchase" in mode or mode == "lpc":
+        return MODE_LPC
+    if "pac" in mode or "proprietary" in mode:
+        return MODE_PAC
+    if "nomination" in mode:
+        return MODE_NOMINATION
+    if "limited tender" in mode:
+        return MODE_LTE
+    if "global tender" in mode or mode == "gte":
+        return MODE_GTE
+    if "cppp" in mode:
+        return MODE_CPPP
+    if "gem" in mode:
+        return MODE_GEM
+    return (procurement_mode or "").strip()
+
+
+def required_supporting_form_type(
+    procurement_mode: Optional[str],
+    sub_procurement_method: Optional[str] = None,
+) -> Optional[str]:
+    """Return the mandatory supporting approval form_type ('pac', 'nomination', 'lpc', 'gte') for a procurement mode."""
+    canonical = canonicalize_procurement_mode(procurement_mode)
+    if canonical == MODE_PAC:
+        return "pac"
+    if canonical == MODE_NOMINATION:
+        return "nomination"
+    if canonical == MODE_LPC:
+        return "lpc"
+    if canonical == MODE_GTE:
+        return "gte"
+    return None
+
+
+def resolve_supporting_approval_rules(
+    form_type: str,
+    estimated_amount: float | Decimal,
+    procurement_mode: str,
+    fund_authority: FundAuthorityResolution,
+) -> List[str]:
+    """Resolve the exact authority sequence for a supporting approval form per Forms1.zip."""
+    ft = _norm(form_type)
+    amt = Decimal(str(estimated_amount))
+    canonical_mode = canonicalize_procurement_mode(procurement_mode)
+    is_gem = canonical_mode == MODE_GEM
+    low_limit = THRESHOLD_2L if is_gem else THRESHOLD_1L
+    mid_limit = THRESHOLD_5L if fund_authority.is_student_fund else THRESHOLD_10L
+
+    if ft == "specifications":
+        seq = [ROLE_HOD]
+        if amt > low_limit:
+            seq.append("Nominee 1")
+        if amt > mid_limit:
+            seq.append("Nominee 2")
+        if amt > THRESHOLD_30L:
+            seq.append("Director Nominee")
+        return seq
+
+    if ft == "pac":
+        # Form - Approval for PAC.docx: HoD -> Dean(P&D)/Dean(R&C) (or high-value recommenders) -> Director
+        if amt > mid_limit:
+            recommenders = list(fund_authority.high_value_recommenders)
+        else:
+            rec = ROLE_DEAN_RC if fund_authority.fund_category == "RND" else ROLE_DEAN_PD
+            recommenders = [rec]
+        return [ROLE_HOD, *recommenders, ROLE_DIRECTOR]
+
+    # LPC and Nomination: HoD -> fund-specific middle/high-value recommenders -> Director
+    if amt > mid_limit:
+        recommenders = list(fund_authority.high_value_recommenders)
+    else:
+        recommenders = [fund_authority.middle_approver_role]
+    return [ROLE_HOD, *recommenders, ROLE_DIRECTOR]
+
+
 def validate_procurement_eligibility(
     estimated_amount: float | Decimal,
     procurement_mode: str,
 ) -> None:
     """Enforce distinct procurement eligibility rules (separate from AA thresholds)."""
     amt = Decimal(str(estimated_amount))
-    mode = _norm(procurement_mode)
-    if mode == "direct purchase" and amt > THRESHOLD_GFR154:
+    canonical = canonicalize_procurement_mode(procurement_mode)
+    if canonical == MODE_DIRECT and amt > THRESHOLD_GFR154:
         raise ValueError(
             f"Direct Purchase (GFR 154) is only eligible up to Rs. {THRESHOLD_GFR154:,.0f}."
         )
-    if mode in ("global tender enquiry", "gte"):
+    if canonical == MODE_GTE:
         raise UnresolvedPolicyError(
             "Global Tender Enquiry (GTE) institutional eligibility and authority rules are not yet configured."
         )

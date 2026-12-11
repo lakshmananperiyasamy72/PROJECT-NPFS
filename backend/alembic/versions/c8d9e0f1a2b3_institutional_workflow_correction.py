@@ -15,22 +15,32 @@ depends_on = None
 
 
 def upgrade() -> None:
-    # 1. Ensure distinct institutional roles exist
-    for role_name in ("Dean R&C", "Dean SW", "Registrar"):
+    # 1. Ensure distinct institutional roles exist (with required value and group_key columns)
+    for role_name, role_val, group_key in (
+        ("Dean R&C", "dean_rc", "dean_approver"),
+        ("Dean SW", "dean_sw", "dean_approver"),
+        ("Registrar", "registrar", "apex_approver"),
+    ):
         op.execute(
             sa.text(
-                "INSERT INTO role_managers (name) "
-                "SELECT :name WHERE NOT EXISTS (SELECT 1 FROM role_managers WHERE name = :name)"
-            ).bindparams(name=role_name)
+                "INSERT INTO role_managers (name, value, group_key) "
+                "SELECT :name, :value, :group_key "
+                "WHERE NOT EXISTS (SELECT 1 FROM role_managers WHERE value = :value OR name = :name)"
+            ).bindparams(name=role_name, value=role_val, group_key=group_key)
         )
 
-    # 2. Ensure all 8 procurement modes exist independently
-    for proc_name in ("LPC", "Nomination", "Global Tender Enquiry"):
+    # 2. Ensure all 8 procurement modes exist independently (matching ProcurementManager ORM columns)
+    for proc_name, proc_desc in (
+        ("LPC", "Local Purchase Committee (GFR 155)"),
+        ("Nomination", "Single Source Selection by Nomination (GFR 194)"),
+        ("Global Tender Enquiry", "Global Tender Enquiry (GTE)"),
+    ):
         op.execute(
             sa.text(
-                "INSERT INTO procurement_managers (name, is_active, created_at) "
-                "SELECT :name, true, NOW() WHERE NOT EXISTS (SELECT 1 FROM procurement_managers WHERE name = :name)"
-            ).bindparams(name=proc_name)
+                "INSERT INTO procurement_managers (name, description) "
+                "SELECT :name, :description "
+                "WHERE NOT EXISTS (SELECT 1 FROM procurement_managers WHERE name = :name)"
+            ).bindparams(name=proc_name, description=proc_desc)
         )
 
     # 3. Ensure canonical SourceOfFund entries exist

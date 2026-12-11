@@ -60,7 +60,7 @@ class AdministrativeApproval(Base):
     
     # Relationships
     budget_file: Mapped["BudgetMaster"] = relationship("BudgetMaster")
-    pi: Mapped["User"] = relationship("User")
+    pi: Mapped["User"] = relationship("User", foreign_keys=[pi_id])
     assigned_authority: Mapped[Optional["User"]] = relationship("User", foreign_keys=[assigned_authority_id])
     history: Mapped[List["AdministrativeApprovalHistory"]] = relationship(
         "AdministrativeApprovalHistory", back_populates="approval", cascade="all, delete-orphan"

@@ -25,7 +25,18 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    bind = op.get_bind()
+    inspector = sa.inspect(bind)
     for table in ("supporting_approvals", "administrative_approvals"):
-        op.drop_constraint(f"fk_{table}_assigned_authority_id_users", table, type_="foreignkey")
-        op.drop_index(f"ix_{table}_assigned_authority_id", table_name=table)
-        op.drop_column(table, "assigned_authority_id")
+        if table not in inspector.get_table_names():
+            continue
+        for fk in inspector.get_foreign_keys(table):
+            if fk.get("constrained_columns") == ["assigned_authority_id"] and fk.get("name"):
+                op.drop_constraint(fk["name"], table, type_="foreignkey")
+        indexes = {idx["name"] for idx in inspector.get_indexes(table)}
+        idx_name = f"ix_{table}_assigned_authority_id"
+        if idx_name in indexes:
+            op.drop_index(idx_name, table_name=table)
+        columns = {column["name"] for column in inspector.get_columns(table)}
+        if "assigned_authority_id" in columns:
+            op.drop_column(table, "assigned_authority_id")
