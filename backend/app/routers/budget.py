@@ -10,10 +10,12 @@ from app.core.deps import get_current_user, require_own_department
 from app.models.user import User, RoleManager, Department
 from app.models.budget import BudgetMaster, BudgetReallocation, FinancialYear, ProcurementManager
 from app.services.demo_filter import synthetic_budget_exclusion_clause
+from app.services.file_number_service import normalize_fund_token
 from app.services.fund_ownership import (
     authority_key,
     authorized_fund_names,
     fund_name_matches,
+    registrar_can_access_budget,
 )
 
 router = APIRouter(prefix="/api/budget", tags=["budget"])
@@ -127,6 +129,7 @@ async def get_budget_files(db: AsyncSession = Depends(get_db), user: User = Depe
         entries = [
             b for b in entries
             if any(fund_name_matches(name, b.source_of_fund) for name in owned_funds)
+            and (key != "registrar" or registrar_can_access_budget(b))
         ]
 
     # Fetch one HOD per department for committee display
@@ -164,6 +167,8 @@ async def get_budget_files(db: AsyncSession = Depends(get_db), user: User = Depe
             "principal_investigator": b.principal_investigator,
             "project_due_date": b.project_due_date.isoformat() if b.project_due_date else None,
             "source_of_fund": b.source_of_fund,
+            "fund_code": normalize_fund_token(b.source_of_fund),
+            "purchase_classification": b.purchase_classification,
             "hod_name": hod_map.get(b.department_id),
             "expert1_id": b.expert1_id or (b.department.expert1_id if b.department else None),
             "expert1_name": b.expert1.name if b.expert1 else (b.department.expert1.name if b.department and b.department.expert1 else None),
@@ -257,6 +262,7 @@ async def budget_overview(db: AsyncSession = Depends(get_db), user: User = Depen
         entries = [
             b for b in entries
             if any(fund_name_matches(name, b.source_of_fund) for name in owned_funds)
+            and (key != "registrar" or registrar_can_access_budget(b))
         ]
     total = sum(b.total_allocation for b in entries)
     locked = sum((b.committed_amount or 0.0) for b in entries)

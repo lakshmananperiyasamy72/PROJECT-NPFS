@@ -442,6 +442,11 @@ export const BudgetPage: React.FC = () => {
                                 REALLOCATED
                               </span>
                             )}
+                            {b.purchase_classification && (
+                              <span className="px-1.5 py-0.5 bg-slate-100 border border-slate-300 text-slate-700 text-[9px] rounded-full font-semibold uppercase tracking-wide">
+                                {b.purchase_classification}
+                              </span>
+                            )}
                           </div>
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="text-[10px] text-slate-400 font-normal">ID: {b.id}</span>
@@ -968,7 +973,7 @@ export const BudgetPage: React.FC = () => {
                   <div className="text-right">
                     <span className="text-[10px] font-bold text-emerald-700 uppercase tracking-wider block">Target Rolling Sequence</span>
                     <span className="font-mono text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded uppercase tracking-wide">
-                      {selectedBudgetForAllocation.file_no.replace(/^TEMP\//i, 'NITT/')}
+                      NITT/F.NO.&lt;SEQ&gt;/{selectedBudgetForAllocation.fund_code || selectedBudgetForAllocation.source_of_fund} (Assigned on approval)
                     </span>
                   </div>
                 </div>

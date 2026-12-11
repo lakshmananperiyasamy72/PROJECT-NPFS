@@ -424,7 +424,6 @@ const activeStageObj = STAGES.find(s => s.key === selectedStageKey);
                       {pr.items
                         .filter((item: any) => item.budget_file?.file_no?.toUpperCase().startsWith('TEMP'))
                         .map((item: any, i: number) => {
-                          const permanentNum = item.budget_file.file_no.replace(/^TEMP\//i, 'NITT/');
                           return (
                             <div key={i} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs bg-white border border-amber-200/80 p-3 rounded-lg shadow-sm">
                               <div className="flex items-center gap-2">
@@ -435,7 +434,7 @@ const activeStageObj = STAGES.find(s => s.key === selectedStageKey);
                               </div>
                               <div className="flex items-center gap-3 justify-between sm:justify-end">
                                 <span className="text-[10px] text-slate-400">
-                                  Will auto-roll to: <code className="font-mono bg-slate-100 px-1 py-0.5 rounded font-bold text-slate-700">{permanentNum}</code>
+                                  Permanent <code className="font-mono bg-slate-100 px-1 py-0.5 rounded font-bold text-slate-700">NITT/F.NO.&lt;SEQ&gt;</code> assigned on allocation
                                 </span>
                               </div>
                             </div>

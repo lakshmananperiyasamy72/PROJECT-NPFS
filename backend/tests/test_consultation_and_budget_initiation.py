@@ -65,7 +65,7 @@ async def test_budget_categories_and_auto_roll(db_session):
         db=db_session,
         _=admin
     )
-    expected_no = f"NITT/F.No.0001/SPECIAL_FUNDS/{fy.label.upper()}/{dept.short_code.upper()}"
+    expected_no = f"NITT/F.NO.0001/SPECIAL_FUNDS/{fy.label.upper()}/{dept.short_code.upper()}"
     assert file_res["file_no"] == expected_no
 
     # 4. Create budget with this file number
@@ -89,7 +89,7 @@ async def test_budget_categories_and_auto_roll(db_session):
         db=db_session,
         _=admin
     )
-    expected_next_no = f"NITT/F.No.0002/SPECIAL_FUNDS/{fy.label.upper()}/{dept.short_code.upper()}"
+    expected_next_no = f"NITT/F.NO.0002/SPECIAL_FUNDS/{fy.label.upper()}/{dept.short_code.upper()}"
     assert next_file_res["file_no"] == expected_next_no
 
 

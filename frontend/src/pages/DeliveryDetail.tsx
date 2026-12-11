@@ -161,8 +161,16 @@ export const DeliveryDetailPage: React.FC = () => {
                   {delivery.status.replace('_', ' ')}
                 </span>
               </h1>
-              <p className="page-subtitle flex items-center gap-3">
-                <span>PO Ref: #{delivery.po_id}</span>
+              <p className="page-subtitle flex items-center gap-3 flex-wrap">
+                <span>PO Ref: {delivery.purchase_request?.po_number || `#${delivery.po_id}`}</span>
+                {delivery.purchase_request?.file_no && (
+                  <>
+                    <span className="text-slate-300">•</span>
+                    <span className="font-mono bg-blue-50 text-[#1a3a6b] border border-blue-200 px-1.5 py-0.5 rounded font-bold text-[10px]">
+                      File No: {delivery.purchase_request.budget_file_nos?.join(', ') || delivery.purchase_request.file_no}
+                    </span>
+                  </>
+                )}
                 {delivery.gin_number && (
                   <>
                     <span className="text-slate-300">•</span>

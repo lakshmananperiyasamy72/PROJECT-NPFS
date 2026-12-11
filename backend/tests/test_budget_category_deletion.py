@@ -77,7 +77,7 @@ async def test_budget_category_deletion_flow(db_session):
         "category": "computer",
         "unit_cost": 10000.0,
         "quantity": 2,
-        "file_no": f"NITT/F.No.0001/DEANSPEC/{fy.label.upper()}/{dept.short_code.upper()}"
+        "file_no": "AUTO"
     }, db_session, _=admin)
 
     # 6. Admin tries to delete the category while in use -> Should fail (400 Bad Request)

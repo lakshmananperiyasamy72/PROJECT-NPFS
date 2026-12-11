@@ -128,6 +128,9 @@ export const AssetDetailPage: React.FC = () => {
             <div>
               <p className="text-sm text-slate-500 mb-1 flex items-center gap-1"><Shield size={16} /> Funding Source</p>
               <p className="font-semibold capitalize">{asset.fund_source?.replace('_', ' ') || 'N/A'}</p>
+              {asset.budget_file_no && (
+                <p className="text-xs font-mono text-slate-500 mt-0.5">{asset.budget_file_no}</p>
+              )}
             </div>
             <div>
               <p className="text-sm text-slate-500 mb-1 flex items-center gap-1"><UserIcon size={16} /> Custodian Name</p>

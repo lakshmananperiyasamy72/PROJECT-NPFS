@@ -260,7 +260,10 @@ export const AdministrativeApprovalDetailPage: React.FC = () => {
             <div>
               <h4 className="text-sm font-bold">Administrative Approval Granted</h4>
               <p className="text-xs text-emerald-600 font-medium mt-0.5">
-                {approverLabel} has approved the procurement request. Standard file number allocated: <span className="font-mono font-bold">{aa.aa_number}</span>
+                {approverLabel} has approved the procurement request. AA Reference: <span className="font-mono font-bold">{aa.aa_number}</span>
+                {aa.budget_info?.file_no && aa.budget_info.file_no !== '-' ? (
+                  <> · Budget File: <span className="font-mono font-bold">{aa.budget_info.file_no}</span></>
+                ) : null}
               </p>
             </div>
           </div>

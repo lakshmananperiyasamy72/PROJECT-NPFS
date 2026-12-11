@@ -535,11 +535,19 @@ export const DashboardPage: React.FC = () => {
         return;
       }
 
+      const roleVal = (user?.role?.value || '').toLowerCase();
+      const pwLower = (aa.pending_with || '').toLowerCase();
       const isPendingHOD = (aa.pending_with === 'HOD' && isRole('hod') && aa.pi_department_id === user?.department_id) || (aa.pending_with === 'HOD' && isRole('admin'));
-      const isPendingADPD = aa.pending_with === 'ADPD' && (isRole('verifier_general') || user?.role?.value === 'adpd' || isRole('admin'));
-      const isPendingDean = aa.pending_with === 'Dean' && (isRole('dean_approver') || user?.role?.value === 'dean_pd' || isRole('admin'));
-      const isPendingIA = (aa.pending_with === 'IA' || aa.pending_with?.toLowerCase().includes('audit')) && (user?.role?.value === 'ia' || user?.role?.value === 'internal_auditor' || user?.role?.group_key === 'internal_audit' || user?.role?.group_key === 'auditor' || isRole('admin'));
-      const isPendingDirector = aa.pending_with === 'Director' && (isRole('apex_approver') || user?.role?.value === 'director' || isRole('admin'));
+      const isPendingADPD = aa.pending_with === 'ADPD' && (isRole('verifier_general') || roleVal === 'adpd' || isRole('admin'));
+      const isPendingDean = (
+        (pwLower === 'dean' && (isRole('dean_approver') || isRole('admin'))) ||
+        (pwLower === 'dean p&d' && (roleVal === 'dean_pd' || isRole('admin'))) ||
+        (pwLower === 'dean r&c' && (roleVal === 'dean_rc' || isRole('admin'))) ||
+        (pwLower === 'dean sw' && (roleVal === 'dean_sw' || isRole('admin'))) ||
+        (pwLower === 'registrar' && (roleVal === 'registrar' || isRole('admin')))
+      );
+      const isPendingIA = (aa.pending_with === 'IA' || pwLower.includes('audit')) && (roleVal === 'ia' || roleVal === 'internal_auditor' || user?.role?.group_key === 'internal_audit' || user?.role?.group_key === 'auditor' || isRole('admin'));
+      const isPendingDirector = aa.pending_with === 'Director' && (roleVal === 'director' || isRole('admin'));
       const isPendingPI = (aa.pending_with === 'PI' || aa.status === 'Returned' || aa.status?.toLowerCase().includes('returned')) && aa.pi_id === user?.id;
 
       // Also check if user is a nominee with pending status

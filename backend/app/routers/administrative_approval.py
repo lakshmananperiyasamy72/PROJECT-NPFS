@@ -223,6 +223,7 @@ async def _resolve_aa_steps_for_request(
                 nature_of_requirement=(form_details or {}).get("nature_of_requirement"),
                 department_name=dept_name,
                 project_code=budget_file.project_code if budget_file else None,
+                purchase_classification=budget_file.purchase_classification if budget_file else None,
             )
             aa_rule = resolve_aa_rules(total_cost, canonical_mode, fund_auth)
             return [
@@ -511,6 +512,11 @@ async def save_aa_draft(
         form_details=draft_form_details,
         laboratory_office=body.get("laboratory_office"),
         nature_of_item=body.get("nature_of_item"),
+        purchase_classification=(
+            body.get("purchase_classification")
+            or draft_form_details.get("nature_of_requirement")
+            or budget.purchase_classification
+        ),
         item_category=body.get("item_category"),
         stock_availability=body.get("stock_availability"),
         present_stock=body.get("present_stock"),
@@ -924,6 +930,11 @@ async def create_aa(
         aa.form_details = {**(aa.form_details or {}), **form_details, **resolved_rule_meta, "document_metadata": (aa.form_details or {}).get("document_metadata", {})} if calculated_items is not None else (resolved_rule_meta or None)
         aa.laboratory_office = form_details.get("laboratory_office") if calculated_items is not None else None
         aa.nature_of_item = body.get("nature_of_item") if calculated_items is not None else None
+        aa.purchase_classification = (
+            body.get("purchase_classification")
+            or (form_details or {}).get("nature_of_requirement")
+            or budget_file.purchase_classification
+        )
         aa.bog_resolution_number = body.get("bog_resolution_number") if calculated_items is not None and total_cost > 6_000_000 else None
         aa.fc_resolution_number = body.get("fc_resolution_number") if calculated_items is not None and total_cost > 6_000_000 else None
         aa.basis_of_estimation = body.get("basis_of_estimation") if calculated_items is not None else None
@@ -952,6 +963,11 @@ async def create_aa(
         form_details=({**form_details, **resolved_rule_meta, "document_metadata": {}} if calculated_items is not None else (resolved_rule_meta or None)),
         laboratory_office=(form_details.get("laboratory_office") if calculated_items is not None else None),
         nature_of_item=(body.get("nature_of_item") if calculated_items is not None else None),
+        purchase_classification=(
+            body.get("purchase_classification")
+            or (form_details or {}).get("nature_of_requirement")
+            or budget_file.purchase_classification
+        ),
         bog_resolution_number=(body.get("bog_resolution_number") if calculated_items is not None and total_cost > 6_000_000 else None),
         fc_resolution_number=(body.get("fc_resolution_number") if calculated_items is not None and total_cost > 6_000_000 else None),
         basis_of_estimation=(body.get("basis_of_estimation") if calculated_items is not None else None),
@@ -1027,7 +1043,7 @@ async def create_aa(
             aa.pending_with, 
             user.department_id, 
             "New Administrative Approval Request", 
-            f"A new Administrative Approval request REQ-{aa.id} has been submitted by {user.name} and is pending your action.",
+            f"A new Administrative Approval request REQ-{aa.id} (File No: {budget_file.file_no}) has been submitted by {user.name} and is pending your action.",
             f"/administrative-approvals/{aa.id}"
         )
         
@@ -1116,10 +1132,20 @@ async def list_aas(
                 assigned_to_user,
             )
             if patterns:
-                fund_scope = and_(
-                    or_(*[BudgetMaster.source_of_fund.ilike(p) for p in patterns]),
-                    unassigned_or_self,
+                fund_clause = or_(*[BudgetMaster.source_of_fund.ilike(p) for p in patterns])
+                is_admin_class = or_(
+                    BudgetMaster.purchase_classification.ilike("%administrative%"),
+                    BudgetMaster.purchase_classification.ilike("%office%"),
+                    AdministrativeApproval.purchase_classification.ilike("%administrative%"),
+                    AdministrativeApproval.purchase_classification.ilike("%office%"),
+                    BudgetMaster.source_of_fund.ilike("ADMINISTRATIVE%"),
                 )
+                if key == "registrar":
+                    fund_scope = and_(fund_clause, unassigned_or_self, is_admin_class)
+                elif key == "dean_pd":
+                    fund_scope = and_(fund_clause, unassigned_or_self, ~is_admin_class)
+                else:
+                    fund_scope = and_(fund_clause, unassigned_or_self)
                 query = query.where(or_(assigned_to_user, hist_exists, fund_scope))
             else:
                 query = query.where(or_(assigned_to_user, hist_exists))
@@ -1137,8 +1163,10 @@ async def list_aas(
         query = query.where(
             or_(
                 User.name.ilike(search_pattern),
+                BudgetMaster.file_no.ilike(search_pattern),
                 BudgetMaster.item_name.ilike(search_pattern),
                 BudgetMaster.source_of_fund.ilike(search_pattern),
+                AdministrativeApproval.aa_number.ilike(search_pattern),
                 AdministrativeApproval.status.ilike(search_pattern),
                 AdministrativeApproval.mode_of_procurement.ilike(search_pattern),
             )
@@ -1188,6 +1216,7 @@ async def list_aas(
           'form_details': aa.form_details or {},
           'laboratory_office': aa.laboratory_office,
           'nature_of_item': aa.nature_of_item,
+          'purchase_classification': aa.purchase_classification or aa.budget_file.purchase_classification,
           'basis_of_estimation': aa.basis_of_estimation,
           'estimated_amount': aa.estimated_amount,
           'bog_resolution_number': aa.bog_resolution_number,
@@ -1330,7 +1359,9 @@ async def get_aa_detail(
     return {
         "id": aa.id,
         "budget_file_id": aa.budget_file_id,
+        "file_no": aa.budget_file.file_no if aa.budget_file else "-",
         "aa_number": aa.aa_number or "-",
+        "purchase_classification": aa.purchase_classification or (aa.budget_file.purchase_classification if aa.budget_file else None),
         "status": aa.status,
         "pending_with": _resolve_pending_with(aa),
         "mode_of_procurement": aa.mode_of_procurement,
@@ -1376,6 +1407,7 @@ async def get_aa_detail(
             "department": aa.pi.department.name if aa.pi.department else "-",
             "department_id": aa.pi.department_id,
             "source_of_fund": aa.budget_file.source_of_fund,
+            "purchase_classification": aa.purchase_classification or aa.budget_file.purchase_classification,
             "project_code": aa.budget_file.project_code or "-",
             "financial_year": aa.budget_file.financial_year.label,
             "allocated_budget": aa.budget_file.total_allocation,

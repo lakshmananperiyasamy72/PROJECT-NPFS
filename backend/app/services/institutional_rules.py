@@ -102,11 +102,13 @@ def resolve_fund_authority(
     nature_of_requirement: Optional[str] = None,
     department_name: Optional[str] = None,
     project_code: Optional[str] = None,
+    purchase_classification: Optional[str] = None,
 ) -> FundAuthorityResolution:
     """Resolve fund-specific Dean/Registrar authority without silent fallbacks."""
     sof = _norm(source_of_fund)
     ptype = _norm(purchase_type)
     nature = _norm(nature_of_requirement)
+    classification = _norm(purchase_classification)
     dept = _norm(department_name)
 
     # 1. Student Welfare / Student Fund
@@ -137,9 +139,10 @@ def resolve_fund_authority(
             stores_rep_high=ROLE_DR_SP,
         )
 
-    # 3. Administrative sections / units (Office purchases or ADMINISTRATIVE fund)
+    # 3. Administrative sections / units (Office/Administrative classification or administrative department)
     if (
         any(k in sof for k in ("administrative", "admin"))
+        or any(k in classification for k in ("office", "administrative"))
         or any(k in nature for k in ("office", "administrative"))
         or any(k in dept for k in ("registrar", "admin", "establishment", "estate", "accounts"))
     ):

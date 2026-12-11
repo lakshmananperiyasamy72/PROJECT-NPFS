@@ -107,10 +107,11 @@ export const FormsDashboardPage: React.FC = () => {
   const filteredPrs = prs.filter((pr: any) => {
     const searchLower = searchTerm.toLowerCase();
     const icr = (pr.icr_number || '').toLowerCase();
+    const fileNo = (pr.file_no || (pr.budget_file_nos || []).join(' ')).toLowerCase();
     const idStr = String(pr.id);
     const initiator = (pr.initiator?.name || '').toLowerCase();
     const dept = (pr.initiator?.department?.name || 'Main Office').toLowerCase();
-    return icr.includes(searchLower) || idStr.includes(searchLower) || initiator.includes(searchLower) || dept.includes(searchLower);
+    return icr.includes(searchLower) || fileNo.includes(searchLower) || idStr.includes(searchLower) || initiator.includes(searchLower) || dept.includes(searchLower);
   });
 
 
@@ -267,7 +268,7 @@ export const FormsDashboardPage: React.FC = () => {
               >
                 {filteredPrs.map((pr: any) => (
                   <option key={pr.id} value={pr.id}>
-                    📄 {pr.icr_number || `#${pr.id}`} - {pr.initiator?.name || 'Initiator'} ({formatCurrency(pr.amount)})
+                    📄 {pr.icr_number || `#${pr.id}`}{pr.file_no ? ` · ${pr.file_no}` : ''} - {pr.initiator?.name || 'Initiator'} ({formatCurrency(pr.amount)})
                   </option>
                 ))}
               </select>

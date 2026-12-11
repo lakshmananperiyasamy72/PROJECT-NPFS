@@ -47,6 +47,7 @@ export const PRListPage: React.FC = () => {
               <thead>
                 <tr className="text-xs text-slate-500 border-b border-slate-200 bg-slate-50 uppercase tracking-wider">
                   <th className="text-left px-5 py-3 font-semibold">ICR Number</th>
+                  <th className="text-left px-5 py-3 font-semibold">Budget File No</th>
                   <th className="text-left px-5 py-3 font-semibold">Initiator</th>
                   <th className="text-left px-5 py-3 font-semibold">Category</th>
                   <th className="text-left px-5 py-3 font-semibold">Amount</th>
@@ -62,6 +63,9 @@ export const PRListPage: React.FC = () => {
                         {pr.icr_number || `#${pr.id}`}
                       </Link>
                     </td>
+                    <td className="px-5 py-3 font-mono text-xs text-slate-700">
+                      {pr.budget_file_nos?.length ? pr.budget_file_nos.join(', ') : (pr.file_no || '—')}
+                    </td>
                     <td className="px-5 py-3 text-slate-700">{pr.initiator?.name || '—'}</td>
                     <td className="px-5 py-3 text-slate-600">{pr.category?.title || '—'}</td>
                     <td className="px-5 py-3 text-slate-700 font-medium">{formatCurrency(pr.amount)}</td>
@@ -74,7 +78,7 @@ export const PRListPage: React.FC = () => {
                   </tr>
                 ))}
                 {prs.length === 0 && (
-                  <tr><td colSpan={6} className="text-center py-10 text-slate-500 text-sm font-medium">No purchase indents found.</td></tr>
+                  <tr><td colSpan={7} className="text-center py-10 text-slate-500 text-sm font-medium">No purchase indents found.</td></tr>
                 )}
               </tbody>
             </table>

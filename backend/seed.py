@@ -79,9 +79,12 @@ async def create_tables():
         await conn.execute(text("ALTER TABLE budget_master ADD COLUMN IF NOT EXISTS project_code VARCHAR(255);"))
         await conn.execute(text("ALTER TABLE budget_master ADD COLUMN IF NOT EXISTS principal_investigator VARCHAR(255);"))
         await conn.execute(text("ALTER TABLE budget_master ADD COLUMN IF NOT EXISTS project_due_date DATE;"))
+        await conn.execute(text("ALTER TABLE budget_master ADD COLUMN IF NOT EXISTS purchase_classification VARCHAR(64);"))
+        await conn.execute(text("ALTER TABLE source_of_funds ADD COLUMN IF NOT EXISTS code VARCHAR(32);"))
         await conn.execute(text("ALTER TABLE administrative_approvals ADD COLUMN IF NOT EXISTS quantity INTEGER NOT NULL DEFAULT 1;"))
         await conn.execute(text("ALTER TABLE administrative_approvals ADD COLUMN IF NOT EXISTS attachment_path VARCHAR(512);"))
         await conn.execute(text("ALTER TABLE administrative_approvals ADD COLUMN IF NOT EXISTS sub_procurement_method VARCHAR(20);"))
+        await conn.execute(text("ALTER TABLE administrative_approvals ADD COLUMN IF NOT EXISTS purchase_classification VARCHAR(64);"))
         await conn.execute(text("ALTER TABLE administrative_approvals ADD COLUMN IF NOT EXISTS assigned_authority_id INTEGER REFERENCES users(id) ON DELETE SET NULL;"))
         await conn.execute(text("ALTER TABLE supporting_approvals ADD COLUMN IF NOT EXISTS assigned_authority_id INTEGER REFERENCES users(id) ON DELETE SET NULL;"))
 
@@ -411,29 +414,39 @@ async def _ensure_institutional_roles_users_and_modes(db) -> None:
             )
     await db.flush()
 
-    fund_names = (
-        "CAPEX (OH-35)",
-        "REVEX (OH-31)",
-        "OPEX",
-        "IRG",
-        "R&C",
-        "STUDENT-WELFARE",
-        "ADMINISTRATIVE",
+    fund_specs = (
+        ("CAPEX (OH-35)", "CAPEX", True),
+        ("REVEX (OH-31)", "REVEX", True),
+        ("OPEX", "OPEX", True),
+        ("IRG", "IRG", True),
+        ("R&C", "R&C", True),
+        ("Student Welfare (SW)", "SW", True),
+        ("STUDENT-WELFARE", "SW", True),
+        ("SEED Grant", "SEED", True),
+        ("PMRF", "PMRF", True),
+        ("Hostel Fund", "HOSTEL", True),
+        ("ADMINISTRATIVE", "ADMINISTRATIVE", False),
     )
+    fund_names = tuple(name for name, _, _ in fund_specs)
     fund_res = await db.execute(select(SourceOfFund).where(SourceOfFund.name.in_(fund_names)))
     funds = {f.name: f for f in fund_res.scalars()}
-    for name in fund_names:
+    for name, code, active in fund_specs:
         if name not in funds:
-            fund = SourceOfFund(name=name, is_active=True)
+            fund = SourceOfFund(name=name, code=code, is_active=active)
             db.add(fund)
             await db.flush()
             funds[name] = fund
+        else:
+            if not funds[name].code:
+                funds[name].code = code
+            if name == "ADMINISTRATIVE":
+                funds[name].is_active = False
 
     ownership_matrix = (
         ("dean_pd", ("CAPEX (OH-35)", "REVEX (OH-31)", "OPEX", "IRG"), True, True, True),
-        ("dean_rc", ("R&C",), True, True, True),
-        ("dean_sw", ("STUDENT-WELFARE",), True, True, True),
-        ("registrar", ("ADMINISTRATIVE",), True, True, True),
+        ("dean_rc", ("R&C", "SEED Grant", "PMRF"), True, True, True),
+        ("dean_sw", ("Student Welfare (SW)", "STUDENT-WELFARE"), True, True, True),
+        ("registrar", ("CAPEX (OH-35)", "REVEX (OH-31)", "OPEX", "IRG", "ADMINISTRATIVE"), True, False, True),
         ("dean_budget", ("CAPEX (OH-35)", "REVEX (OH-31)", "OPEX", "IRG"), True, True, False),
     )
     for authority_key, owned_funds, can_allocate, can_reallocate, is_aa_authority in ownership_matrix:

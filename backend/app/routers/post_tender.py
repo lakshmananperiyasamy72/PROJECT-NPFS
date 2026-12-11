@@ -22,6 +22,7 @@ from app.models.purchase_request import (
     FinancialEvaluation,
     PurchaseRequestHistory,
     PurchaseRequest,
+    PurchaseRequestItem,
     RequestStatus,
     TechnicalEvaluation,
     PRReferral,
@@ -80,11 +81,26 @@ def money(value: Any, field: str = "amount") -> Decimal:
     return result
 
 
+def _pr_file_nos(pr: PurchaseRequest) -> list[str]:
+    file_nos: list[str] = []
+    if "items" in pr.__dict__ and pr.items:
+        for item in pr.items:
+            if "budget_file" in item.__dict__ and item.budget_file and item.budget_file.file_no:
+                if item.budget_file.file_no not in file_nos:
+                    file_nos.append(item.budget_file.file_no)
+    return file_nos
+
+
 def _source_snapshot(pr: PurchaseRequest) -> dict:
     fd = pr.form_data or {}
+    file_nos = _pr_file_nos(pr)
+    aa = pr.__dict__.get("administrative_approval")
     return {
         "purchase_request_id": pr.id,
         "icr_number": pr.icr_number,
+        "aa_number": aa.aa_number if aa else None,
+        "file_no": file_nos[0] if file_nos else None,
+        "budget_file_nos": file_nos,
         "tender_reference_number": pr.tender_reference_number,
         "department_id": pr.initiator.department_id if pr.initiator else None,
         "amount": str(money(pr.amount)),
@@ -137,7 +153,13 @@ def _event(form: PostTenderForm, user: User, event: str, remarks: str | None = N
 async def _get_pr(pr_id: int, db: AsyncSession, user: User) -> PurchaseRequest:
     result = await db.execute(
         select(PurchaseRequest)
-        .options(selectinload(PurchaseRequest.initiator), selectinload(PurchaseRequest.procurement), selectinload(PurchaseRequest.flow))
+        .options(
+            selectinload(PurchaseRequest.initiator),
+            selectinload(PurchaseRequest.procurement),
+            selectinload(PurchaseRequest.flow),
+            selectinload(PurchaseRequest.items).selectinload(PurchaseRequestItem.budget_file),
+            selectinload(PurchaseRequest.administrative_approval),
+        )
         .where(PurchaseRequest.id == pr_id)
     )
     pr = result.scalar_one_or_none()

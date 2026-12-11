@@ -128,3 +128,15 @@ async def is_fund_authorized(
 ) -> bool:
     authorized = await authorized_fund_names(db, user, permission)
     return any(fund_name_matches(name, source_of_fund) for name in authorized)
+
+
+def is_administrative_classification(value: Optional[str]) -> bool:
+    low = (value or "").strip().lower()
+    return any(tok in low for tok in ("administrative", "office"))
+
+
+def registrar_can_access_budget(budget) -> bool:
+    """Registrar accesses institute budgets only when classified as Administrative/Office or legacy ADMINISTRATIVE."""
+    if _canonical_fund(getattr(budget, "source_of_fund", None)) == "administrative":
+        return True
+    return is_administrative_classification(getattr(budget, "purchase_classification", None))

@@ -33,18 +33,18 @@ async def test_registrar_allocation_zero_gst_draft_restore_and_missing_sig():
     created_bf_id = None
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            fno = f"NITT/QA-REG-{uuid.uuid4().hex[:6]}/ADMIN/2026-27/CSE"
             alloc = await client.post(
                 "/api/admin/budget",
                 data={
                     "department_id": str(cse.id),
                     "financial_year_id": str(fy.id),
-                    "source_of_fund": "ADMINISTRATIVE",
+                    "source_of_fund": "CAPEX (OH-35)",
+                    "purchase_classification": "Administrative",
                     "item_name": "Administrative Conference Desk",
                     "category": "furniture",
                     "unit_cost": "300000",
                     "quantity": "1",
-                    "file_no": fno,
+                    "file_no": "AUTO",
                     "remarks": "Registrar allocation test",
                 },
                 files={"attachment": ("sanction.pdf", b"%PDF-1.4\n%test\n", "application/pdf")},
@@ -52,11 +52,14 @@ async def test_registrar_allocation_zero_gst_draft_restore_and_missing_sig():
             )
             assert alloc.status_code == 200, alloc.text
             created_bf_id = alloc.json()["id"]
+            assert alloc.json()["file_no"].startswith("NITT/F.NO.")
+            assert "/CAPEX/" in alloc.json()["file_no"]
+            assert alloc.json()["purchase_classification"] == "Administrative"
 
             cats = await client.get("/api/admin/budget/categories", cookies=_cookies(registrar))
             assert cats.status_code == 200
-            assert "ADMINISTRATIVE" in cats.json()["source_of_fund_categories"]
-            assert "CAPEX (OH-35)" not in cats.json()["source_of_fund_categories"]
+            assert "CAPEX (OH-35)" in cats.json()["source_of_fund_categories"]
+            assert "ADMINISTRATIVE" not in cats.json()["source_of_fund_categories"]
 
             nom = await client.post(
                 f"/api/budget/files/{created_bf_id}/committee",

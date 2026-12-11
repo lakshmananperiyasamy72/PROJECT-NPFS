@@ -119,7 +119,7 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
     return budgetFiles.find((f: any) => f.id === selectedBudgetId);
   }, [budgetFiles, selectedBudgetId]);
 
-  // Sync initial item from selected budget file (do not overwrite an unloaded draft)
+  // Sync initial item and purchase classification from selected budget file (do not overwrite an unloaded draft)
   useEffect(() => {
     if (queryDraftId && !draftHydrated) return;
     if (selectedBudget && itemsList.length === 1 && !itemsList[0].description) {
@@ -130,6 +130,21 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
         unitCost: selectedBudget.unit_cost || 0,
         gstRate: 0
       }]);
+    }
+    if (selectedBudget?.purchase_classification && !formDetails.nature_of_requirement) {
+      const cls = selectedBudget.purchase_classification.toLowerCase();
+      const mapped = cls.includes('admin') || cls.includes('office')
+        ? 'Office'
+        : cls.includes('research')
+          ? 'Research'
+          : cls.includes('teach') || cls.includes('lab')
+            ? 'Teaching & Laboratory'
+            : cls.includes('acad')
+              ? 'Academic'
+              : '';
+      if (mapped) {
+        setFormDetails((prev) => ({ ...prev, nature_of_requirement: prev.nature_of_requirement || mapped }));
+      }
     }
   }, [selectedBudget, queryDraftId, draftHydrated]);
 
@@ -761,7 +776,7 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
                         <label className="block text-xs font-semibold text-slate-700 mb-1">Reference of Previous File No. <span className="text-rose-500">*</span></label>
                         <input
                           type="text"
-                          placeholder="e.g. NITT/F.No.025/CS/2025-26"
+                          placeholder="e.g. NITT/F.NO.0004/CAPEX/2026-27/CSE"
                           value={prevFileNo}
                           onChange={(e) => setPrevFileNo(e.target.value)}
                           className="w-full border border-slate-300 rounded-lg py-2 px-3 text-sm focus:outline-none focus:ring-1 focus:ring-[#1a3a6b] bg-white"

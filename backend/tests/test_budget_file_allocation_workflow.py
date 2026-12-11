@@ -253,7 +253,7 @@ async def test_auto_resume_on_budget_file_update(db_session):
         (h for h in pr.history if h.status == "Budget File Allocated"), None
     )
     assert alloc_entry is not None
-    assert "NITT/F.No." in alloc_entry.remarks
+    assert "NITT/F.NO." in alloc_entry.remarks
     assert "CAPEX" in alloc_entry.remarks
     assert "CSE" in alloc_entry.remarks
 
@@ -429,7 +429,7 @@ async def test_direct_allocation_endpoint_auto_roll(db_session):
     assert pr.current_status == RequestStatus.IN_PROGRESS
 
     await db_session.refresh(temp_bm)
-    assert temp_bm.file_no.startswith("NITT/F.No.")
+    assert temp_bm.file_no.startswith("NITT/F.NO.")
     assert "CAPEX" in temp_bm.file_no
     assert "CSE" in temp_bm.file_no
 

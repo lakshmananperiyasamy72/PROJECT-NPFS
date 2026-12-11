@@ -46,7 +46,10 @@ export const AssetTable: React.FC<AssetTableProps> = ({ filteredAssets, conditio
               <td className="px-5 py-3 text-slate-600">{asset.building || '—'} · {asset.room || '—'}</td>
               <td className="px-5 py-3 text-slate-600">{asset.custodian || '—'}</td>
               <td className="px-5 py-3 text-slate-600 capitalize">
-                {asset.fund_source?.replace(/_/g, ' ') || 'Plan Fund'}
+                <div>{asset.fund_source?.replace(/_/g, ' ') || 'Plan Fund'}</div>
+                {asset.budget_file_no && (
+                  <div className="font-mono text-[10px] text-slate-500 mt-0.5">{asset.budget_file_no}</div>
+                )}
               </td>
               <td className="px-5 py-3 text-slate-600">
                 {asset.unit_cost !== null && asset.unit_cost !== undefined ? (

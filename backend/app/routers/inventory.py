@@ -10,7 +10,7 @@ from app.core.database import get_db
 from app.core.deps import get_current_user, require_roles, require_own_department
 from app.models.user import User
 from app.models.inventory import Delivery, DeliveryItem, DeptAssetLog, StoresAssetLog, Discrepancy, DiscrepancyStatus, DeliveryStatus
-from app.models.purchase_request import PurchaseRequest
+from app.models.purchase_request import PurchaseRequest, PurchaseRequestItem
 from app.services.grn_service import GrnService
 from app.core.config import settings
 
@@ -19,7 +19,14 @@ router = APIRouter(prefix="/api/inventory", tags=["inventory"])
 
 @router.get("/deliveries")
 async def list_deliveries(db: AsyncSession = Depends(get_db), user: User = Depends(require_own_department())):
-    query = select(Delivery).order_by(Delivery.created_at.desc())
+    query = (
+        select(Delivery)
+        .options(
+            selectinload(Delivery.purchase_request).selectinload(PurchaseRequest.purchase_order),
+            selectinload(Delivery.purchase_request).selectinload(PurchaseRequest.items).selectinload(PurchaseRequestItem.budget_file),
+        )
+        .order_by(Delivery.created_at.desc())
+    )
     if user.role.group_key == "faculty":
         query = query.join(Delivery.purchase_request).where(PurchaseRequest.initiator_id == user.id)
     elif user.role.group_key == "hod":
@@ -29,10 +36,21 @@ async def list_deliveries(db: AsyncSession = Depends(get_db), user: User = Depen
         
     result = await db.execute(query)
     deliveries = result.scalars().all()
-    return [
-        {
+    out = []
+    for d in deliveries:
+        pr = d.purchase_request
+        file_nos = []
+        if pr and pr.items:
+            for it in pr.items:
+                if it.budget_file and it.budget_file.file_no and it.budget_file.file_no not in file_nos:
+                    file_nos.append(it.budget_file.file_no)
+        out.append({
             "id": d.id,
             "po_id": d.po_id,
+            "po_number": pr.purchase_order.po_number if (pr and pr.purchase_order) else None,
+            "icr_number": pr.icr_number if pr else None,
+            "file_no": file_nos[0] if file_nos else None,
+            "budget_file_nos": file_nos,
             "status": d.status,
             "challan_number": d.challan_number,
             "invoice_number": d.invoice_number,
@@ -40,9 +58,8 @@ async def list_deliveries(db: AsyncSession = Depends(get_db), user: User = Depen
             "challan_pdf_path": d.challan_pdf_path,
             "created_at": d.created_at.isoformat(),
             "gin_number": d.gin_number
-        }
-        for d in deliveries
-    ]
+        })
+    return out
 
 
 
@@ -60,6 +77,7 @@ async def get_delivery(delivery_id: int, db: AsyncSession = Depends(get_db), use
             selectinload(Delivery.items).selectinload(DeliveryItem.assets),
             selectinload(Delivery.payments),
             selectinload(Delivery.purchase_request).selectinload(PurchaseRequest.purchase_order),
+            selectinload(Delivery.purchase_request).selectinload(PurchaseRequest.items).selectinload(PurchaseRequestItem.budget_file),
             selectinload(Delivery.purchase_request).selectinload(PurchaseRequest.initiator).selectinload(User.department)
         )
         .where(Delivery.id == delivery_id)
@@ -97,6 +115,9 @@ async def get_delivery(delivery_id: int, db: AsyncSession = Depends(get_db), use
         "gin_number": delivery.gin_number,
         "purchase_request": {
             "id": delivery.purchase_request.id,
+            "icr_number": delivery.purchase_request.icr_number,
+            "file_no": next((it.budget_file.file_no for it in (delivery.purchase_request.items or []) if it.budget_file and it.budget_file.file_no), None),
+            "budget_file_nos": list(dict.fromkeys(it.budget_file.file_no for it in (delivery.purchase_request.items or []) if it.budget_file and it.budget_file.file_no)),
             "initiator_id": delivery.purchase_request.initiator_id,
             "initiator_name": delivery.purchase_request.initiator.name if delivery.purchase_request.initiator else None,
             "initiator_designation": delivery.purchase_request.initiator.designation if delivery.purchase_request.initiator else None,
