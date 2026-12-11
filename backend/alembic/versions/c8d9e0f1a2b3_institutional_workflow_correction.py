@@ -15,6 +15,14 @@ depends_on = None
 
 
 def upgrade() -> None:
+    # 0. Ensure assigned_authority_id exists on administrative_approvals
+    op.execute(
+        sa.text(
+            "ALTER TABLE administrative_approvals "
+            "ADD COLUMN IF NOT EXISTS assigned_authority_id INTEGER REFERENCES users(id)"
+        )
+    )
+
     # 1. Ensure distinct institutional roles exist (with required value and group_key columns)
     for role_name, role_val, group_key in (
         ("Dean R&C", "dean_rc", "dean_approver"),
