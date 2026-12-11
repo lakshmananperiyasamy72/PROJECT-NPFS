@@ -13,6 +13,7 @@ from app.core.security import get_password_hash
 from app.models.user import User, Department, RoleManager
 from app.models.budget import BudgetMaster, FinancialYear, PurchaseCategory, ProcurementManager, PhaseManager, Settings, SourceOfFund, BudgetReallocation
 from app.models.purchase_request import WorkFlowHierarchy, PurchaseRequest, PurchaseRequestItem, RequestStatus, PurchaseRequestHistory, PurchaseRequestFlow
+from app.services.demo_filter import synthetic_budget_exclusion_clause
 from app.services.fund_ownership import (
     authority_key,
     authorized_fund_names,
@@ -855,6 +856,9 @@ async def list_budget(
     
     group_key = user.role.group_key if user.role else None
     filters = []
+    demo_clause = synthetic_budget_exclusion_clause()
+    if demo_clause is not None:
+        filters.append(demo_clause)
     
     is_temp = is_temporary if isinstance(is_temporary, bool) else None
     if is_temp is not None:
@@ -978,7 +982,11 @@ async def list_budget(
 @router.get("/budget/summary")
 async def budget_summary(db: AsyncSession = Depends(get_db), _=DeanOrAdminDep):
     """System-wide consolidated budget totals for admin dashboard."""
-    result = await db.execute(select(BudgetMaster))
+    query = select(BudgetMaster)
+    demo_clause = synthetic_budget_exclusion_clause()
+    if demo_clause is not None:
+        query = query.where(demo_clause)
+    result = await db.execute(query)
     entries = result.scalars().all()
     total = sum(b.total_cost for b in entries)
     locked = sum(b.locked_amount for b in entries)

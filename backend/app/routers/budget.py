@@ -9,6 +9,7 @@ from app.core.database import get_db
 from app.core.deps import get_current_user, require_own_department
 from app.models.user import User, RoleManager, Department
 from app.models.budget import BudgetMaster, BudgetReallocation, FinancialYear, ProcurementManager
+from app.services.demo_filter import synthetic_budget_exclusion_clause
 from app.services.fund_ownership import (
     authority_key,
     authorized_fund_names,
@@ -70,6 +71,9 @@ async def get_budget_files(db: AsyncSession = Depends(get_db), user: User = Depe
         BudgetMaster.financial_year_id == fy.id,
         not_(BudgetMaster.file_no.ilike("TEMP%"))
     ]
+    demo_clause = synthetic_budget_exclusion_clause()
+    if demo_clause is not None:
+        filters.append(demo_clause)
     
     if group_key in ("hod", "faculty") and user.department_id:
         filters.append(BudgetMaster.department_id == user.department_id)
@@ -211,6 +215,9 @@ async def budget_overview(db: AsyncSession = Depends(get_db), user: User = Depen
     filters = [
         BudgetMaster.financial_year_id == fy.id
     ]
+    demo_clause = synthetic_budget_exclusion_clause()
+    if demo_clause is not None:
+        filters.append(demo_clause)
     
     if group_key in ("hod", "faculty") and user.department_id:
         filters.append(BudgetMaster.department_id == user.department_id)

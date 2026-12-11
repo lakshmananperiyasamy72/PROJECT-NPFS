@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     STORAGE_PATH: str = "/app/storage"
     FRONTEND_URL: str = "http://localhost:5173"
     ENVIRONMENT: str = "development"
+    HIDE_SYNTHETIC_QA_RECORDS: bool = True
 
     @property
     def is_dev(self) -> bool:
