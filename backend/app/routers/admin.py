@@ -219,15 +219,18 @@ async def reset_password(user_id: int, body: dict, db: AsyncSession = Depends(ge
 @router.get("/departments")
 async def list_departments(db: AsyncSession = Depends(get_db), _=BudgetViewDep):
     result = await db.execute(select(Department).order_by(Department.short_code))
-    return [{"id": d.id, "name": d.name, "short_code": d.short_code} for d in result.scalars()]
+    return [{"id": d.id, "name": d.name, "short_code": d.short_code, "unit_type": getattr(d, "unit_type", "academic")} for d in result.scalars()]
 
 
 @router.post("/departments")
 async def create_department(body: dict, db: AsyncSession = Depends(get_db), _=AdminDep):
-    d = Department(name=body["name"], short_code=body["short_code"].upper())
+    unit_type = (body.get("unit_type") or "academic").strip().lower()
+    if unit_type not in ("academic", "administrative"):
+        unit_type = "academic"
+    d = Department(name=body["name"], short_code=body["short_code"].upper(), unit_type=unit_type)
     db.add(d)
     await db.commit()
-    return {"message": "Department created", "id": d.id}
+    return {"message": "Department created", "id": d.id, "unit_type": d.unit_type}
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1732,6 +1735,26 @@ async def create_budget(
         project_due_date=parsed_due_date,
     )
     db.add(b)
+    await db.flush()
+    dept_obj = await db.get(Department, department_id)
+    if dept_obj and getattr(dept_obj, "unit_type", "academic") == "administrative":
+        from app.models.notification import Notification
+        sp_users_res = await db.execute(
+            select(User)
+            .join(RoleManager, User.role_id == RoleManager.id)
+            .where(
+                RoleManager.value == "superintendent",
+                User.is_active.is_(True),
+                User.is_approved.is_(True),
+            )
+        )
+        for sp_user in sp_users_res.scalars().all():
+            db.add(Notification(
+                user_id=sp_user.id,
+                title="Administrative Budget File Allocated",
+                message=f"Budget file {b.file_no} ({dept_obj.name}) has been allocated. Assign a Dealing Assistant to initiate Administrative Approval.",
+                link="/budget",
+            ))
     await db.commit()
     return {
         "message": "Budget created",
@@ -1739,6 +1762,8 @@ async def create_budget(
         "file_no": b.file_no,
         "source_of_fund": b.source_of_fund,
         "purchase_classification": b.purchase_classification,
+        "department_short_code": dept_obj.short_code if dept_obj else None,
+        "department_unit_type": getattr(dept_obj, "unit_type", "academic") if dept_obj else "academic",
     }
 
 

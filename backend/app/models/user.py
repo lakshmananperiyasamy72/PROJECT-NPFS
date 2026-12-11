@@ -16,6 +16,7 @@ class Department(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     short_code: Mapped[str] = mapped_column(String(20), unique=True, nullable=False)
+    unit_type: Mapped[str] = mapped_column(String(32), default="academic", server_default="academic", nullable=False)
 
     expert1_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL", use_alter=True, name="fk_departments_expert1"), nullable=True)
     expert2_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL", use_alter=True, name="fk_departments_expert2"), nullable=True)

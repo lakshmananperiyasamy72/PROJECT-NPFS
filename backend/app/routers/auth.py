@@ -54,7 +54,7 @@ def process_signature_image(content: bytes) -> bytes:
 async def public_departments(db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(Department).order_by(Department.name))
     depts = result.scalars().all()
-    return [{"id": d.id, "name": d.name, "short_code": d.short_code} for d in depts]
+    return [{"id": d.id, "name": d.name, "short_code": d.short_code, "unit_type": getattr(d, "unit_type", "academic")} for d in depts]
 
 
 @router.get("/roles")

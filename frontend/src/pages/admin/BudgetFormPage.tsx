@@ -124,16 +124,28 @@ export const BudgetFormPage: React.FC = () => {
     }
   }, [isEdit, budgetDetail]);
 
-  // Set initial department — HODs are locked to their own department
+  const isRegistrarUser = (user?.role?.value || '').toLowerCase() === 'registrar';
+  const adminSections = depts.filter((d: any) => d.unit_type === 'administrative');
+  const selectableDepts = isRegistrarUser && adminSections.length > 0 ? adminSections : depts;
+
+  // Set initial department — HODs are locked to their own department; Registrar defaults to Administrative Section (never CSE)
   useEffect(() => {
     if (!isEdit && !authLoading && depts.length > 0) {
       if (isHod() && user?.department_id) {
         setDepartmentId(user.department_id);
+      } else if (isRegistrarUser) {
+        const currentIsAdminSection = adminSections.some((d: any) => d.id === departmentId);
+        if (departmentId === 0 || !currentIsAdminSection) {
+          const defaultAdminSec = adminSections.find((d: any) => d.short_code === 'ADMINISTRATIVE') || adminSections[0];
+          if (defaultAdminSec) {
+            setDepartmentId(defaultAdminSec.id);
+          }
+        }
       } else if (departmentId === 0) {
         setDepartmentId(depts[0].id);
       }
     }
-  }, [isEdit, depts, departmentId, user, authLoading]);
+  }, [isEdit, depts, departmentId, user, authLoading, isRegistrarUser, adminSections]);
 
   useEffect(() => {
     if (!isEdit && fys.length > 0 && financialYearId === 0) {
@@ -436,10 +448,10 @@ export const BudgetFormPage: React.FC = () => {
         <div className="md:col-span-2 space-y-6">
           <form onSubmit={handleSubmit} className="card bg-white border border-slate-200 p-6 space-y-5 shadow-sm">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {/* Department */}
+              {/* Department / Administrative Section */}
               <div>
                 <label className="block text-sm font-semibold text-slate-700 mb-1">
-                  Department <span className="text-rose-500">*</span>
+                  {isRegistrarUser ? 'Administrative Section' : 'Department / Section'} <span className="text-rose-500">*</span>
                 </label>
                 <select
                   value={departmentId}
@@ -448,8 +460,8 @@ export const BudgetFormPage: React.FC = () => {
                   required
                   className="input-field w-full disabled:bg-slate-50 disabled:text-slate-500"
                 >
-                  <option value={0}>Select Department...</option>
-                  {depts.map((d: any) => (
+                  <option value={0}>{isRegistrarUser ? 'Select Administrative Section...' : 'Select Department / Section...'}</option>
+                  {selectableDepts.map((d: any) => (
                     <option key={d.id} value={d.id}>
                       {d.short_code} - {d.name}
                     </option>

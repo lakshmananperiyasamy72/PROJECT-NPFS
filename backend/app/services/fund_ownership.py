@@ -135,8 +135,15 @@ def is_administrative_classification(value: Optional[str]) -> bool:
     return any(tok in low for tok in ("administrative", "office"))
 
 
+def is_administrative_section_budget(budget) -> bool:
+    dept = getattr(budget, "department", None)
+    return (getattr(dept, "unit_type", None) or "").strip().lower() == "administrative"
+
+
 def registrar_can_access_budget(budget) -> bool:
-    """Registrar accesses institute budgets only when classified as Administrative/Office or legacy ADMINISTRATIVE."""
+    """Registrar accesses administrative section budgets, Administrative/Office classifications, or legacy ADMINISTRATIVE."""
+    if is_administrative_section_budget(budget):
+        return True
     if _canonical_fund(getattr(budget, "source_of_fund", None)) == "administrative":
         return True
     return is_administrative_classification(getattr(budget, "purchase_classification", None))

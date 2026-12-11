@@ -104,8 +104,12 @@ const AuthorityDashboard: React.FC<{
             <p className="text-sm text-slate-500">No pending requests.</p>
           ) : pending.slice(0, 8).map((aa: any) => (
             <Link key={aa.id} to={`/administrative-approvals/${aa.id}`} className="block border-t py-3">
-              <div className="font-medium text-slate-800">{aa.aa_number || `AA-${aa.id}`}</div>
-              <div className="text-xs text-slate-500">{aa.pending_with} · {formatCurrency(aa.total_cost || 0)}</div>
+              <div className="font-medium text-slate-800">
+                {aa.file_no || aa.aa_number || `AA-${aa.id}`}
+              </div>
+              <div className="text-xs text-slate-500">
+                {aa.pi_department_name || 'Section'} · {aa.source_of_fund || 'Fund'} · {aa.status} · Pending With: {aa.pending_with} · {formatCurrency(aa.total_cost || 0)}
+              </div>
             </Link>
           ))}
         </section>
@@ -118,7 +122,7 @@ const AuthorityDashboard: React.FC<{
             <Link key={bf.id} to={`/budget/edit/${bf.id}`} className="block border-t py-3">
               <div className="font-medium text-slate-800">{bf.file_no}</div>
               <div className="text-xs text-slate-500">
-                {bf.source_of_fund} · {bf.item_name} · {formatCurrency(bf.available_balance || 0)} available
+                {bf.department || 'Section'} · {bf.source_of_fund} · {bf.item_name} · {bf.allocated_initiator?.name ? `Initiator: ${bf.allocated_initiator.name}` : 'Unassigned'} · {formatCurrency(bf.available_balance || 0)} available
               </div>
             </Link>
           ))}
@@ -415,16 +419,17 @@ export const DashboardPage: React.FC = () => {
         });
       });
 
-      // Budget committee setup actions:
+      // Budget committee / DA assignment setup actions:
       if (isRole('hod') && Array.isArray(budgetFiles)) {
         budgetFiles.forEach((bf: any) => {
+          if (bf.department_unit_type === 'administrative') return;
           const needsInitiator = !bf.allocated_initiator_id;
           const needsCommittee = !bf.expert1_id || !bf.expert2_id;
           if (needsInitiator || needsCommittee) {
             items.push({
               id: bf.id,
               number: bf.file_no || `#BUDGET-${bf.id}`,
-              department: bf.department?.name || user?.department?.name || 'Department',
+              department: bf.department?.name || bf.department || user?.department?.name || 'Department',
               description: `Setup Committee: ${bf.item_name || 'Budget File'}`,
               pendingWith: bf.hod_name || 'HOD',
               status: 'COMMITTEE SETUP',
@@ -433,6 +438,45 @@ export const DashboardPage: React.FC = () => {
               currentStage: 'Budget Setup',
               pendingSince: formatDate(bf.updated_at || bf.created_at),
               link: `/budget?setup_committee_id=${bf.id}`
+            });
+          }
+        });
+      }
+      if ((user?.role?.value || '').toLowerCase() === 'superintendent' && Array.isArray(budgetFiles)) {
+        budgetFiles.forEach((bf: any) => {
+          if (bf.department_unit_type === 'administrative' && !bf.allocated_initiator_id) {
+            items.push({
+              id: bf.id,
+              number: bf.file_no || `#BUDGET-${bf.id}`,
+              department: bf.department || 'Administrative Section',
+              description: `Assign Dealing Assistant: ${bf.item_name || 'Budget File'}`,
+              pendingWith: 'Superintendent',
+              status: 'ASSIGN DA REQUIRED',
+              type: 'BUDGET',
+              amount: bf.total_allocation,
+              currentStage: 'DA Assignment',
+              pendingSince: formatDate(bf.updated_at || bf.created_at),
+              link: `/budget?setup_committee_id=${bf.id}`
+            });
+          }
+        });
+      }
+      if (((user?.role?.value || '').toLowerCase() === 'dealing_assistant' || isRole('verifier_da')) && Array.isArray(budgetFiles)) {
+        budgetFiles.forEach((bf: any) => {
+          const hasAa = aas.some((aa: any) => Number(aa.budget_file_id) === Number(bf.id) && !['Rejected', 'Cancelled'].includes(aa.status));
+          if (Number(bf.allocated_initiator_id) === Number(user?.id) && !hasAa) {
+            items.push({
+              id: bf.id,
+              number: bf.file_no || `#BUDGET-${bf.id}`,
+              department: bf.department || 'Administrative Section',
+              description: `Prepare Administrative Approval: ${bf.item_name || 'Budget File'}`,
+              pendingWith: user?.name || 'Assigned DA',
+              status: 'PREPARE AA',
+              type: 'BUDGET',
+              amount: bf.total_allocation,
+              currentStage: 'AA Preparation',
+              pendingSince: formatDate(bf.updated_at || bf.created_at),
+              link: `/administrative-approvals/create?budget_id=${bf.id}`
             });
           }
         });
@@ -538,6 +582,7 @@ export const DashboardPage: React.FC = () => {
       const roleVal = (user?.role?.value || '').toLowerCase();
       const pwLower = (aa.pending_with || '').toLowerCase();
       const isPendingHOD = (aa.pending_with === 'HOD' && isRole('hod') && aa.pi_department_id === user?.department_id) || (aa.pending_with === 'HOD' && isRole('admin'));
+      const isPendingSuperintendent = pwLower === 'superintendent' && (roleVal === 'superintendent' || isRole('admin'));
       const isPendingADPD = aa.pending_with === 'ADPD' && (isRole('verifier_general') || roleVal === 'adpd' || isRole('admin'));
       const isPendingDean = (
         (pwLower === 'dean' && (isRole('dean_approver') || isRole('admin'))) ||
@@ -555,7 +600,7 @@ export const DashboardPage: React.FC = () => {
         (nom: any) => nom.nominee_id === user?.id && nom.status === 'Pending'
       );
 
-      if (isPendingHOD || isPendingADPD || isPendingDean || isPendingIA || isPendingDirector || isPendingPI || isNomineePending) {
+      if (isPendingHOD || isPendingSuperintendent || isPendingADPD || isPendingDean || isPendingIA || isPendingDirector || isPendingPI || isNomineePending) {
         let badgeText = 'AA Review';
         let badgeColor = 'bg-blue-100 text-blue-800 border border-blue-200';
         let actionRequired = 'Verify and approve administrative approval request.';
@@ -564,6 +609,10 @@ export const DashboardPage: React.FC = () => {
           badgeText = 'AA Returned';
           badgeColor = 'bg-amber-100 text-amber-800 border border-amber-200';
           actionRequired = 'Revise specifications and resubmit request.';
+        } else if (isPendingSuperintendent) {
+          badgeText = 'AA Superintendent Review';
+          badgeColor = 'bg-sky-100 text-sky-800 border border-sky-200';
+          actionRequired = 'Verify administrative approval and forward to Competent Authority.';
         } else if (isNomineePending) {
           badgeText = 'Nominee Review';
           badgeColor = 'bg-purple-100 text-purple-800 border border-purple-200';

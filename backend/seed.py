@@ -6,7 +6,7 @@ import asyncio
 import os
 from datetime import date, datetime
 
-from sqlalchemy import text, select
+from sqlalchemy import text, select, func
 from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker
 
 from app.core.config import settings
@@ -79,6 +79,7 @@ async def create_tables():
         await conn.execute(text("ALTER TABLE budget_master ADD COLUMN IF NOT EXISTS project_code VARCHAR(255);"))
         await conn.execute(text("ALTER TABLE budget_master ADD COLUMN IF NOT EXISTS principal_investigator VARCHAR(255);"))
         await conn.execute(text("ALTER TABLE budget_master ADD COLUMN IF NOT EXISTS project_due_date DATE;"))
+        await conn.execute(text("ALTER TABLE departments ADD COLUMN IF NOT EXISTS unit_type VARCHAR(32) NOT NULL DEFAULT 'academic';"))
         await conn.execute(text("ALTER TABLE budget_master ADD COLUMN IF NOT EXISTS purchase_classification VARCHAR(64);"))
         await conn.execute(text("ALTER TABLE source_of_funds ADD COLUMN IF NOT EXISTS code VARCHAR(32);"))
         await conn.execute(text("ALTER TABLE administrative_approvals ADD COLUMN IF NOT EXISTS quantity INTEGER NOT NULL DEFAULT 1;"))
@@ -489,6 +490,25 @@ async def _ensure_institutional_roles_users_and_modes(db) -> None:
         ).scalar_one_or_none()
         if not existing_proc:
             db.add(ProcurementManager(name=proc_name, description=proc_desc))
+
+    admin_sections = (
+        ("Administrative Section", "ADMINISTRATIVE"),
+        ("Registrar Office", "REGISTRAR"),
+        ("Establishment Section", "ESTABLISHMENT"),
+        ("Accounts Section", "ACCOUNTS"),
+        ("Stores and Purchase", "SP"),
+        ("Academic Office", "ACADEMIC"),
+        ("Estate Maintenance Department", "EMD"),
+        ("Training and Placement", "TP"),
+    )
+    for sec_name, sec_code in admin_sections:
+        existing_sec = (
+            await db.execute(select(Department).where(func.upper(Department.short_code) == sec_code))
+        ).scalar_one_or_none()
+        if not existing_sec:
+            db.add(Department(name=sec_name, short_code=sec_code, unit_type="administrative"))
+        elif existing_sec.unit_type != "administrative":
+            existing_sec.unit_type = "administrative"
     await db.flush()
 
 
@@ -646,9 +666,26 @@ async def seed():
             ("Electronics and Communication Engineering", "ECE"),
         ):
             if default_name not in seeded_depts and all(d.short_code != default_code for d in seeded_depts.values()):
-                dept = Department(name=default_name, short_code=default_code)
+                dept = Department(name=default_name, short_code=default_code, unit_type="academic")
                 db.add(dept)
                 seeded_depts[default_name] = dept
+        for admin_name, admin_code in (
+            ("Administrative Section", "ADMINISTRATIVE"),
+            ("Registrar Office", "REGISTRAR"),
+            ("Establishment Section", "ESTABLISHMENT"),
+            ("Accounts Section", "ACCOUNTS"),
+            ("Stores and Purchase", "SP"),
+            ("Academic Office", "ACADEMIC"),
+            ("Estate Maintenance Department", "EMD"),
+            ("Training and Placement", "TP"),
+        ):
+            existing = next((d for d in seeded_depts.values() if (d.short_code or "").upper() == admin_code), None)
+            if existing:
+                existing.unit_type = "administrative"
+            else:
+                dept = Department(name=admin_name, short_code=admin_code, unit_type="administrative")
+                db.add(dept)
+                seeded_depts[admin_name] = dept
             
         await db.flush()
         cse = seeded_depts["Computer Science and Engineering"]

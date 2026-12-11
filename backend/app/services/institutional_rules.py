@@ -65,6 +65,7 @@ class FundAuthorityResolution:
     file_no_authority: str
     stores_rep_middle: str
     stores_rep_high: str
+    is_administrative_section: bool = False
     rule_version: str = RULE_VERSION
 
 
@@ -103,6 +104,7 @@ def resolve_fund_authority(
     department_name: Optional[str] = None,
     project_code: Optional[str] = None,
     purchase_classification: Optional[str] = None,
+    department_unit_type: Optional[str] = None,
 ) -> FundAuthorityResolution:
     """Resolve fund-specific Dean/Registrar authority without silent fallbacks."""
     sof = _norm(source_of_fund)
@@ -110,6 +112,7 @@ def resolve_fund_authority(
     nature = _norm(nature_of_requirement)
     classification = _norm(purchase_classification)
     dept = _norm(department_name)
+    is_admin_sec = _norm(department_unit_type) == "administrative"
 
     # 1. Student Welfare / Student Fund
     if any(k in sof for k in ("student welfare", "student-welfare", "sw", "student fund")):
@@ -121,6 +124,7 @@ def resolve_fund_authority(
             file_no_authority=ROLE_DEAN_SW,
             stores_rep_middle=ROLE_AR_SP,
             stores_rep_high=ROLE_DR_SP,
+            is_administrative_section=is_admin_sec,
         )
 
     # 2. Research & Consultancy (R&C)
@@ -137,11 +141,13 @@ def resolve_fund_authority(
             file_no_authority=ROLE_DEAN_RC,
             stores_rep_middle=ROLE_DR_SP,  # DR (R&C) in form
             stores_rep_high=ROLE_DR_SP,
+            is_administrative_section=is_admin_sec,
         )
 
     # 3. Administrative sections / units (Office/Administrative classification or administrative department)
     if (
-        any(k in sof for k in ("administrative", "admin"))
+        is_admin_sec
+        or any(k in sof for k in ("administrative", "admin"))
         or any(k in classification for k in ("office", "administrative"))
         or any(k in nature for k in ("office", "administrative"))
         or any(k in dept for k in ("registrar", "admin", "establishment", "estate", "accounts"))
@@ -154,6 +160,7 @@ def resolve_fund_authority(
             file_no_authority=ROLE_DEAN_PD,
             stores_rep_middle=ROLE_AR_SP,
             stores_rep_high=ROLE_DR_SP,
+            is_administrative_section=is_admin_sec,
         )
 
     # 4. Institute Planning & Development (CAPEX OH-35, REVEX OH-31, OPEX, IRG, Hostel fund)
@@ -186,16 +193,19 @@ def resolve_aa_rules(
 
     low_limit = THRESHOLD_2L if is_gem else THRESHOLD_1L
     mid_limit = THRESHOLD_5L if fund_authority.is_student_fund else THRESHOLD_10L
+    first_verifier = ROLE_SP if fund_authority.is_administrative_section else ROLE_HOD
+    initiator_role = ROLE_DA if fund_authority.is_administrative_section else ROLE_FACULTY
 
     if amt <= low_limit:
+        seq = [ROLE_SP, fund_authority.middle_approver_role] if fund_authority.is_administrative_section else [ROLE_HOD]
         return AARuleResolution(
             category_code="A",
             category_label=f"Up to Rs. {'2L (GeM)' if is_gem else '1L (Non-GeM)'}",
-            approver_sequence=[ROLE_HOD],
+            approver_sequence=seq,
             require_bog_fc=False,
             hod_expert_count=0,
             director_nominee_count=0,
-            committee_roles=[ROLE_HOD, ROLE_FACULTY],
+            committee_roles=[first_verifier, initiator_role],
             stores_rep_role=None,
             includes_dr_fa=False,
             includes_ia=False,
@@ -206,11 +216,15 @@ def resolve_aa_rules(
         return AARuleResolution(
             category_code="B",
             category_label=f"Above {'2L' if is_gem else '1L'} to {'5L (Student Fund)' if fund_authority.is_student_fund else '10L'}",
-            approver_sequence=[ROLE_HOD, fund_authority.middle_approver_role],
+            approver_sequence=[first_verifier, fund_authority.middle_approver_role],
             require_bog_fc=False,
-            hod_expert_count=1,
+            hod_expert_count=0 if fund_authority.is_administrative_section else 1,
             director_nominee_count=0,
-            committee_roles=[ROLE_HOD, ROLE_FACULTY, "HoD Expert 1", fund_authority.stores_rep_middle],
+            committee_roles=(
+                [first_verifier, initiator_role, fund_authority.stores_rep_middle]
+                if fund_authority.is_administrative_section
+                else [ROLE_HOD, ROLE_FACULTY, "HoD Expert 1", fund_authority.stores_rep_middle]
+            ),
             stores_rep_role=fund_authority.stores_rep_middle,
             includes_dr_fa=False,
             includes_ia=False,
@@ -221,19 +235,15 @@ def resolve_aa_rules(
         return AARuleResolution(
             category_code="C",
             category_label=f"Above {'5L' if fund_authority.is_student_fund else '10L'} to 30L",
-            approver_sequence=[ROLE_HOD, *fund_authority.high_value_recommenders, ROLE_DIRECTOR],
+            approver_sequence=[first_verifier, *fund_authority.high_value_recommenders, ROLE_DIRECTOR],
             require_bog_fc=False,
-            hod_expert_count=2,
+            hod_expert_count=0 if fund_authority.is_administrative_section else 2,
             director_nominee_count=0,
-            committee_roles=[
-                ROLE_HOD,
-                ROLE_FACULTY,
-                "HoD Expert 1",
-                "HoD Expert 2",
-                fund_authority.stores_rep_high,
-                "DR (F&A)",
-                ROLE_IA,
-            ],
+            committee_roles=(
+                [first_verifier, initiator_role, fund_authority.stores_rep_high, "DR (F&A)", ROLE_IA]
+                if fund_authority.is_administrative_section
+                else [ROLE_HOD, ROLE_FACULTY, "HoD Expert 1", "HoD Expert 2", fund_authority.stores_rep_high, "DR (F&A)", ROLE_IA]
+            ),
             stores_rep_role=fund_authority.stores_rep_high,
             includes_dr_fa=True,
             includes_ia=True,
@@ -244,20 +254,15 @@ def resolve_aa_rules(
         return AARuleResolution(
             category_code="D",
             category_label="Above 30L to 60L",
-            approver_sequence=[ROLE_HOD, *fund_authority.high_value_recommenders, ROLE_DIRECTOR],
+            approver_sequence=[first_verifier, *fund_authority.high_value_recommenders, ROLE_DIRECTOR],
             require_bog_fc=False,
-            hod_expert_count=2,
+            hod_expert_count=0 if fund_authority.is_administrative_section else 2,
             director_nominee_count=1,
-            committee_roles=[
-                ROLE_HOD,
-                ROLE_FACULTY,
-                "HoD Expert 1",
-                "HoD Expert 2",
-                "Director Nominee",
-                fund_authority.stores_rep_high,
-                "DR (F&A)",
-                ROLE_IA,
-            ],
+            committee_roles=(
+                [first_verifier, initiator_role, "Director Nominee", fund_authority.stores_rep_high, "DR (F&A)", ROLE_IA]
+                if fund_authority.is_administrative_section
+                else [ROLE_HOD, ROLE_FACULTY, "HoD Expert 1", "HoD Expert 2", "Director Nominee", fund_authority.stores_rep_high, "DR (F&A)", ROLE_IA]
+            ),
             stores_rep_role=fund_authority.stores_rep_high,
             includes_dr_fa=True,
             includes_ia=True,
@@ -267,20 +272,15 @@ def resolve_aa_rules(
     return AARuleResolution(
         category_code="E",
         category_label="Above 60L",
-        approver_sequence=[ROLE_HOD, *fund_authority.high_value_recommenders, ROLE_DIRECTOR],
+        approver_sequence=[first_verifier, *fund_authority.high_value_recommenders, ROLE_DIRECTOR],
         require_bog_fc=True,
-        hod_expert_count=2,
+        hod_expert_count=0 if fund_authority.is_administrative_section else 2,
         director_nominee_count=1,
-        committee_roles=[
-            ROLE_HOD,
-            ROLE_FACULTY,
-            "HoD Expert 1",
-            "HoD Expert 2",
-            "Director Nominee",
-            fund_authority.stores_rep_high,
-            "DR (F&A)",
-            ROLE_IA,
-        ],
+        committee_roles=(
+            [first_verifier, initiator_role, "Director Nominee", fund_authority.stores_rep_high, "DR (F&A)", ROLE_IA]
+            if fund_authority.is_administrative_section
+            else [ROLE_HOD, ROLE_FACULTY, "HoD Expert 1", "HoD Expert 2", "Director Nominee", fund_authority.stores_rep_high, "DR (F&A)", ROLE_IA]
+        ),
         stores_rep_role=fund_authority.stores_rep_high,
         includes_dr_fa=True,
         includes_ia=True,

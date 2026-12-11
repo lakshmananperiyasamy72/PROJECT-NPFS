@@ -66,6 +66,7 @@ async def get_budget_files(db: AsyncSession = Depends(get_db), user: User = Depe
 
     await db.refresh(user, ["role"])
     group_key = user.role.group_key if user.role else None
+    role_val = (user.role.value or "").strip().lower() if user.role else ""
 
     from sqlalchemy import not_
 
@@ -79,6 +80,13 @@ async def get_budget_files(db: AsyncSession = Depends(get_db), user: User = Depe
     
     if group_key in ("hod", "faculty") and user.department_id:
         filters.append(BudgetMaster.department_id == user.department_id)
+
+    if role_val == "superintendent":
+        filters.append(
+            BudgetMaster.department.has(Department.unit_type == "administrative")
+        )
+    elif role_val == "dealing_assistant" or group_key == "verifier_da":
+        filters.append(BudgetMaster.allocated_initiator_id == user.id)
 
     if group_key == "faculty":
         from sqlalchemy import exists, or_
@@ -177,6 +185,8 @@ async def get_budget_files(db: AsyncSession = Depends(get_db), user: User = Depe
             "director_faculty_id": b.director_faculty_id or (b.department.director_faculty_id if b.department else None),
             "director_faculty_name": b.director_faculty.name if b.director_faculty else (b.department.director_faculty.name if b.department and b.department.director_faculty else None),
             "department": b.department.name if b.department else None,
+            "department_short_code": b.department.short_code if b.department else None,
+            "department_unit_type": getattr(b.department, "unit_type", "academic") if b.department else "academic",
             "financial_year": b.financial_year.label if b.financial_year else None,
             "attachment_path": b.attachment_path,
             "attachment_url": f"/static/uploads/{b.attachment_path}" if b.attachment_path else None,
@@ -426,27 +436,72 @@ async def get_all_faculties(db: AsyncSession = Depends(get_db), user: User = Dep
     ]
 
 
+@router.get("/dealing-assistants")
+async def get_dealing_assistants(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    """List active, approved Dealing Assistants eligible for administrative budget file assignment."""
+    await db.refresh(user, ["role"])
+    role_val = (user.role.value or "").strip().lower() if user.role else ""
+    group_key = user.role.group_key if user.role else ""
+    if role_val not in ("superintendent", "registrar", "director") and group_key not in ("admin", "verifier_sp"):
+        raise HTTPException(status_code=403, detail="Insufficient permissions to view Dealing Assistants")
+    result = await db.execute(
+        select(User)
+        .options(selectinload(User.role), selectinload(User.department))
+        .join(RoleManager, User.role_id == RoleManager.id)
+        .where(
+            and_(
+                User.is_active.is_(True),
+                User.is_approved.is_(True),
+                (RoleManager.value == "dealing_assistant") | (RoleManager.group_key == "verifier_da"),
+            )
+        )
+        .order_by(User.name)
+    )
+    return [
+        {
+            "id": u.id,
+            "name": u.name,
+            "email": u.email,
+            "designation": u.designation,
+            "role": u.role.name if u.role else "Dealing Assistant",
+        }
+        for u in result.scalars().all()
+    ]
+
+
+@router.post("/files/{budget_id}/assign-da")
 @router.post("/files/{budget_id}/committee")
-async def assign_budget_committee(budget_id: int, body: dict, db: AsyncSession = Depends(get_db), user: User = Depends(require_own_department())):
+async def assign_budget_committee(budget_id: int, body: dict, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
     from fastapi import HTTPException
     await db.refresh(user, ["role"])
-    if not user.role or user.role.group_key != "hod":
-        raise HTTPException(status_code=403, detail="Only HOD can nominate experts")
+    group_key = user.role.group_key if user.role else None
+    role_val = (user.role.value or "").strip().lower() if user.role else ""
 
-    result = await db.execute(select(BudgetMaster).where(BudgetMaster.id == budget_id))
+    result = await db.execute(
+        select(BudgetMaster)
+        .options(selectinload(BudgetMaster.department))
+        .where(BudgetMaster.id == budget_id)
+    )
     b = result.scalar_one_or_none()
     if not b:
         raise HTTPException(status_code=404, detail="Budget file not found")
+
+    is_admin_section = getattr(b.department, "unit_type", "academic") == "administrative"
+    if is_admin_section:
+        if role_val != "superintendent":
+            raise HTTPException(status_code=403, detail="Only Superintendent Stores can assign a Dealing Assistant for administrative section budget files")
+    else:
+        if group_key != "hod":
+            raise HTTPException(status_code=403, detail="Only HOD can nominate experts")
+        if user.department_id is None or b.department_id != user.department_id:
+            raise HTTPException(status_code=403, detail="You can only configure committees for your own department's budget files")
 
     fy_res = await db.execute(select(FinancialYear).where(FinancialYear.id == b.financial_year_id))
     fy = fy_res.scalar_one_or_none()
     if fy and fy.is_closed:
         raise HTTPException(status_code=400, detail="The financial year for this budget is closed. Budgets in closed financial years cannot be modified.")
 
-    if b.department_id != user.department_id:
-        raise HTTPException(status_code=403, detail="You can only configure committees for your own department's budget files")
-
-    allocated_initiator_id = body.get("allocated_initiator_id")
+    allocated_initiator_id = body.get("allocated_initiator_id") or body.get("assigned_da_id")
     nominee_ids = body.get("nominee_ids")
     if nominee_ids is None or len(nominee_ids) == 0:
         nominee_ids = []
@@ -455,7 +510,24 @@ async def assign_budget_committee(budget_id: int, body: dict, db: AsyncSession =
         if body.get("expert2_id"):
             nominee_ids.append(body.get("expert2_id"))
 
-    if allocated_initiator_id:
+    if is_admin_section:
+        if not allocated_initiator_id:
+            raise HTTPException(status_code=400, detail="Please select an eligible Dealing Assistant")
+        da_res = await db.execute(
+            select(User)
+            .join(RoleManager, User.role_id == RoleManager.id)
+            .where(
+                and_(
+                    User.id == allocated_initiator_id,
+                    User.is_active.is_(True),
+                    User.is_approved.is_(True),
+                    (RoleManager.value == "dealing_assistant") | (RoleManager.group_key == "verifier_da"),
+                )
+            )
+        )
+        if not da_res.scalar_one_or_none():
+            raise HTTPException(status_code=400, detail="Assigned initiator for administrative section must be an active, approved Dealing Assistant")
+    elif allocated_initiator_id:
         u3_res = await db.execute(select(User).where(and_(User.id == allocated_initiator_id, User.department_id == user.department_id)))
         if not u3_res.scalar_one_or_none():
             raise HTTPException(status_code=400, detail="Allocated purchase initiator must be a faculty member in your department")

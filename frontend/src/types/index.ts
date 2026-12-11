@@ -10,6 +10,7 @@ export interface Department {
   id: number;
   name: string;
   short_code: string;
+  unit_type?: 'academic' | 'administrative';
 }
 
 export interface User {
