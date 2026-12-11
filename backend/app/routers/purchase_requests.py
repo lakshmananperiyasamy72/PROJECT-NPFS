@@ -269,9 +269,18 @@ def _serialize_pr(pr: PurchaseRequest) -> dict:
             "pac_vendor_cert_url": f"/static/uploads/{aa.pac_vendor_cert_path}" if aa.pac_vendor_cert_path else None,
         }
 
+    file_nos: list[str] = []
+    if "items" in pr.__dict__ and pr.items:
+        for item in pr.items:
+            if "budget_file" in item.__dict__ and item.budget_file and item.budget_file.file_no:
+                if item.budget_file.file_no not in file_nos:
+                    file_nos.append(item.budget_file.file_no)
+
     return {
         "id": pr.id,
         "icr_number": pr.icr_number,
+        "file_no": file_nos[0] if file_nos else None,
+        "budget_file_nos": file_nos,
         "current_status": pr.current_status,
         "amount": pr.amount,
         "purchase_type": pr.purchase_type,
@@ -1012,6 +1021,8 @@ async def list_prs(
         selectinload(PurchaseRequest.initiator).selectinload(User.department),
         selectinload(PurchaseRequest.purchase_category),
         selectinload(PurchaseRequest.procurement),
+        selectinload(PurchaseRequest.items).selectinload(PurchaseRequestItem.budget_file),
+        selectinload(PurchaseRequest.administrative_approval),
         selectinload(PurchaseRequest.flow),
         selectinload(PurchaseRequest.referrals).selectinload(PRReferral.referred_by),
         selectinload(PurchaseRequest.referrals).selectinload(PRReferral.referred_to),
@@ -3366,7 +3377,12 @@ async def get_purchase_order(
 ):
     """Fetch Purchase Order details for a Purchase Request."""
     result = await db.execute(
-        select(PurchaseRequest).where(PurchaseRequest.id == pr_id)
+        select(PurchaseRequest)
+        .options(
+            selectinload(PurchaseRequest.items).selectinload(PurchaseRequestItem.budget_file),
+            selectinload(PurchaseRequest.administrative_approval),
+        )
+        .where(PurchaseRequest.id == pr_id)
     )
     pr = result.scalar_one_or_none()
     if not pr:
@@ -3381,9 +3397,18 @@ async def get_purchase_order(
     if not po:
         raise HTTPException(status_code=404, detail="Purchase order not found for this purchase request")
 
+    file_nos = []
+    for item in pr.items:
+        if item.budget_file and item.budget_file.file_no and item.budget_file.file_no not in file_nos:
+            file_nos.append(item.budget_file.file_no)
+
     return {
         "id": po.id,
         "purchase_request_id": po.purchase_request_id,
+        "icr_number": pr.icr_number,
+        "aa_number": pr.administrative_approval.aa_number if pr.administrative_approval else None,
+        "file_no": file_nos[0] if file_nos else None,
+        "budget_file_nos": file_nos,
         "po_number": po.po_number,
         "vendor_name": po.vendor_name,
         "vendor_address": po.vendor_address,
@@ -3818,7 +3843,23 @@ async def allocate_budget_file(
                 if item.budget_file.id not in updated_budget_ids:
                     old_file_no = item.budget_file.file_no
                     if new_file_no:
-                        item_file_no = new_file_no
+                        from app.models.budget import BudgetMaster as _BM, FinancialYear as _FY
+                        from app.services.file_number_service import resolve_fund_code, validate_explicit_file_no
+                        dept_obj = (await db.execute(select(Department).where(Department.id == item.budget_file.department_id))).scalar_one_or_none()
+                        fy_obj = (await db.execute(select(_FY).where(_FY.id == item.budget_file.financial_year_id))).scalar_one_or_none()
+                        exp_code = await resolve_fund_code(db, item.budget_file.source_of_fund)
+                        item_file_no = validate_explicit_file_no(
+                            new_file_no,
+                            expected_fund_code=exp_code,
+                            expected_dept_code=dept_obj.short_code.upper() if dept_obj else "",
+                            expected_fy_label=fy_obj.label.upper() if fy_obj else "",
+                            is_temp=False,
+                        )
+                        dup_res = await db.execute(
+                            select(_BM.id).where(func.upper(_BM.file_no) == item_file_no, _BM.id != item.budget_file.id).limit(1)
+                        )
+                        if dup_res.scalar_one_or_none() is not None:
+                            raise HTTPException(status_code=409, detail=f"Budget file number '{item_file_no}' already exists")
                     else:
                         from app.routers.admin import generate_permanent_file_number
                         item_file_no = await generate_permanent_file_number(

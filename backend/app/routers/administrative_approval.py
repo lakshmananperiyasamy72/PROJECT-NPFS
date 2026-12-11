@@ -1,20 +1,23 @@
 from dataclasses import dataclass
 import math
+import os
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from fastapi import APIRouter, Depends, HTTPException, Query, File, UploadFile
 from fastapi.responses import HTMLResponse, StreamingResponse, FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, and_, or_, desc, update
+from sqlalchemy import select, and_, or_, desc, update, exists, false
 from sqlalchemy.orm import selectinload
 from datetime import datetime, timezone
 from typing import Optional
 
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.models.user import User, RoleManager, Department
 from app.models.budget import BudgetMaster, FinancialYear
 from app.models.administrative_approval import AdministrativeApproval, AdministrativeApprovalHistory, AdministrativeApprovalNominee
 from app.services.authority_assignment import resolve_authority_user, assigned_user_may_act, _role_matches
+from app.services.demo_filter import synthetic_aa_exclusion_clause
 from app.services.institutional_rules import (
     RULE_VERSION,
     UnresolvedPolicyError,
@@ -220,6 +223,12 @@ async def _resolve_aa_steps_for_request(
                 nature_of_requirement=(form_details or {}).get("nature_of_requirement"),
                 department_name=dept_name,
                 project_code=budget_file.project_code if budget_file else None,
+                purchase_classification=budget_file.purchase_classification if budget_file else None,
+                department_unit_type=(
+                    getattr(budget_file.department, "unit_type", None)
+                    if budget_file and budget_file.department
+                    else None
+                ),
             )
             aa_rule = resolve_aa_rules(total_cost, canonical_mode, fund_auth)
             return [
@@ -312,7 +321,7 @@ async def realign_aa_routing(db: AsyncSession, aa: AdministrativeApproval) -> No
             aa.assigned_authority_id = None
             aa.approved_at = datetime.now()
             # Generate AA number
-            dept_code = aa.pi.department.short_code if aa.pi and aa.pi.department else "GEN"
+            dept_code = aa.budget_file.department.short_code if aa.budget_file and aa.budget_file.department else (aa.pi.department.short_code if aa.pi and aa.pi.department else "GEN")
             fy_label = aa.budget_file.financial_year.label if aa.budget_file and aa.budget_file.financial_year else "GEN"
             aa.aa_number = f"AA/{fy_label}/{dept_code}/{aa.id:03d}"
             # Add to committed amount
@@ -475,17 +484,29 @@ async def save_aa_draft(
 ):
     await db.refresh(user, ["role"])
     group_key = user.role.group_key if user.role else None
-    if group_key not in ("faculty", "hod"):
-        raise HTTPException(status_code=403, detail="Only PI/Faculty can save Administrative Approval drafts.")
+    role_val = (user.role.value or "").strip().lower() if user.role else ""
+    is_da = role_val == "dealing_assistant" or group_key == "verifier_da"
+    if group_key not in ("faculty", "hod") and not is_da:
+        raise HTTPException(status_code=403, detail="Only PI/Faculty or assigned Dealing Assistant can save Administrative Approval drafts.")
     budget_id = body.get("budget_file_id")
     if not budget_id:
         raise HTTPException(status_code=400, detail="Select a budget allocation before saving the draft.")
-    result = await db.execute(select(BudgetMaster).where(BudgetMaster.id == budget_id).with_for_update())
+    result = await db.execute(
+        select(BudgetMaster)
+        .options(selectinload(BudgetMaster.department))
+        .where(BudgetMaster.id == budget_id)
+        .with_for_update()
+    )
     budget = result.scalar_one_or_none()
     if not budget:
         raise HTTPException(status_code=404, detail="Budget allocation not found.")
-    if group_key == "faculty" and budget.allocated_initiator_id != user.id:
-        raise HTTPException(status_code=403, detail="You do not have access to this budget allocation.")
+    is_admin_section = getattr(budget.department, "unit_type", "academic") == "administrative"
+    if is_admin_section:
+        if not is_da or budget.allocated_initiator_id != user.id:
+            raise HTTPException(status_code=403, detail="Only the Dealing Assistant assigned by Superintendent can prepare this administrative approval.")
+    else:
+        if is_da or (group_key == "faculty" and budget.allocated_initiator_id != user.id):
+            raise HTTPException(status_code=403, detail="You do not have access to this budget allocation.")
     draft_form_details = body.get("form_details") or {}
     if not isinstance(draft_form_details, dict):
         raise HTTPException(status_code=400, detail="form_details must be an object.")
@@ -508,6 +529,11 @@ async def save_aa_draft(
         form_details=draft_form_details,
         laboratory_office=body.get("laboratory_office"),
         nature_of_item=body.get("nature_of_item"),
+        purchase_classification=(
+            body.get("purchase_classification")
+            or draft_form_details.get("nature_of_requirement")
+            or budget.purchase_classification
+        ),
         item_category=body.get("item_category"),
         stock_availability=body.get("stock_availability"),
         present_stock=body.get("present_stock"),
@@ -518,6 +544,7 @@ async def save_aa_draft(
         bog_resolution_number=body.get("bog_resolution_number"),
         fc_resolution_number=body.get("fc_resolution_number"),
         sub_procurement_method=body.get("sub_procurement_method"),
+        generic_specification_declaration=bool(body.get("generic_specification_declaration", False)),
     )
     db.add(aa)
     await db.commit()
@@ -539,18 +566,33 @@ async def update_aa_draft(
     if aa.pi_id != user.id or aa.status != "Draft":
         raise HTTPException(status_code=403, detail="Only the PI can edit this draft.")
     if "budget_file_id" in body:
-        budget = await db.get(BudgetMaster, body["budget_file_id"])
-        if not budget or (user.role and user.role.group_key == "faculty" and budget.allocated_initiator_id != user.id):
+        budget = (
+            await db.execute(
+                select(BudgetMaster)
+                .options(selectinload(BudgetMaster.department))
+                .where(BudgetMaster.id == body["budget_file_id"])
+            )
+        ).scalar_one_or_none()
+        role_val = (user.role.value or "").strip().lower() if user.role else ""
+        is_da = role_val == "dealing_assistant" or (user.role and user.role.group_key == "verifier_da")
+        if not budget:
+            raise HTTPException(status_code=403, detail="You cannot select this budget allocation.")
+        if getattr(budget.department, "unit_type", "academic") == "administrative":
+            if not is_da or budget.allocated_initiator_id != user.id:
+                raise HTTPException(status_code=403, detail="You cannot select this budget allocation.")
+        elif user.role and user.role.group_key == "faculty" and budget.allocated_initiator_id != user.id:
             raise HTTPException(status_code=403, detail="You cannot select this budget allocation.")
         aa.budget_file_id = budget.id
     if "form_details" in body and not isinstance(body["form_details"], dict):
         raise HTTPException(status_code=400, detail="form_details must be an object.")
-    for field in ("items", "form_details", "laboratory_office", "nature_of_item", "item_category", "stock_availability", "present_stock", "prev_file_no", "justification_procurement", "basis_of_estimation", "estimated_amount", "bog_resolution_number", "fc_resolution_number", "mode_of_procurement", "sub_procurement_method", "justification"):
+    for field in ("items", "form_details", "laboratory_office", "nature_of_item", "item_category", "stock_availability", "present_stock", "prev_file_no", "justification_procurement", "basis_of_estimation", "estimated_amount", "bog_resolution_number", "fc_resolution_number", "mode_of_procurement", "sub_procurement_method", "justification", "generic_specification_declaration"):
         source = "item_details" if field == "items" else field
         if field in body:
             if field == "form_details":
                 current = aa.form_details or {}
                 aa.form_details = {**current, **(body[field] or {}), "document_metadata": current.get("document_metadata", {})}
+            elif field == "generic_specification_declaration":
+                aa.generic_specification_declaration = bool(body[field])
             else:
                 if field == "items":
                     normalized, draft_basic_sum, draft_gst_sum = _normalize_draft_items(body[field] or [])
@@ -575,10 +617,12 @@ async def create_aa(
     # Retrieve user role
     await db.refresh(user, ["role"])
     group_key = user.role.group_key if user.role else None
+    role_val = (user.role.value or "").strip().lower() if user.role else ""
+    is_da = role_val == "dealing_assistant" or group_key == "verifier_da"
     
-    # Precondition 3: PI shall have access only to the budget allocations assigned to their project/source of fund.
-    if group_key not in ("faculty", "hod"):
-        raise HTTPException(status_code=403, detail="Only PI/Faculty can create Administrative Approval requests.")
+    # Precondition 3: PI/Assigned DA shall have access only to the budget allocations assigned to them.
+    if group_key not in ("faculty", "hod") and not is_da:
+        raise HTTPException(status_code=403, detail="Only PI/Faculty or assigned Dealing Assistant can create Administrative Approval requests.")
         
     budget_file_id = body.get("budget_file_id")
     item_description = body.get("item_description")
@@ -653,23 +697,29 @@ async def create_aa(
     if not budget_file:
         raise HTTPException(status_code=404, detail="Budget allocation not found.")
         
-    # Precondition 3 check: PI shall have access only to the budget allocations assigned to their project/source of fund.
-    if group_key == "faculty" and budget_file.allocated_initiator_id != user.id:
-        raise HTTPException(status_code=403, detail="You do not have access to this budget allocation.")
+    # Precondition 3 check: PI / Assigned DA shall have access only to assigned budget allocations.
+    is_admin_section = getattr(budget_file.department, "unit_type", "academic") == "administrative"
+    if is_admin_section:
+        if not is_da or budget_file.allocated_initiator_id != user.id:
+            raise HTTPException(status_code=403, detail="Only the Dealing Assistant assigned by Superintendent can submit this administrative approval.")
+    else:
+        if is_da or (group_key == "faculty" and budget_file.allocated_initiator_id != user.id):
+            raise HTTPException(status_code=403, detail="You do not have access to this budget allocation.")
         
     # Precondition 1 check: Budget Allocation must be completed by Dean Budget.
     if budget_file.file_no.upper().startswith("TEMP"):
         raise HTTPException(status_code=400, detail="Budget allocation is temporary and must be finalized by Dean Budget.")
         
-    # Precondition 2 check: HOD Nominee selection must be completed (with department fallback).
-    expert1 = budget_file.expert1_id or (budget_file.department.expert1_id if budget_file.department else None)
-    expert2 = budget_file.expert2_id or (budget_file.department.expert2_id if budget_file.department else None)
-    has_nominees = budget_file.nominee_ids and len(budget_file.nominee_ids) > 0
-    if not expert1 and not expert2 and not has_nominees:
-        raise HTTPException(
-            status_code=400,
-            detail="HOD Nominee selection is not completed for this budget. Please contact HOD to configure nominees."
-        )
+    # Precondition 2 check: HOD Nominee selection for academic budgets; DA assignment for administrative sections.
+    if not is_admin_section:
+        expert1 = budget_file.expert1_id or (budget_file.department.expert1_id if budget_file.department else None)
+        expert2 = budget_file.expert2_id or (budget_file.department.expert2_id if budget_file.department else None)
+        has_nominees = budget_file.nominee_ids and len(budget_file.nominee_ids) > 0
+        if not expert1 and not expert2 and not has_nominees:
+            raise HTTPException(
+                status_code=400,
+                detail="HOD Nominee selection is not completed for this budget. Please contact HOD to configure nominees."
+            )
         
     # Recalculate structured item totals on the server using decimal arithmetic.
     # Legacy clients remain supported; structured requests never trust client totals.
@@ -918,6 +968,11 @@ async def create_aa(
         aa.form_details = {**(aa.form_details or {}), **form_details, **resolved_rule_meta, "document_metadata": (aa.form_details or {}).get("document_metadata", {})} if calculated_items is not None else (resolved_rule_meta or None)
         aa.laboratory_office = form_details.get("laboratory_office") if calculated_items is not None else None
         aa.nature_of_item = body.get("nature_of_item") if calculated_items is not None else None
+        aa.purchase_classification = (
+            body.get("purchase_classification")
+            or (form_details or {}).get("nature_of_requirement")
+            or budget_file.purchase_classification
+        )
         aa.bog_resolution_number = body.get("bog_resolution_number") if calculated_items is not None and total_cost > 6_000_000 else None
         aa.fc_resolution_number = body.get("fc_resolution_number") if calculated_items is not None and total_cost > 6_000_000 else None
         aa.basis_of_estimation = body.get("basis_of_estimation") if calculated_items is not None else None
@@ -946,6 +1001,11 @@ async def create_aa(
         form_details=({**form_details, **resolved_rule_meta, "document_metadata": {}} if calculated_items is not None else (resolved_rule_meta or None)),
         laboratory_office=(form_details.get("laboratory_office") if calculated_items is not None else None),
         nature_of_item=(body.get("nature_of_item") if calculated_items is not None else None),
+        purchase_classification=(
+            body.get("purchase_classification")
+            or (form_details or {}).get("nature_of_requirement")
+            or budget_file.purchase_classification
+        ),
         bog_resolution_number=(body.get("bog_resolution_number") if calculated_items is not None and total_cost > 6_000_000 else None),
         fc_resolution_number=(body.get("fc_resolution_number") if calculated_items is not None and total_cost > 6_000_000 else None),
         basis_of_estimation=(body.get("basis_of_estimation") if calculated_items is not None else None),
@@ -995,7 +1055,7 @@ async def create_aa(
         aa.pending_with = None
         aa.approved_at = datetime.now()
         # Generate AA number
-        dept_code = aa.pi.department.short_code if aa.pi.department else "GEN"
+        dept_code = aa.budget_file.department.short_code if aa.budget_file and aa.budget_file.department else (aa.pi.department.short_code if aa.pi and aa.pi.department else "GEN")
         fy_label = budget_file.financial_year.label
         aa.aa_number = f"AA/{fy_label}/{dept_code}/{aa.id:03d}"
         budget_file.committed_amount += aa.total_cost
@@ -1021,7 +1081,7 @@ async def create_aa(
             aa.pending_with, 
             user.department_id, 
             "New Administrative Approval Request", 
-            f"A new Administrative Approval request REQ-{aa.id} has been submitted by {user.name} and is pending your action.",
+            f"A new Administrative Approval request REQ-{aa.id} (File No: {budget_file.file_no}) has been submitted by {user.name} and is pending your action.",
             f"/administrative-approvals/{aa.id}"
         )
         
@@ -1042,6 +1102,7 @@ async def list_aas(
 ):
     await db.refresh(user, ["role"])
     group_key = user.role.group_key if user.role else None
+    role_val = (user.role.value or "").strip().lower() if user.role else ""
     
     # Always join User and BudgetMaster to avoid duplicate joins on scoping/search
     query = (
@@ -1051,13 +1112,31 @@ async def list_aas(
         .options(
             selectinload(AdministrativeApproval.pi).selectinload(User.department),
             selectinload(AdministrativeApproval.budget_file).selectinload(BudgetMaster.financial_year),
+            selectinload(AdministrativeApproval.budget_file).selectinload(BudgetMaster.department),
             selectinload(AdministrativeApproval.nominees).selectinload(AdministrativeApprovalNominee.nominee)
         )
     )
+    demo_clause = synthetic_aa_exclusion_clause()
+    if demo_clause is not None:
+        query = query.where(demo_clause)
 
     # Scope requests based on role
-    if group_key == "faculty":
-        from sqlalchemy import exists
+    if role_val == "dealing_assistant" or group_key == "verifier_da":
+        query = query.where(
+            or_(
+                AdministrativeApproval.pi_id == user.id,
+                BudgetMaster.allocated_initiator_id == user.id,
+            )
+        )
+    elif role_val == "superintendent":
+        query = query.where(
+            or_(
+                BudgetMaster.department.has(Department.unit_type == "administrative"),
+                AdministrativeApproval.pending_with == "Superintendent",
+                AdministrativeApproval.assigned_authority_id == user.id,
+            )
+        )
+    elif group_key == "faculty":
         nom_exists = exists().where(
             and_(
                 AdministrativeApprovalNominee.approval_id == AdministrativeApproval.id,
@@ -1071,7 +1150,6 @@ async def list_aas(
             )
         )
     elif group_key == "hod":
-        from sqlalchemy import exists
         nom_exists = exists().where(
             and_(
                 AdministrativeApprovalNominee.approval_id == AdministrativeApproval.id,
@@ -1084,6 +1162,48 @@ async def list_aas(
                 nom_exists
             )
         )
+    else:
+        from app.services.fund_ownership import authority_key, authorized_fund_names, fund_sql_patterns
+        key = authority_key(user)
+        if key == "dean_budget":
+            alloc_funds = await authorized_fund_names(db, user, "can_allocate")
+            patterns = fund_sql_patterns(alloc_funds)
+            if patterns:
+                query = query.where(or_(*[BudgetMaster.source_of_fund.ilike(p) for p in patterns]))
+            else:
+                query = query.where(false())
+        elif key is not None:
+            owned_aa = await authorized_fund_names(db, user, "is_aa_authority")
+            patterns = fund_sql_patterns(owned_aa)
+            hist_exists = exists().where(
+                and_(
+                    AdministrativeApprovalHistory.approval_id == AdministrativeApproval.id,
+                    AdministrativeApprovalHistory.approver_id == user.id,
+                )
+            )
+            assigned_to_user = AdministrativeApproval.assigned_authority_id == user.id
+            unassigned_or_self = or_(
+                AdministrativeApproval.assigned_authority_id.is_(None),
+                assigned_to_user,
+            )
+            if patterns:
+                fund_clause = or_(*[BudgetMaster.source_of_fund.ilike(p) for p in patterns])
+                is_admin_class = or_(
+                    BudgetMaster.purchase_classification.ilike("%administrative%"),
+                    BudgetMaster.purchase_classification.ilike("%office%"),
+                    AdministrativeApproval.purchase_classification.ilike("%administrative%"),
+                    AdministrativeApproval.purchase_classification.ilike("%office%"),
+                    BudgetMaster.source_of_fund.ilike("ADMINISTRATIVE%"),
+                )
+                if key == "registrar":
+                    fund_scope = and_(fund_clause, unassigned_or_self, is_admin_class)
+                elif key == "dean_pd":
+                    fund_scope = and_(fund_clause, unassigned_or_self, ~is_admin_class)
+                else:
+                    fund_scope = and_(fund_clause, unassigned_or_self)
+                query = query.where(or_(assigned_to_user, hist_exists, fund_scope))
+            else:
+                query = query.where(or_(assigned_to_user, hist_exists))
     # ADPD and Director see all
     
     # Filter
@@ -1098,8 +1218,10 @@ async def list_aas(
         query = query.where(
             or_(
                 User.name.ilike(search_pattern),
+                BudgetMaster.file_no.ilike(search_pattern),
                 BudgetMaster.item_name.ilike(search_pattern),
                 BudgetMaster.source_of_fund.ilike(search_pattern),
+                AdministrativeApproval.aa_number.ilike(search_pattern),
                 AdministrativeApproval.status.ilike(search_pattern),
                 AdministrativeApproval.mode_of_procurement.ilike(search_pattern),
             )
@@ -1149,6 +1271,7 @@ async def list_aas(
           'form_details': aa.form_details or {},
           'laboratory_office': aa.laboratory_office,
           'nature_of_item': aa.nature_of_item,
+          'purchase_classification': aa.purchase_classification or aa.budget_file.purchase_classification,
           'basis_of_estimation': aa.basis_of_estimation,
           'estimated_amount': aa.estimated_amount,
           'bog_resolution_number': aa.bog_resolution_number,
@@ -1159,7 +1282,22 @@ async def list_aas(
               aa.created_at.isoformat() + 'Z' if aa.created_at else None
           ),
           'file_no': aa.budget_file.file_no if aa.budget_file else '',
-          'pi_department_name': aa.pi.department.name if aa.pi.department else '-',
+          'source_of_fund': aa.budget_file.source_of_fund if aa.budget_file else None,
+          'pi_department_name': (
+              aa.budget_file.department.name
+              if aa.budget_file and aa.budget_file.department
+              else (aa.pi.department.name if aa.pi and aa.pi.department else '-')
+          ),
+          'department_short_code': (
+              aa.budget_file.department.short_code
+              if aa.budget_file and aa.budget_file.department
+              else (aa.pi.department.short_code if aa.pi and aa.pi.department else None)
+          ),
+          'department_unit_type': (
+              getattr(aa.budget_file.department, 'unit_type', 'academic')
+              if aa.budget_file and aa.budget_file.department
+              else 'academic'
+          ),
           'budget_file_id': aa.budget_file_id,
           'mode_of_procurement': aa.mode_of_procurement,
           'sub_procurement_method': aa.sub_procurement_method,
@@ -1218,6 +1356,7 @@ async def get_aa_detail(
         .options(
             selectinload(AdministrativeApproval.pi).selectinload(User.department),
             selectinload(AdministrativeApproval.budget_file).selectinload(BudgetMaster.financial_year),
+            selectinload(AdministrativeApproval.budget_file).selectinload(BudgetMaster.department),
             selectinload(AdministrativeApproval.budget_file).selectinload(BudgetMaster.director_faculty),
             selectinload(AdministrativeApproval.history).selectinload(AdministrativeApprovalHistory.approver).selectinload(User.department),
             selectinload(AdministrativeApproval.nominees).selectinload(AdministrativeApprovalNominee.nominee).selectinload(User.department),
@@ -1253,6 +1392,12 @@ async def get_aa_detail(
     elif group_key == "hod" and aa.pi.department_id != user.department_id:
         raise HTTPException(status_code=403, detail="Access denied.")
         
+    def _existing_sig_url(sig_path: Optional[str]) -> Optional[str]:
+        if not sig_path:
+            return None
+        abs_path = os.path.join(settings.STORAGE_PATH, sig_path.lstrip("/"))
+        return f"/static/uploads/{sig_path}" if os.path.isfile(abs_path) else None
+
     history_trail = []
     for h in sorted(aa.history, key=lambda x: x.acted_at):
         history_trail.append({
@@ -1262,7 +1407,7 @@ async def get_aa_detail(
             "status": h.status,
             "remarks": h.remarks or "-",
             "acted_at": h.acted_at.isoformat() + "Z" if h.acted_at else None,
-            "signature_url": f"/static/uploads/{h.approver.signature_path}" if (h.approver and h.approver.signature_path and h.status == "Approved") else None,
+            "signature_url": _existing_sig_url(h.approver.signature_path) if (h.approver and h.status == "Approved") else None,
             "approver_dept": h.approver.department.short_code if (h.approver and h.approver.department) else "-",
             "designation": h.approver.designation or "-",
         })
@@ -1278,21 +1423,41 @@ async def get_aa_detail(
             "status": nom.status,
             "remarks": nom.remarks or "-",
             "acted_at": nom.acted_at.isoformat() + "Z" if nom.acted_at else None,
-            "signature_url": f"/static/uploads/{nom.nominee.signature_path}" if (nom.nominee and nom.nominee.signature_path and nom.status == "Approved") else None,
+            "signature_url": _existing_sig_url(nom.nominee.signature_path) if (nom.nominee and nom.status == "Approved") else None,
             "nominee_dept": nom.nominee.department.short_code if (nom.nominee and nom.nominee.department) else "-",
         })
 
     return {
         "id": aa.id,
+        "budget_file_id": aa.budget_file_id,
+        "file_no": aa.budget_file.file_no if aa.budget_file else "-",
         "aa_number": aa.aa_number or "-",
+        "purchase_classification": aa.purchase_classification or (aa.budget_file.purchase_classification if aa.budget_file else None),
         "status": aa.status,
         "pending_with": _resolve_pending_with(aa),
+        "mode_of_procurement": aa.mode_of_procurement,
+        "sub_procurement_method": aa.sub_procurement_method,
+        "justification": aa.justification,
         "pi_id": aa.pi_id,
         "created_at": aa.created_at.isoformat() + "Z" if aa.created_at else None,
         "attachment_path": aa.attachment_path,
         "attachment_url": f"/api/administrative-approvals/{aa.id}/attachments/attachment" if aa.attachment_path else None,
-        "pi_signature_url": f"/static/uploads/{aa.pi.signature_path}" if aa.pi.signature_path else None,
-        "pi_dept": aa.pi.department.short_code if aa.pi.department else "-",
+        "pi_signature_url": _existing_sig_url(aa.pi.signature_path) if aa.pi else None,
+        "pi_dept": (
+            aa.budget_file.department.short_code
+            if aa.budget_file and aa.budget_file.department
+            else (aa.pi.department.short_code if aa.pi and aa.pi.department else "-")
+        ),
+        "department_name": (
+            aa.budget_file.department.name
+            if aa.budget_file and aa.budget_file.department
+            else (aa.pi.department.name if aa.pi and aa.pi.department else "-")
+        ),
+        "department_unit_type": (
+            getattr(aa.budget_file.department, "unit_type", "academic")
+            if aa.budget_file and aa.budget_file.department
+            else "academic"
+        ),
         "pi_designation": aa.pi.designation or "-",
         
         # Compliance properties
@@ -1327,6 +1492,7 @@ async def get_aa_detail(
             "department": aa.pi.department.name if aa.pi.department else "-",
             "department_id": aa.pi.department_id,
             "source_of_fund": aa.budget_file.source_of_fund,
+            "purchase_classification": aa.purchase_classification or aa.budget_file.purchase_classification,
             "project_code": aa.budget_file.project_code or "-",
             "financial_year": aa.budget_file.financial_year.label,
             "allocated_budget": aa.budget_file.total_allocation,
@@ -1548,7 +1714,7 @@ async def action_aa(
             aa.assigned_authority_id = None
             aa.approved_at = datetime.now()
             # Generate AA number
-            dept_code = aa.pi.department.short_code if aa.pi.department else "GEN"
+            dept_code = aa.budget_file.department.short_code if aa.budget_file and aa.budget_file.department else (aa.pi.department.short_code if aa.pi and aa.pi.department else "GEN")
             fy_label = aa.budget_file.financial_year.label
             aa.aa_number = f"AA/{fy_label}/{dept_code}/{aa.id:03d}"
             aa.budget_file.committed_amount += aa.total_cost
@@ -1643,7 +1809,7 @@ async def action_aa(
                     aa.approved_at = datetime.now()
                     
                     # Generate unique AA number
-                    dept_code = aa.pi.department.short_code if aa.pi.department else "GEN"
+                    dept_code = aa.budget_file.department.short_code if aa.budget_file and aa.budget_file.department else (aa.pi.department.short_code if aa.pi and aa.pi.department else "GEN")
                     fy_label = aa.budget_file.financial_year.label
                     aa.aa_number = f"AA/{fy_label}/{dept_code}/{aa.id:03d}"
                     hist_status = "Approved"
@@ -1853,7 +2019,7 @@ async def action_aa(
                     aa.pending_with = None
                     aa.assigned_authority_id = None
                     aa.approved_at = datetime.now()
-                    dept_code = aa.pi.department.short_code if aa.pi.department else "GEN"
+                    dept_code = aa.budget_file.department.short_code if aa.budget_file and aa.budget_file.department else (aa.pi.department.short_code if aa.pi and aa.pi.department else "GEN")
                     fy_label = aa.budget_file.financial_year.label
                     aa.aa_number = f"AA/{fy_label}/{dept_code}/{aa.id:03d}"
                     hist_status = "Approved"
@@ -1905,7 +2071,7 @@ async def action_aa(
                     aa.approved_at = datetime.now()
                     
                     # Generate unique Administrative Approval Number
-                    dept_code = aa.pi.department.short_code if aa.pi.department else "GEN"
+                    dept_code = aa.budget_file.department.short_code if aa.budget_file and aa.budget_file.department else (aa.pi.department.short_code if aa.pi and aa.pi.department else "GEN")
                     fy_label = aa.budget_file.financial_year.label
                     aa.aa_number = f"AA/{fy_label}/{dept_code}/{aa.id:03d}"
                     hist_status = "Approved"
@@ -2267,7 +2433,7 @@ async def print_aa(
     
     is_initiator = aa.pi_id == user.id
     is_hod = group_key == "hod" and user.department_id == aa.pi.department_id
-    is_reviewer = group_key in ("verifier_general", "internal_audit", "dean_approver", "apex_approver", "admin")
+    is_reviewer = group_key in ("verifier_general", "verifier_sp", "internal_audit", "dean_approver", "apex_approver", "admin")
     is_nominee = any(nom.nominee_id == user.id for nom in aa.nominees)
     
     if not (is_initiator or is_hod or is_reviewer or is_nominee):

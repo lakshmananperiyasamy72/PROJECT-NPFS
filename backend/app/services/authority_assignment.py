@@ -39,6 +39,10 @@ def _role_matches(role: Optional[RoleManager], requested: str) -> bool:
 
     if target == "hod":
         return role_val == "hod" or role_group == "hod"
+    if target == "superintendent":
+        return role_val == "superintendent" or role_name == "superintendent"
+    if target in ("dealingassistant", "da"):
+        return role_val == "dealingassistant" or role_group == "verifierda"
     if target in ("ia", "internalauditor"):
         return role_val == "ia" or role_name == "internalauditor" or role_group == "internalaudit"
 

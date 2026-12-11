@@ -16,8 +16,10 @@ export const BudgetFormPage: React.FC = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { isAdmin, isHod, user, loading: authLoading } = useAuth();
-  const userGroupKey = user?.role?.group_key || '';
-  const canReallocate = !isEdit && (userGroupKey === 'dean_approver' || userGroupKey === 'admin');
+  const isDeanBudget =
+    (user?.role?.value || '').toLowerCase() === 'dean_pd' &&
+    (user?.designation || '').trim().toLowerCase() === 'dean p&d (budget)';
+  const canReallocate = !isEdit && isDeanBudget;
   const [allocationMode, setAllocationMode] = useState<'new' | 'reallocate'>(
     !isEdit && searchParams.get('mode') === 'reallocate' ? 'reallocate' : 'new'
   );
@@ -26,7 +28,8 @@ export const BudgetFormPage: React.FC = () => {
   // Form states
   const [departmentId, setDepartmentId] = useState<number>(0);
   const [financialYearId, setFinancialYearId] = useState<number>(0);
-  const [expenditureCategory, setExpenditureCategory] = useState<string>('CAPEX');
+  const [expenditureCategory, setExpenditureCategory] = useState<string>('CAPEX (OH-35)');
+  const [purchaseClassification, setPurchaseClassification] = useState<string>('');
   const [category, setCategory] = useState<string>('computer');
   const [itemName, setItemName] = useState<string>('');
   const [unitCost, setUnitCost] = useState<number | string>(0);
@@ -105,6 +108,7 @@ export const BudgetFormPage: React.FC = () => {
       setDepartmentId(budgetDetail.department_id);
       setFinancialYearId(budgetDetail.financial_year_id);
       setExpenditureCategory(budgetDetail.expenditure_category);
+      setPurchaseClassification(budgetDetail.purchase_classification || '');
       setCategory(budgetDetail.category);
       setItemName(budgetDetail.item_name);
       setUnitCost(budgetDetail.unit_cost);
@@ -120,16 +124,28 @@ export const BudgetFormPage: React.FC = () => {
     }
   }, [isEdit, budgetDetail]);
 
-  // Set initial department — HODs are locked to their own department
+  const isRegistrarUser = (user?.role?.value || '').toLowerCase() === 'registrar';
+  const adminSections = depts.filter((d: any) => d.unit_type === 'administrative');
+  const selectableDepts = isRegistrarUser && adminSections.length > 0 ? adminSections : depts;
+
+  // Set initial department — HODs are locked to their own department; Registrar defaults to Administrative Section (never CSE)
   useEffect(() => {
     if (!isEdit && !authLoading && depts.length > 0) {
       if (isHod() && user?.department_id) {
         setDepartmentId(user.department_id);
+      } else if (isRegistrarUser) {
+        const currentIsAdminSection = adminSections.some((d: any) => d.id === departmentId);
+        if (departmentId === 0 || !currentIsAdminSection) {
+          const defaultAdminSec = adminSections.find((d: any) => d.short_code === 'ADMINISTRATIVE') || adminSections[0];
+          if (defaultAdminSec) {
+            setDepartmentId(defaultAdminSec.id);
+          }
+        }
       } else if (departmentId === 0) {
         setDepartmentId(depts[0].id);
       }
     }
-  }, [isEdit, depts, departmentId, user, authLoading]);
+  }, [isEdit, depts, departmentId, user, authLoading, isRegistrarUser, adminSections]);
 
   useEffect(() => {
     if (!isEdit && fys.length > 0 && financialYearId === 0) {
@@ -151,8 +167,11 @@ export const BudgetFormPage: React.FC = () => {
           setCategory(cats.item_categories[0]);
         }
       }
+      if ((user?.role?.value || '').toLowerCase() === 'registrar' && !purchaseClassification) {
+        setPurchaseClassification('Administrative');
+      }
     }
-  }, [isEdit, cats, expenditureCategory, category]);
+  }, [isEdit, cats, expenditureCategory, category, user, purchaseClassification]);
 
   // Auto-roll file number; HOD-created files get TEMP/ prefix when isTemporary is on
   useEffect(() => {
@@ -165,7 +184,7 @@ export const BudgetFormPage: React.FC = () => {
       })
       .then(res => {
         if (res.data && res.data.file_no) {
-          setFileNo(res.data.file_no.toUpperCase());
+          setFileNo(res.data.file_no);
         }
       })
       .catch(err => {
@@ -300,6 +319,7 @@ export const BudgetFormPage: React.FC = () => {
         department_id: departmentId,
         financial_year_id: financialYearId,
         source_of_fund: expenditureCategory,
+        purchase_classification: purchaseClassification || undefined,
         category,
         item_name: itemName,
         unit_cost: unitCost,
@@ -318,11 +338,12 @@ export const BudgetFormPage: React.FC = () => {
       formData.append('department_id', String(departmentId));
       formData.append('financial_year_id', String(financialYearId));
       formData.append('source_of_fund', expenditureCategory);
+      if (purchaseClassification) formData.append('purchase_classification', purchaseClassification);
       formData.append('category', category);
       formData.append('item_name', itemName);
       formData.append('unit_cost', String(unitCost));
       formData.append('quantity', String(quantity));
-      formData.append('file_no', fileNo);
+      formData.append('file_no', 'AUTO');
       if (remarks) formData.append('remarks', remarks);
       if (attachmentFile) formData.append('attachment', attachmentFile);
       if (expenditureCategory === 'R&C') {
@@ -427,10 +448,10 @@ export const BudgetFormPage: React.FC = () => {
         <div className="md:col-span-2 space-y-6">
           <form onSubmit={handleSubmit} className="card bg-white border border-slate-200 p-6 space-y-5 shadow-sm">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {/* Department */}
+              {/* Department / Administrative Section */}
               <div>
                 <label className="block text-sm font-semibold text-slate-700 mb-1">
-                  Department <span className="text-rose-500">*</span>
+                  {isRegistrarUser ? 'Administrative Section' : 'Department / Section'} <span className="text-rose-500">*</span>
                 </label>
                 <select
                   value={departmentId}
@@ -439,8 +460,8 @@ export const BudgetFormPage: React.FC = () => {
                   required
                   className="input-field w-full disabled:bg-slate-50 disabled:text-slate-500"
                 >
-                  <option value={0}>Select Department...</option>
-                  {depts.map((d: any) => (
+                  <option value={0}>{isRegistrarUser ? 'Select Administrative Section...' : 'Select Department / Section...'}</option>
+                  {selectableDepts.map((d: any) => (
                     <option key={d.id} value={d.id}>
                       {d.short_code} - {d.name}
                     </option>
@@ -670,6 +691,34 @@ export const BudgetFormPage: React.FC = () => {
               </div>
             </div>
 
+            {/* Purchase Classification (Independent of Source of Fund) */}
+            <div>
+              <label className="block text-sm font-semibold text-slate-700 mb-1">
+                Purchase Classification
+                {(user?.role?.value || '').toLowerCase() === 'registrar' && (
+                  <span className="text-rose-500"> *</span>
+                )}
+              </label>
+              <select
+                value={purchaseClassification}
+                onChange={(e) => setPurchaseClassification(e.target.value)}
+                required={(user?.role?.value || '').toLowerCase() === 'registrar'}
+                className="input-field w-full"
+              >
+                {(user?.role?.value || '').toLowerCase() !== 'registrar' && (
+                  <option value="">General / Unspecified</option>
+                )}
+                {(cats.purchase_classifications || ['Academic', 'Research', 'Teaching & Laboratory', 'Administrative', 'Office', 'Student Welfare']).map((cls: string) => (
+                  <option key={cls} value={cls}>
+                    {cls}
+                  </option>
+                ))}
+              </select>
+              <p className="text-xs text-slate-500 mt-1">
+                Stored independently from Source of Fund. File numbers always use the Source of Fund master code ({cats.fund_codes?.[expenditureCategory] || expenditureCategory}).
+              </p>
+            </div>
+
             {/* File Number and Auto-roll settings */}
             {!isHod() && (
               <div className="bg-slate-50 border border-slate-200 rounded-lg p-4 space-y-3">
@@ -679,7 +728,7 @@ export const BudgetFormPage: React.FC = () => {
    
                 <input
                   type="text"
-                  placeholder={`${isTemporary ? 'TEMP' : 'NITT'}/F.No.0000/${expenditureCategory || 'FUND'}/${fys.find((f: any) => f.id === financialYearId)?.label || '2026-27'}/${depts.find((d: any) => d.id === departmentId)?.short_code || 'DEPT'}`.toUpperCase()}
+                  placeholder={`${isTemporary ? 'TEMP' : 'NITT'}/F.NO.0000/${cats.fund_codes?.[expenditureCategory] || expenditureCategory || 'FUND'}/${fys.find((f: any) => f.id === financialYearId)?.label || '2026-27'}/${depts.find((d: any) => d.id === departmentId)?.short_code || 'DEPT'}`.toUpperCase()}
                   value={fileNo}
                   disabled
                   required
@@ -687,9 +736,9 @@ export const BudgetFormPage: React.FC = () => {
                 />
    
                 <p className="text-xs text-slate-500 flex items-center gap-1">
-                  <Check size={12} className="text-emerald-500" /> Pre-computed automatically using code:{' '}
+                  <Check size={12} className="text-emerald-500" /> Assigned atomically on save using format:{' '}
                   <code className="font-mono bg-slate-200 px-1 rounded uppercase">
-                    {`${isTemporary ? 'TEMP' : 'NITT'}/F.No.0000/${expenditureCategory || 'FUND'}/${fys.find((f: any) => f.id === financialYearId)?.label || '2026-27'}/${depts.find((d: any) => d.id === departmentId)?.short_code || 'DEPT'}`}
+                    {`${isTemporary ? 'TEMP' : 'NITT'}/F.NO.<SEQ>/${cats.fund_codes?.[expenditureCategory] || expenditureCategory || 'FUND'}/${fys.find((f: any) => f.id === financialYearId)?.label || '2026-27'}/${depts.find((d: any) => d.id === departmentId)?.short_code || 'DEPT'}`}
                   </code>
                 </p>
               </div>

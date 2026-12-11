@@ -50,6 +50,7 @@ class AdministrativeApproval(Base):
     form_details: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     laboratory_office: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     nature_of_item: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
+    purchase_classification: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     bog_resolution_number: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     fc_resolution_number: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     basis_of_estimation: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)

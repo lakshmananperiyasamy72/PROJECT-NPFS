@@ -10,6 +10,7 @@ export interface Department {
   id: number;
   name: string;
   short_code: string;
+  unit_type?: 'academic' | 'administrative';
 }
 
 export interface User {
@@ -56,6 +57,8 @@ export interface BudgetFile {
   unit_cost: number;
   quantity: number;
   source_of_fund?: string;
+  fund_code?: string;
+  purchase_classification?: string | null;
   project_code?: string;
   principal_investigator?: string;
 }
@@ -287,6 +290,8 @@ export interface PurchaseRequest {
   director_faculty?: { id: number; name: string; email: string };
   committee_tracker?: CommitteeMember[];
   referrals?: PRReferral[];
+  file_no?: string | null;
+  budget_file_nos?: string[];
   budget_file?: any;
   purchase_order?: PurchaseOrder | null;
 }
@@ -338,6 +343,10 @@ export interface DeliveryItem {
 export interface Delivery {
   id: number;
   po_id: number;
+  po_number?: string | null;
+  icr_number?: string | null;
+  file_no?: string | null;
+  budget_file_nos?: string[];
   status: string;
   challan_number?: string;
   invoice_number?: string;
@@ -366,6 +375,8 @@ export interface Asset {
   disposal_status: string;
   department_id?: number;
   fund_source?: string;
+  budget_file_no?: string | null;
+  file_no?: string | null;
   building?: string;
   room?: string;
   custodian?: string;

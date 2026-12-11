@@ -1838,6 +1838,7 @@ async def execute_reallocation(
             department_id=old_bm.department_id,
             financial_year_id=target_fy.id,
             source_of_fund=old_bm.source_of_fund,
+            purchase_classification=old_bm.purchase_classification,
             item_name=old_bm.item_name,
             category=old_bm.category,
             course_code=old_bm.course_code,

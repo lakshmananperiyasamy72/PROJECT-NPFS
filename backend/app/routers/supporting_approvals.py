@@ -21,6 +21,14 @@ from app.models.supporting_approval import (
 from app.models.user import RoleManager, User
 from app.services.pdf_service import _safe_loaded_attr, format_inr, number_to_words_inr
 from app.services.authority_assignment import resolve_authority_user, assigned_user_may_act, _role_matches
+from app.services.demo_filter import is_synthetic_budget
+from app.services.fund_ownership import (
+    authority_key,
+    authorized_fund_names,
+    fund_name_matches,
+    is_administrative_classification,
+    registrar_can_access_budget,
+)
 from app.services.institutional_rules import (
     UnresolvedPolicyError,
     resolve_fund_authority,
@@ -123,6 +131,7 @@ async def _resolve_sa_workflow_steps(
             nature_of_requirement=fd.get("purpose") or fd.get("nature_of_requirement"),
             department_name=dept_name,
             project_code=bf.project_code if bf else None,
+            purchase_classification=bf.purchase_classification if bf else None,
         )
     except UnresolvedPolicyError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
@@ -354,9 +363,29 @@ async def list_supporting_approvals(
         stmt = stmt.where(SupportingApproval.aa_id == aa_id)
 
     res = await db.execute(stmt)
-    items = res.scalars().all()
+    items = [sa for sa in res.scalars().all() if not is_synthetic_budget(sa.budget_file)]
     role_group = (user.role.group_key or "").lower() if user.role else ""
     if role_group in CENTRAL_VIEW_GROUPS:
+        key = authority_key(user)
+        if key == "dean_budget":
+            return []
+        if key is not None:
+            owned_aa = await authorized_fund_names(db, user, "is_aa_authority")
+            scoped = []
+            for sa in items:
+                acted = any(h.actor_id == user.id for h in (sa.history or []))
+                bf_sof = sa.budget_file.source_of_fund if sa.budget_file else None
+                in_fund = any(fund_name_matches(f, bf_sof) for f in owned_aa)
+                if key == "registrar" and in_fund:
+                    fd_sa = sa.form_data or {}
+                    in_fund = registrar_can_access_budget(sa.budget_file) or is_administrative_classification(
+                        fd_sa.get("nature_of_requirement") or fd_sa.get("purpose")
+                    )
+                if sa.assigned_authority_id == user.id or acted or (
+                    in_fund and (sa.assigned_authority_id in (None, user.id) or sa.status == "approved")
+                ):
+                    scoped.append(_serialize_sa(sa))
+            return scoped
         return [_serialize_sa(sa) for sa in items]
 
     visible: list[dict] = []

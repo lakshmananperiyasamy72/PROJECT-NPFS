@@ -99,10 +99,18 @@ export const BudgetPage: React.FC = () => {
     return acc;
   }, {});
 
+  const { data: dealingAssistants = [] } = useQuery({
+    queryKey: ['dealing_assistants'],
+    queryFn: () => budgetApi.dealingAssistants().then(res => res.data),
+    enabled: (user?.role?.value || '').toLowerCase() === 'superintendent',
+  });
+
   const authorityRole = (user?.role?.value || '').toLowerCase();
   const isAuthority = ['dean_pd', 'dean_rc', 'dean_sw', 'registrar'].includes(authorityRole);
   const isWriteAllowed = user && (user.role?.group_key === 'admin' || isAuthority);
   const isHOD = user && user.role?.group_key === 'hod';
+  const isSuperintendent = authorityRole === 'superintendent';
+  const isDealingAssistant = authorityRole === 'dealing_assistant' || user?.role?.group_key === 'verifier_da';
   const isDirectorOrAdmin = user && (user.role?.value === 'director' || user.role?.group_key === 'admin');
   const showActionsColumn = true;
 
@@ -245,8 +253,28 @@ export const BudgetPage: React.FC = () => {
     setDirectorFacultyId(budget.director_faculty_id || null);
   };
 
+  const isAdminSectionSelected = Boolean(
+    selectedBudgetForCommittee &&
+      (selectedBudgetForCommittee.department_unit_type === 'administrative' ||
+        depts.find((d: any) => d.id === selectedBudgetForCommittee.department_id)?.unit_type === 'administrative')
+  );
+
   const submitCommittee = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isAdminSectionSelected) {
+      if (!allocatedInitiatorId) {
+        toast.error('Please select an eligible Dealing Assistant');
+        return;
+      }
+      assignCommitteeMutation.mutate({
+        budgetId: selectedBudgetForCommittee.id,
+        expert1_id: null,
+        expert2_id: null,
+        allocated_initiator_id: allocatedInitiatorId,
+        nominee_ids: [],
+      });
+      return;
+    }
     // Filter out unselected slots
     const validNominees = nomineeIds.filter(id => id !== null && id !== undefined);
     if (validNominees.length === 0) {
@@ -442,6 +470,11 @@ export const BudgetPage: React.FC = () => {
                                 REALLOCATED
                               </span>
                             )}
+                            {b.purchase_classification && (
+                              <span className="px-1.5 py-0.5 bg-slate-100 border border-slate-300 text-slate-700 text-[9px] rounded-full font-semibold uppercase tracking-wide">
+                                {b.purchase_classification}
+                              </span>
+                            )}
                           </div>
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="text-[10px] text-slate-400 font-normal">ID: {b.id}</span>
@@ -507,9 +540,14 @@ export const BudgetPage: React.FC = () => {
                           <p className="truncate text-slate-700"><span className="text-slate-400 font-medium">Exp 2:</span> {b.expert2?.name || '—'}</p>
                           <p className="truncate text-slate-700"><span className="text-slate-400 font-medium">Dir:</span> {b.director_faculty?.name || '—'}</p>
                         </div>
-                        {isHOD && matchesDept && (!b.allocated_initiator_id || !b.expert1_id || !b.expert2_id) && (
+                        {isHOD && matchesDept && (!b.allocated_initiator_id || !b.expert1_id || !b.expert2_id) && depts.find((d: any) => d.id === b.department_id)?.unit_type !== 'administrative' && (
                           <span className="inline-block mt-1 text-[9px] font-bold text-amber-700 bg-amber-100/70 border border-amber-300/60 px-1.5 py-0.5 rounded animate-pulse">
                             ⚠️ SETUP REQUIRED
+                          </span>
+                        )}
+                        {isSuperintendent && depts.find((d: any) => d.id === b.department_id)?.unit_type === 'administrative' && !b.allocated_initiator_id && (
+                          <span className="inline-block mt-1 text-[9px] font-bold text-amber-700 bg-amber-100/70 border border-amber-300/60 px-1.5 py-0.5 rounded animate-pulse">
+                            ⚠️ ASSIGN DA REQUIRED
                           </span>
                         )}
                       </td>
@@ -530,7 +568,7 @@ export const BudgetPage: React.FC = () => {
                                 <Edit2 size={15} />
                               </button>
                             )}
-                            {isHOD && matchesDept && (
+                            {isHOD && matchesDept && depts.find((d: any) => d.id === b.department_id)?.unit_type !== 'administrative' && (
                               <button
                                 onClick={() => openCommitteeModal(b)}
                                 disabled={isFyClosed}
@@ -544,6 +582,22 @@ export const BudgetPage: React.FC = () => {
                                 title={isFyClosed ? 'Locked - Financial Year is closed' : 'Configure Technical Committee Experts'}
                               >
                                 <Users size={12} /> Nominate
+                              </button>
+                            )}
+                            {isSuperintendent && depts.find((d: any) => d.id === b.department_id)?.unit_type === 'administrative' && (
+                              <button
+                                onClick={() => openCommitteeModal(b)}
+                                disabled={isFyClosed}
+                                className={`p-1 px-2 rounded flex items-center gap-1 text-[11px] font-bold border transition-all ${
+                                  isFyClosed
+                                    ? 'text-slate-400 bg-slate-50 border-slate-200 cursor-not-allowed opacity-60'
+                                    : !b.allocated_initiator_id
+                                      ? 'text-amber-700 bg-amber-50 hover:bg-amber-100 hover:text-amber-800 border-amber-300 shadow-sm'
+                                      : 'text-indigo-700 hover:bg-indigo-50 border-indigo-200 bg-indigo-50/30'
+                                }`}
+                                title={isFyClosed ? 'Locked - Financial Year is closed' : 'Assign Dealing Assistant (DA Stores)'}
+                              >
+                                <Users size={12} /> {b.allocated_initiator_id ? 'Reassign DA' : 'Assign DA'}
                               </button>
                             )}
                             {isDirectorOrAdmin && (
@@ -560,7 +614,7 @@ export const BudgetPage: React.FC = () => {
                                 <Award size={12} /> Nominee
                               </button>
                             )}
-                            {user?.role?.group_key === 'faculty' && Number(b.allocated_initiator_id) === Number(user.id) ? (
+                            {(user?.role?.group_key === 'faculty' || isDealingAssistant) && Number(b.allocated_initiator_id) === Number(user?.id) ? (
                               <button
                                 onClick={() => navigate(`/administrative-approvals/create?budget_id=${b.id}`)}
                                 className="p-1 px-2.5 rounded flex items-center gap-1.5 text-[11px] font-bold border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 hover:text-emerald-800 transition-all shadow-sm"
@@ -569,7 +623,7 @@ export const BudgetPage: React.FC = () => {
                                 <Plus size={12} /> Initiate Admin Approval
                               </button>
                             ) : (
-                              !isWriteAllowed && (!isHOD || !matchesDept) && !isDirectorOrAdmin && (
+                              !isWriteAllowed && (!isHOD || !matchesDept) && !isSuperintendent && !isDirectorOrAdmin && (
                                 <span className="text-xs text-slate-400 italic">No Actions</span>
                               )
                             )}
@@ -789,24 +843,27 @@ export const BudgetPage: React.FC = () => {
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
           <div className="bg-white rounded-lg shadow-xl w-full max-w-md overflow-visible">
             <div className="px-6 py-4 border-b border-slate-200 bg-[#1a3a6b] text-white">
-              <h2 className="text-lg font-bold">Nominate Technical Committee</h2>
+              <h2 className="text-lg font-bold">
+                {isAdminSectionSelected ? 'Assign Dealing Assistant (DA Stores)' : 'Nominate Technical Committee'}
+              </h2>
               <p className="text-xs text-blue-200 mt-1">File No: {selectedBudgetForCommittee.file_no}</p>
             </div>
             
             <form onSubmit={submitCommittee} className="p-6 space-y-4 overflow-visible">
               <div>
                 <label className="block text-sm font-semibold text-slate-700 mb-1.5">
-                  Purchase Initiator (Faculty) <span className="text-rose-500">*</span>
+                  {isAdminSectionSelected ? 'Dealing Assistant (DA Stores)' : 'Purchase Initiator (Faculty)'} <span className="text-rose-500">*</span>
                 </label>
                 <SearchableSelect
-                  options={deptFaculties}
+                  options={isAdminSectionSelected ? dealingAssistants : deptFaculties}
                   value={allocatedInitiatorId}
                   onChange={(val) => setAllocatedInitiatorId(val)}
-                  placeholder="Select Purchase Initiator..."
+                  placeholder={isAdminSectionSelected ? 'Select Dealing Assistant...' : 'Select Purchase Initiator...'}
                 />
               </div>
 
-              <div className="space-y-3 pt-2">
+              {!isAdminSectionSelected && (
+                <div className="space-y-3 pt-2">
                 <div className="flex justify-between items-center">
                   <label className="block text-sm font-semibold text-slate-700">
                     Technical Committee Nominees <span className="text-rose-500">*</span>
@@ -848,7 +905,8 @@ export const BudgetPage: React.FC = () => {
                     )}
                   </div>
                 ))}
-              </div>
+                </div>
+              )}
 
               <div className="flex justify-end gap-3 pt-4 border-t border-slate-100">
                 <button
@@ -968,7 +1026,7 @@ export const BudgetPage: React.FC = () => {
                   <div className="text-right">
                     <span className="text-[10px] font-bold text-emerald-700 uppercase tracking-wider block">Target Rolling Sequence</span>
                     <span className="font-mono text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded uppercase tracking-wide">
-                      {selectedBudgetForAllocation.file_no.replace(/^TEMP\//i, 'NITT/')}
+                      NITT/F.NO.&lt;SEQ&gt;/{selectedBudgetForAllocation.fund_code || selectedBudgetForAllocation.source_of_fund} (Assigned on approval)
                     </span>
                   </div>
                 </div>

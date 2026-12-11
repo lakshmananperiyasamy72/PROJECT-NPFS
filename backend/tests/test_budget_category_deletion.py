@@ -68,7 +68,7 @@ async def test_budget_category_deletion_flow(db_session):
     assert exc_info.value.status_code == 400
     assert "does not exist" in exc_info.value.detail
 
-    # 5. Create a budget file using this new category
+    # 5. Create a budget file using this new category (admin creates custom category allocation)
     await create_budget({
         "department_id": dept.id,
         "financial_year_id": fy.id,
@@ -77,8 +77,8 @@ async def test_budget_category_deletion_flow(db_session):
         "category": "computer",
         "unit_cost": 10000.0,
         "quantity": 2,
-        "file_no": f"NITT/F.No.0001/DEANSPEC/{fy.label.upper()}/{dept.short_code.upper()}"
-    }, db_session, _=dean)
+        "file_no": "AUTO"
+    }, db_session, _=admin)
 
     # 6. Admin tries to delete the category while in use -> Should fail (400 Bad Request)
     with pytest.raises(HTTPException) as exc_info:

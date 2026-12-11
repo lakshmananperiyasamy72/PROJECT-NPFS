@@ -8,6 +8,8 @@ from app.core.database import get_db
 from app.core.deps import get_current_user, require_roles, require_own_department
 from app.models.user import User
 from app.models.asset import Asset, AssetMovement, AssetLog, InstallationRecord
+from app.models.inventory import Delivery, DeliveryItem
+from app.models.purchase_request import PurchaseRequest, PurchaseRequestItem
 from app.services.asset_service import AssetService
 from pydantic import BaseModel
 from typing import Optional
@@ -156,12 +158,23 @@ async def list_assets(
     count_query = select(func.count()).select_from(base_query.subquery())
     total = await db.scalar(count_query) or 0
 
-    query = base_query.order_by(Asset.created_at.desc()).offset(skip).limit(limit)
+    query = (
+        base_query.options(
+            selectinload(Asset.delivery_item)
+            .selectinload(DeliveryItem.delivery)
+            .selectinload(Delivery.purchase_request)
+            .selectinload(PurchaseRequest.items)
+            .selectinload(PurchaseRequestItem.budget_file)
+        )
+        .order_by(Asset.created_at.desc())
+        .offset(skip)
+        .limit(limit)
+    )
     result = await db.execute(query)
     assets = result.scalars().all()
     
     items = [
-        {"id": a.id, "asset_tag": a.asset_tag, "legacy_asset_tag": a.legacy_asset_tag, "fund_source": a.fund_source, "name": a.name, "category": a.category,
+        {"id": a.id, "asset_tag": a.asset_tag, "legacy_asset_tag": a.legacy_asset_tag, "fund_source": a.fund_source, "budget_file_no": _asset_budget_file_no(a), "file_no": _asset_budget_file_no(a), "name": a.name, "category": a.category,
          "condition": a.condition, "disposal_status": a.disposal_status,
          "building": a.building, "room": a.room, "qr_code_url": a.qr_code_url,
          "delivery_item_id": a.delivery_item_id, "department_id": a.department_id,
@@ -193,6 +206,18 @@ async def register_asset(body: dict, db: AsyncSession = Depends(get_db), user: U
         "legacy_asset_tag": asset.legacy_asset_tag,
         "fund_source": asset.fund_source
     }
+
+
+def _asset_budget_file_no(asset: Asset) -> Optional[str]:
+    di = asset.__dict__.get("delivery_item")
+    d = di.__dict__.get("delivery") if di else None
+    pr = d.__dict__.get("purchase_request") if d else None
+    if pr and pr.__dict__.get("items"):
+        for item in pr.items:
+            bf = item.__dict__.get("budget_file")
+            if bf and bf.file_no:
+                return bf.file_no
+    return None
 
 
 @router.get("/qr/{asset_tag}", response_model=PublicAssetView)
@@ -232,7 +257,12 @@ async def get_asset(asset_id: int, db: AsyncSession = Depends(get_db), user: Use
         .options(
             selectinload(Asset.movements),
             selectinload(Asset.logs).selectinload(AssetLog.performed_by),
-            selectinload(Asset.installation_records)
+            selectinload(Asset.installation_records),
+            selectinload(Asset.delivery_item)
+            .selectinload(DeliveryItem.delivery)
+            .selectinload(Delivery.purchase_request)
+            .selectinload(PurchaseRequest.items)
+            .selectinload(PurchaseRequestItem.budget_file),
         )
         .where(Asset.id == asset_id)
     )
@@ -242,7 +272,7 @@ async def get_asset(asset_id: int, db: AsyncSession = Depends(get_db), user: Use
     if user.role.group_key in ("hod", "faculty") and asset.department_id != user.department_id:
         raise HTTPException(status_code=403, detail="Access denied")
     return {
-        "id": asset.id, "asset_tag": asset.asset_tag, "legacy_asset_tag": asset.legacy_asset_tag, "fund_source": asset.fund_source, "name": asset.name,
+        "id": asset.id, "asset_tag": asset.asset_tag, "legacy_asset_tag": asset.legacy_asset_tag, "fund_source": asset.fund_source, "budget_file_no": _asset_budget_file_no(asset), "file_no": _asset_budget_file_no(asset), "name": asset.name,
         "category": asset.category, "condition": asset.condition,
         "disposal_status": asset.disposal_status, "qr_code_url": asset.qr_code_url,
         "building": asset.building, "room": asset.room, "custodian": asset.custodian,

@@ -65,6 +65,7 @@ class BudgetMaster(Base):
     department_id: Mapped[Optional[int]] = mapped_column(ForeignKey("departments.id"), nullable=True)
     financial_year_id: Mapped[int] = mapped_column(ForeignKey("financial_years.id"), nullable=False)
     source_of_fund: Mapped[str] = mapped_column(String(255), nullable=False)
+    purchase_classification: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     item_name: Mapped[str] = mapped_column(String(255), nullable=False)
     category: Mapped[str] = mapped_column(String(255), nullable=False)
     course_code: Mapped[str] = mapped_column(String(255), nullable=False)
@@ -177,6 +178,7 @@ class SourceOfFund(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     name: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
+    code: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
     description: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=func.now())

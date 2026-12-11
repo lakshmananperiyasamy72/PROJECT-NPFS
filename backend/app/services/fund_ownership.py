@@ -63,10 +63,14 @@ def fund_sql_patterns(configured_names: list[str]) -> list[str]:
             patterns.append("CAPEX%")
         elif canonical == "revex":
             patterns.append("REVEX%")
+        elif canonical == "opex":
+            patterns.append("OPEX%")
+        elif canonical == "irg":
+            patterns.append("IRG%")
         elif canonical == "research":
-            patterns.append("R&C%")
+            patterns.extend(["R&C%", "SEED%", "PMRF%"])
         elif canonical == "student_welfare":
-            patterns.append("STUDENT-WELFARE%")
+            patterns.extend(["STUDENT%", "SW%"])
         elif canonical == "administrative":
             patterns.append("ADMINISTRATIVE%")
     return patterns
@@ -124,3 +128,22 @@ async def is_fund_authorized(
 ) -> bool:
     authorized = await authorized_fund_names(db, user, permission)
     return any(fund_name_matches(name, source_of_fund) for name in authorized)
+
+
+def is_administrative_classification(value: Optional[str]) -> bool:
+    low = (value or "").strip().lower()
+    return any(tok in low for tok in ("administrative", "office"))
+
+
+def is_administrative_section_budget(budget) -> bool:
+    dept = getattr(budget, "department", None)
+    return (getattr(dept, "unit_type", None) or "").strip().lower() == "administrative"
+
+
+def registrar_can_access_budget(budget) -> bool:
+    """Registrar accesses administrative section budgets, Administrative/Office classifications, or legacy ADMINISTRATIVE."""
+    if is_administrative_section_budget(budget):
+        return True
+    if _canonical_fund(getattr(budget, "source_of_fund", None)) == "administrative":
+        return True
+    return is_administrative_classification(getattr(budget, "purchase_classification", None))

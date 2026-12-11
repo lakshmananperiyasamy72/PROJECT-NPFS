@@ -20,6 +20,7 @@ export const AdministrativeApprovalDetailPage: React.FC = () => {
 
   const [remarks, setRemarks] = useState('');
   const [actionLoading, setActionLoading] = useState(false);
+  const [failedSignatures, setFailedSignatures] = useState<Record<number, boolean>>({});
 
   // Editing states if returned to PI
   const [isEditing, setIsEditing] = useState(false);
@@ -248,17 +249,26 @@ export const AdministrativeApprovalDetailPage: React.FC = () => {
       </div>
 
       {/* Completion Banner */}
-      {aa.status === 'Administrative Approval Granted' && (
-        <div className="flex items-center gap-3 p-4 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800">
-          <CheckCircle2 className="text-emerald-500 shrink-0" size={20} />
-          <div>
-            <h4 className="text-sm font-bold">Administrative Approval Granted</h4>
-            <p className="text-xs text-emerald-600 font-medium mt-0.5">
-              Director has approved the procurement request. Standard file number allocated: <span className="font-mono font-bold">{aa.aa_number}</span>
-            </p>
+      {aa.status === 'Administrative Approval Granted' && (() => {
+        const finalApprover = [...(aa.history || [])].reverse().find((h: any) => h.status === 'Approved');
+        const approverLabel = finalApprover
+          ? `${finalApprover.approver_role}${finalApprover.approver_name ? ` (${finalApprover.approver_name})` : ''}`
+          : 'Sanctioning Authority';
+        return (
+          <div className="flex items-center gap-3 p-4 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800">
+            <CheckCircle2 className="text-emerald-500 shrink-0" size={20} />
+            <div>
+              <h4 className="text-sm font-bold">Administrative Approval Granted</h4>
+              <p className="text-xs text-emerald-600 font-medium mt-0.5">
+                {approverLabel} has approved the procurement request. AA Reference: <span className="font-mono font-bold">{aa.aa_number}</span>
+                {aa.budget_info?.file_no && aa.budget_info.file_no !== '-' ? (
+                  <> · Budget File: <span className="font-mono font-bold">{aa.budget_info.file_no}</span></>
+                ) : null}
+              </p>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Details Container */}
       <div className="max-w-4xl mx-auto space-y-6">
@@ -464,12 +474,15 @@ export const AdministrativeApprovalDetailPage: React.FC = () => {
                             : '—'}
                         </td>
                         <td className="px-3 py-2 border border-slate-200">
-                          {h.signature_url ? (
+                          {h.signature_url && !failedSignatures[h.id] ? (
                             <img
                               src={documentUrl(h.signature_url)}
                               alt="Signature"
                               className="h-8 max-w-[80px] object-contain"
+                              onError={() => setFailedSignatures((prev) => ({ ...prev, [h.id]: true }))}
                             />
+                          ) : h.status === 'Approved' ? (
+                            <span className="text-xs text-slate-500 italic">Digitally Approved</span>
                           ) : (
                             <span className="text-slate-400 italic">—</span>
                           )}

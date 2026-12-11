@@ -35,7 +35,8 @@ export const DeliveriesPage: React.FC = () => {
             <thead>
               <tr className="text-xs text-slate-500 border-b border-slate-200 bg-slate-50 uppercase tracking-wider">
                 <th className="text-left px-5 py-3 font-semibold">ID</th>
-                <th className="text-left px-5 py-3 font-semibold">PO Ref</th>
+                <th className="text-left px-5 py-3 font-semibold">PO / ICR Ref</th>
+                <th className="text-left px-5 py-3 font-semibold">Budget File No</th>
                 <th className="text-left px-5 py-3 font-semibold">Challan No.</th>
                 <th className="text-left px-5 py-3 font-semibold">Status</th>
                 <th className="text-left px-5 py-3 font-semibold">Created</th>
@@ -46,7 +47,13 @@ export const DeliveriesPage: React.FC = () => {
               {deliveries.map((d: Delivery) => (
                 <tr key={d.id} className="hover:bg-slate-50 transition-colors">
                   <td className="px-5 py-3 font-bold text-[#1a3a6b]">#{d.id}</td>
-                  <td className="px-5 py-3 text-slate-700">PI #{d.po_id}</td>
+                  <td className="px-5 py-3 text-slate-700">
+                    <div className="font-medium">{d.po_number || `PI #${d.po_id}`}</div>
+                    {d.icr_number && <div className="text-[10px] text-slate-400 font-mono">{d.icr_number}</div>}
+                  </td>
+                  <td className="px-5 py-3 font-mono text-xs text-slate-700">
+                    {d.budget_file_nos?.length ? d.budget_file_nos.join(', ') : (d.file_no || '—')}
+                  </td>
                   <td className="px-5 py-3 text-slate-600">{d.challan_number || '—'}</td>
                   <td className="px-5 py-3">
                     <span className={`status-badge ${STATUS_COLORS[d.status] || ''}`}>
@@ -62,7 +69,7 @@ export const DeliveriesPage: React.FC = () => {
                 </tr>
               ))}
               {deliveries.length === 0 && (
-                <tr><td colSpan={6} className="text-center py-10 text-slate-500 text-sm font-medium">No deliveries yet. Purchase Indents will appear here once PO is issued.</td></tr>
+                <tr><td colSpan={7} className="text-center py-10 text-slate-500 text-sm font-medium">No deliveries yet. Purchase Indents will appear here once PO is issued.</td></tr>
               )}
             </tbody>
           </table>

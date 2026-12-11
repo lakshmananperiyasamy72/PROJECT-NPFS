@@ -89,7 +89,7 @@ async def test_alembic_upgrade_head_idempotent_and_preserves_data():
             check=False,
         )
         assert current_proc.returncode == 0
-        assert "f1a2b3c4d5e6 (head)" in current_proc.stdout
+        assert "e5f6a7b8c9d0 (head)" in current_proc.stdout
 
         async with TestSessionLocal() as session:
             after_users = (await session.execute(text("SELECT count(*) FROM users"))).scalar_one()

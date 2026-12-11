@@ -119,8 +119,9 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
     return budgetFiles.find((f: any) => f.id === selectedBudgetId);
   }, [budgetFiles, selectedBudgetId]);
 
-  // Sync initial item from selected budget file
+  // Sync initial item and purchase classification from selected budget file (do not overwrite an unloaded draft)
   useEffect(() => {
+    if (queryDraftId && !draftHydrated) return;
     if (selectedBudget && itemsList.length === 1 && !itemsList[0].description) {
       setItemsList([{
         id: Date.now().toString(),
@@ -130,7 +131,22 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
         gstRate: 0
       }]);
     }
-  }, [selectedBudget]);
+    if (selectedBudget?.purchase_classification && !formDetails.nature_of_requirement) {
+      const cls = selectedBudget.purchase_classification.toLowerCase();
+      const mapped = cls.includes('admin') || cls.includes('office')
+        ? 'Office'
+        : cls.includes('research')
+          ? 'Research'
+          : cls.includes('teach') || cls.includes('lab')
+            ? 'Teaching & Laboratory'
+            : cls.includes('acad')
+              ? 'Academic'
+              : '';
+      if (mapped) {
+        setFormDetails((prev) => ({ ...prev, nature_of_requirement: prev.nature_of_requirement || mapped }));
+      }
+    }
+  }, [selectedBudget, queryDraftId, draftHydrated]);
 
   useEffect(() => {
     if (!draftData || draftHydrated) return;
@@ -143,14 +159,26 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
     setBogResolutionNumber(draftData.bog_resolution_number || '');
     setFcResolutionNumber(draftData.fc_resolution_number || '');
     setFormDetails(draftData.form_details || {});
-    setModeOfProcurement(draftData.mode_of_procurement || 'GeM');
-    setJustification(draftData.justification === 'Draft' ? '' : draftData.justification || '');
-    setItemCategory(draftData.item_category || 'Assets');
-    setStockAvailable(draftData.stock_availability || 'No');
-    setPresentStock(draftData.present_stock || '');
-    setPrevFileNo(draftData.prev_file_no || '');
-    setJustificationProcurement(draftData.justification_procurement || '');
+    setModeOfProcurement(draftData.mode_of_procurement || draftData.procurement_info?.mode_of_procurement || 'GeM');
+    const savedSubMethod = draftData.sub_procurement_method || draftData.procurement_info?.sub_procurement_method;
+    if (savedSubMethod === 'gem' || savedSubMethod === 'outside_gem' || savedSubMethod === 'cppp') {
+      setSubProcurementMethod(savedSubMethod);
+    }
+    const savedJust = draftData.justification ?? draftData.procurement_info?.justification ?? '';
+    setJustification(savedJust === 'Draft' ? '' : savedJust);
+    setItemCategory(draftData.item_category && draftData.item_category !== '-' ? draftData.item_category : 'Assets');
+    setStockAvailable(draftData.stock_availability === 'Yes' ? 'Yes' : 'No');
+    setPresentStock(draftData.present_stock && draftData.present_stock !== '-' ? draftData.present_stock : '');
+    setPrevFileNo(draftData.prev_file_no && draftData.prev_file_no !== '-' ? draftData.prev_file_no : '');
+    setJustificationProcurement(
+      draftData.justification_procurement && draftData.justification_procurement !== '-'
+        ? draftData.justification_procurement
+        : ''
+    );
     setStockEntryDetails(draftData.form_details?.stock_entry_details || '');
+    const savedDecl = Boolean(draftData.generic_specification_declaration);
+    setDeclEligibility(savedDecl);
+    setDeclDemandDivision(savedDecl);
     setExistingDocuments({
       basis_of_estimation: !!draftData.basis_of_estimation_path,
       gem_non_availability: !!draftData.gem_non_availability_path,
@@ -159,10 +187,26 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
       pac_vendor_cert: !!draftData.pac_vendor_cert_path,
     });
     if (draftData.items?.length) setItemsList(draftData.items.map((item: any, index: number) => ({
-      id: `${draftData.id}-${index}`, description: item.description || '', qty: Number(item.quantity || 1), unitCost: Number(item.unit_cost || 0), gstRate: Number(item.gst_rate || 0),
+      id: `${draftData.id}-${index}`, description: item.description || '', qty: Number(item.quantity || 1), unitCost: Number(item.unit_cost || 0), gstRate: Number(item.gst_rate ?? 0),
     })));
     setDraftHydrated(true);
   }, [draftData, draftHydrated]);
+
+  const computeTotalFromItems = (items: typeof itemsList) => {
+    let base = 0;
+    let tax = 0;
+    items.forEach(item => {
+      const itemBase = Math.round(item.qty * item.unitCost * 100) / 100;
+      base += itemBase;
+      tax += Math.round(itemBase * item.gstRate) / 100;
+    });
+    return Math.round((Math.round(base * 100) / 100 + Math.round(tax * 100) / 100) * 100) / 100;
+  };
+
+  const applyItemsUpdate = (nextItems: typeof itemsList) => {
+    setItemsList(nextItems);
+    setEstimatedAmount(computeTotalFromItems(nextItems).toFixed(2));
+  };
 
   // System Calculations
   const calculatedValues = useMemo(() => {
@@ -251,6 +295,7 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
         present_stock: presentStock,
         prev_file_no: prevFileNo,
         justification_procurement: justificationProcurement,
+        generic_specification_declaration: declEligibility && declDemandDivision,
       };
       const saved = await aaApi.saveDraft(draftPayload, draftId);
       setDraftId(saved.data.id);
@@ -384,7 +429,7 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
         budget_file_id: selectedBudgetId as number,
         quantity: itemsList.reduce((acc, i) => acc + i.qty, 0),
         item_description: itemsList.map(i => `${i.description} (Qty: ${i.qty}, Cost: ${i.unitCost}, GST: ${i.gstRate}%)`).join('\n'),
-        gst_rate: itemsList[0]?.gstRate || 18,
+        gst_rate: itemsList[0]?.gstRate ?? 0,
         total_cost: calculatedValues.totalCost,
         gst_amount: calculatedValues.gstAmount,
         estimated_amount: Number(estimatedAmount),
@@ -581,7 +626,7 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
                 <span>Section 2 – Details of the required items</span>
                 <button 
                   type="button" 
-                  onClick={() => { setEstimatedAmount(''); setItemsList([...itemsList, { id: Date.now().toString(), description: '', qty: 1, unitCost: 0, gstRate: 18 }]); }}
+                  onClick={() => applyItemsUpdate([...itemsList, { id: Date.now().toString(), description: '', qty: 1, unitCost: 0, gstRate: 18 }])}
                   className="text-xs text-blue-600 hover:underline font-normal normal-case"
                 >
                   + Add Item
@@ -627,7 +672,7 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
                               min="1"
                               max={selectedBudget.quantity}
                               value={item.qty || ''}
-                              onChange={(e) => { setEstimatedAmount(''); setItemsList(itemsList.map(i => i.id === item.id ? { ...i, qty: Math.max(1, parseInt(e.target.value) || 0) } : i)); }}
+                              onChange={(e) => applyItemsUpdate(itemsList.map(i => i.id === item.id ? { ...i, qty: Math.max(1, parseInt(e.target.value) || 0) } : i))}
                               onWheel={(e) => (e.target as HTMLInputElement).blur()}
                               style={{ width: '100%', border: 'none', background: 'transparent', outline: 'none', textAlign: 'center', fontSize: '12.5px', fontFamily: 'inherit' }}
                               required
@@ -639,7 +684,7 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
                               min="0"
                               step="0.01"
                               value={item.unitCost === 0 ? '' : item.unitCost}
-                              onChange={(e) => { setEstimatedAmount(''); setItemsList(itemsList.map(i => i.id === item.id ? { ...i, unitCost: parseFloat(e.target.value) || 0 } : i)); }}
+                              onChange={(e) => applyItemsUpdate(itemsList.map(i => i.id === item.id ? { ...i, unitCost: parseFloat(e.target.value) || 0 } : i))}
                               onWheel={(e) => (e.target as HTMLInputElement).blur()}
                               style={{ width: '100%', border: 'none', background: 'transparent', outline: 'none', textAlign: 'center', fontSize: '12.5px', fontFamily: 'inherit' }}
                               placeholder="0.00"
@@ -652,8 +697,11 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
                               min="0"
                               max="100"
                               step="0.1"
-                              value={item.gstRate === 0 ? '' : item.gstRate}
-                              onChange={(e) => { setEstimatedAmount(''); setItemsList(itemsList.map(i => i.id === item.id ? { ...i, gstRate: parseFloat(e.target.value) || 0 } : i)); }}
+                              value={item.gstRate}
+                              onChange={(e) => {
+                                const parsed = e.target.value === '' ? 0 : Math.max(0, Math.min(100, parseFloat(e.target.value) || 0));
+                                applyItemsUpdate(itemsList.map(i => i.id === item.id ? { ...i, gstRate: parsed } : i));
+                              }}
                               onWheel={(e) => (e.target as HTMLInputElement).blur()}
                               style={{ width: '100%', border: 'none', background: 'transparent', outline: 'none', textAlign: 'center', fontSize: '12.5px', fontFamily: 'inherit' }}
                               placeholder="0"
@@ -728,7 +776,7 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
                         <label className="block text-xs font-semibold text-slate-700 mb-1">Reference of Previous File No. <span className="text-rose-500">*</span></label>
                         <input
                           type="text"
-                          placeholder="e.g. NITT/F.No.025/CS/2025-26"
+                          placeholder="e.g. NITT/F.NO.0004/CAPEX/2026-27/CSE"
                           value={prevFileNo}
                           onChange={(e) => setPrevFileNo(e.target.value)}
                           className="w-full border border-slate-300 rounded-lg py-2 px-3 text-sm focus:outline-none focus:ring-1 focus:ring-[#1a3a6b] bg-white"

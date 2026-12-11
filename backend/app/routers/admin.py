@@ -13,10 +13,22 @@ from app.core.security import get_password_hash
 from app.models.user import User, Department, RoleManager
 from app.models.budget import BudgetMaster, FinancialYear, PurchaseCategory, ProcurementManager, PhaseManager, Settings, SourceOfFund, BudgetReallocation
 from app.models.purchase_request import WorkFlowHierarchy, PurchaseRequest, PurchaseRequestItem, RequestStatus, PurchaseRequestHistory, PurchaseRequestFlow
+from app.services.demo_filter import synthetic_budget_exclusion_clause
+from app.services.file_number_service import (
+    PURCHASE_CLASSIFICATIONS,
+    default_classification_for_authority,
+    is_classification_not_fund,
+    next_budget_file_no,
+    normalize_fund_token,
+    resolve_fund_code,
+    validate_explicit_file_no,
+)
 from app.services.fund_ownership import (
     authority_key,
     authorized_fund_names,
+    fund_name_matches,
     fund_sql_patterns,
+    registrar_can_access_budget,
     require_fund_permission,
 )
 
@@ -207,15 +219,18 @@ async def reset_password(user_id: int, body: dict, db: AsyncSession = Depends(ge
 @router.get("/departments")
 async def list_departments(db: AsyncSession = Depends(get_db), _=BudgetViewDep):
     result = await db.execute(select(Department).order_by(Department.short_code))
-    return [{"id": d.id, "name": d.name, "short_code": d.short_code} for d in result.scalars()]
+    return [{"id": d.id, "name": d.name, "short_code": d.short_code, "unit_type": getattr(d, "unit_type", "academic")} for d in result.scalars()]
 
 
 @router.post("/departments")
 async def create_department(body: dict, db: AsyncSession = Depends(get_db), _=AdminDep):
-    d = Department(name=body["name"], short_code=body["short_code"].upper())
+    unit_type = (body.get("unit_type") or "academic").strip().lower()
+    if unit_type not in ("academic", "administrative"):
+        unit_type = "academic"
+    d = Department(name=body["name"], short_code=body["short_code"].upper(), unit_type=unit_type)
     db.add(d)
     await db.commit()
-    return {"message": "Department created", "id": d.id}
+    return {"message": "Department created", "id": d.id, "unit_type": d.unit_type}
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -407,10 +422,14 @@ async def financial_year_rollover(
     old_prs = active_prs_res.scalars().all()
 
     from app.services.budget_service import BudgetService
+    from app.services.reallocation_service import derive_revised_file_no
     budget_svc = BudgetService(db)
     dept_seqs = {}
     rollover_actor_id = _.id if _ and hasattr(_, "id") else None
     rolled_budget_links: dict[int, BudgetMaster] = {}
+    all_fnos = (await db.execute(select(BudgetMaster.file_no))).scalars().all()
+    all_rev_fnos = (await db.execute(select(BudgetReallocation.revised_file_no))).scalars().all()
+    existing_upper = {f.upper() for f in list(all_fnos) + list(all_rev_fnos) if f}
 
     for old_pr in old_prs:
         # Unlock budget reservations in old FY
@@ -420,24 +439,29 @@ async def financial_year_rollover(
         for item in old_pr.items:
             old_bm = item.budget_file
             if old_bm:
-                new_bm_file_no = old_bm.file_no.replace(active_fy.label, next_fy.label)
-                new_bm_file_no = re.sub(r'F\.No\.', 'R', new_bm_file_no, flags=re.IGNORECASE)
-                new_bm_file_no_alt = old_bm.file_no.replace(active_fy.label.lower(), next_fy.label.lower())
-                new_bm_file_no_alt = re.sub(r'F\.No\.', 'R', new_bm_file_no_alt, flags=re.IGNORECASE)
-                
-                bm_find = await db.execute(
-                    select(BudgetMaster).where(
-                        BudgetMaster.financial_year_id == next_fy.id,
-                        BudgetMaster.file_no.in_([new_bm_file_no, new_bm_file_no_alt, old_bm.file_no])
-                    )
+                new_bm_file_no = derive_revised_file_no(
+                    old_bm.file_no, active_fy.label, next_fy.label, existing_upper
                 )
-                new_bm = bm_find.scalar_one_or_none()
+                existing_link_res = await db.execute(
+                    select(BudgetReallocation)
+                    .options(selectinload(BudgetReallocation.reallocated_budget))
+                    .where(
+                        BudgetReallocation.original_budget_id == old_bm.id,
+                        BudgetReallocation.target_financial_year_id == next_fy.id,
+                    )
+                    .limit(1)
+                )
+                existing_link = existing_link_res.scalar_one_or_none()
+                new_bm = existing_link.reallocated_budget if existing_link else rolled_budget_links.get(old_bm.id)
                 if not new_bm:
+                    if db.bind and db.bind.dialect.name == "postgresql":
+                        await db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"realloc_fno:{new_bm_file_no.upper()}"})
                     new_bm = BudgetMaster(
                         department_id=old_bm.department_id,
                         financial_year_id=next_fy.id,
                         parent_budget_id=old_bm.id,
                         source_of_fund=old_bm.source_of_fund,
+                        purchase_classification=old_bm.purchase_classification,
                         item_name=old_bm.item_name,
                         category=old_bm.category,
                         course_code=old_bm.course_code,
@@ -460,6 +484,7 @@ async def financial_year_rollover(
                     )
                     db.add(new_bm)
                     await db.flush()
+                    existing_upper.add(new_bm.file_no.upper())
                     rolled_budget_links[old_bm.id] = new_bm
                     db.add(BudgetReallocation(
                         original_budget_id=old_bm.id,
@@ -576,17 +601,19 @@ async def financial_year_rollover(
             old_item_bm = item.budget_file
             new_item_bm = None
             if old_item_bm:
-                new_item_bm_file_no = old_item_bm.file_no.replace(active_fy.label, next_fy.label)
-                new_item_bm_file_no = re.sub(r'F\.No\.', 'R', new_item_bm_file_no, flags=re.IGNORECASE)
-                new_item_bm_file_no_alt = old_item_bm.file_no.replace(active_fy.label.lower(), next_fy.label.lower())
-                new_item_bm_file_no_alt = re.sub(r'F\.No\.', 'R', new_item_bm_file_no_alt, flags=re.IGNORECASE)
-                new_bm_find = await db.execute(
-                    select(BudgetMaster).where(
-                        BudgetMaster.financial_year_id == next_fy.id,
-                        BudgetMaster.file_no.in_([new_item_bm_file_no, new_item_bm_file_no_alt, old_item_bm.file_no])
+                new_item_bm = rolled_budget_links.get(old_item_bm.id)
+                if not new_item_bm:
+                    existing_link_res = await db.execute(
+                        select(BudgetReallocation)
+                        .options(selectinload(BudgetReallocation.reallocated_budget))
+                        .where(
+                            BudgetReallocation.original_budget_id == old_item_bm.id,
+                            BudgetReallocation.target_financial_year_id == next_fy.id,
+                        )
+                        .limit(1)
                     )
-                )
-                new_item_bm = new_bm_find.scalar_one_or_none()
+                    existing_link = existing_link_res.scalar_one_or_none()
+                    new_item_bm = existing_link.reallocated_budget if existing_link else None
 
             new_item = PurchaseRequestItem(
                 purchase_request_id=new_pr.id,
@@ -736,69 +763,71 @@ async def financial_year_rollover(
     unused_bms = unused_bms_res.scalars().all()
     rolled_file_count = 0
     for old_bm in unused_bms:
-        # Derive the revised file number:
-        # Replace the FY label and rename F.No. → R to mark as revised
-        new_bm_file_no = old_bm.file_no.replace(active_fy.label, next_fy.label)
-        new_bm_file_no = re.sub(r'F\.No\.', 'R', new_bm_file_no, flags=re.IGNORECASE)
-
-        new_bm_file_no_alt = old_bm.file_no.replace(active_fy.label.lower(), next_fy.label.lower())
-        new_bm_file_no_alt = re.sub(r'F\.No\.', 'R', new_bm_file_no_alt, flags=re.IGNORECASE)
-
-        # Check if already cloned / exists in new FY
-        bm_find = await db.execute(
-            select(BudgetMaster).where(
-                BudgetMaster.financial_year_id == next_fy.id,
-                BudgetMaster.file_no.in_([new_bm_file_no, new_bm_file_no_alt, old_bm.file_no])
+        existing_link_res = await db.execute(
+            select(BudgetReallocation)
+            .options(selectinload(BudgetReallocation.reallocated_budget))
+            .where(
+                BudgetReallocation.original_budget_id == old_bm.id,
+                BudgetReallocation.target_financial_year_id == next_fy.id,
             )
+            .limit(1)
         )
-        new_bm = bm_find.scalar_one_or_none()
-        if not new_bm:
-            new_bm = BudgetMaster(
-                department_id=old_bm.department_id,
-                financial_year_id=next_fy.id,
-                parent_budget_id=old_bm.id,
-                source_of_fund=old_bm.source_of_fund,
-                item_name=old_bm.item_name,
-                category=old_bm.category,
-                course_code=old_bm.course_code,
-                unit_cost=old_bm.unit_cost,
-                quantity=old_bm.quantity,
-                total_allocation=old_bm.total_allocation,
-                file_no=new_bm_file_no,
-                is_revision=True,  # Mark as a revised/rolled-over file
-                expert1_id=old_bm.expert1_id,
-                expert2_id=old_bm.expert2_id,
-                director_faculty_id=old_bm.director_faculty_id,
-                allocated_initiator_id=old_bm.allocated_initiator_id,
-                project_code=old_bm.project_code,
-                principal_investigator=old_bm.principal_investigator,
-                project_due_date=old_bm.project_due_date,
-                attachment_path=old_bm.attachment_path,
-                committed_amount=0.0,
-                utilized_amount=0.0,
-                remarks=old_bm.remarks
-            )
-            db.add(new_bm)
-            await db.flush()
-            db.add(BudgetReallocation(
-                original_budget_id=old_bm.id,
-                reallocated_budget_id=new_bm.id,
-                source_financial_year_id=active_fy.id,
-                target_financial_year_id=next_fy.id,
-                original_file_no=old_bm.file_no,
-                revised_file_no=new_bm.file_no,
-                original_allocation=float(old_bm.total_allocation or 0.0),
-                utilized_amount=0.0,
-                committed_amount=0.0,
-                eligible_amount=float(old_bm.total_allocation or 0.0),
-                reallocated_amount=float(new_bm.total_allocation or 0.0),
-                carried_aa_ids=[],
-                carried_pr_ids=[],
-                workflow_stage_snapshot="Budget Allocated - Not Initiated",
-                remarks=f"Year-end financial year rollover {active_fy.label} -> {next_fy.label}",
-                reallocated_by_id=rollover_actor_id,
-            ))
-            rolled_file_count += 1
+        if existing_link_res.scalar_one_or_none() or old_bm.id in rolled_budget_links:
+            continue
+
+        new_bm_file_no = derive_revised_file_no(
+            old_bm.file_no, active_fy.label, next_fy.label, existing_upper
+        )
+        if db.bind and db.bind.dialect.name == "postgresql":
+            await db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"realloc_fno:{new_bm_file_no.upper()}"})
+        new_bm = BudgetMaster(
+            department_id=old_bm.department_id,
+            financial_year_id=next_fy.id,
+            parent_budget_id=old_bm.id,
+            source_of_fund=old_bm.source_of_fund,
+            purchase_classification=old_bm.purchase_classification,
+            item_name=old_bm.item_name,
+            category=old_bm.category,
+            course_code=old_bm.course_code,
+            unit_cost=old_bm.unit_cost,
+            quantity=old_bm.quantity,
+            total_allocation=old_bm.total_allocation,
+            file_no=new_bm_file_no,
+            is_revision=True,  # Mark as a revised/rolled-over file
+            expert1_id=old_bm.expert1_id,
+            expert2_id=old_bm.expert2_id,
+            director_faculty_id=old_bm.director_faculty_id,
+            allocated_initiator_id=old_bm.allocated_initiator_id,
+            project_code=old_bm.project_code,
+            principal_investigator=old_bm.principal_investigator,
+            project_due_date=old_bm.project_due_date,
+            attachment_path=old_bm.attachment_path,
+            committed_amount=0.0,
+            utilized_amount=0.0,
+            remarks=old_bm.remarks
+        )
+        db.add(new_bm)
+        await db.flush()
+        existing_upper.add(new_bm.file_no.upper())
+        db.add(BudgetReallocation(
+            original_budget_id=old_bm.id,
+            reallocated_budget_id=new_bm.id,
+            source_financial_year_id=active_fy.id,
+            target_financial_year_id=next_fy.id,
+            original_file_no=old_bm.file_no,
+            revised_file_no=new_bm.file_no,
+            original_allocation=float(old_bm.total_allocation or 0.0),
+            utilized_amount=0.0,
+            committed_amount=0.0,
+            eligible_amount=float(old_bm.total_allocation or 0.0),
+            reallocated_amount=float(new_bm.total_allocation or 0.0),
+            carried_aa_ids=[],
+            carried_pr_ids=[],
+            workflow_stage_snapshot="Budget Allocated - Not Initiated",
+            remarks=f"Year-end financial year rollover {active_fy.label} -> {next_fy.label}",
+            reallocated_by_id=rollover_actor_id,
+        ))
+        rolled_file_count += 1
     await db.flush()
 
     await db.commit()
@@ -854,6 +883,9 @@ async def list_budget(
     
     group_key = user.role.group_key if user.role else None
     filters = []
+    demo_clause = synthetic_budget_exclusion_clause()
+    if demo_clause is not None:
+        filters.append(demo_clause)
     
     is_temp = is_temporary if isinstance(is_temporary, bool) else None
     if is_temp is not None:
@@ -915,6 +947,14 @@ async def list_budget(
             filters.append(or_(*[BudgetMaster.source_of_fund.ilike(p) for p in patterns]))
         else:
             filters.append(false())
+        if key == "registrar":
+            filters.append(
+                or_(
+                    BudgetMaster.purchase_classification.ilike("%administrative%"),
+                    BudgetMaster.purchase_classification.ilike("%office%"),
+                    BudgetMaster.source_of_fund.ilike("ADMINISTRATIVE%"),
+                )
+            )
 
     if filters:
         base_query = base_query.where(and_(*filters))
@@ -949,6 +989,8 @@ async def list_budget(
             "available_balance": b.total_allocation - (b.committed_amount or 0.0) - (b.utilized_amount or 0.0),
             "department_id": b.department_id,
             "financial_year_id": b.financial_year_id, "source_of_fund": b.source_of_fund, "expenditure_category": b.source_of_fund,
+            "fund_code": normalize_fund_token(b.source_of_fund),
+            "purchase_classification": b.purchase_classification,
             "category": b.category, "unit_cost": b.unit_cost, "quantity": b.quantity,
             "file_no": b.file_no,
             "remarks": b.remarks,
@@ -977,7 +1019,11 @@ async def list_budget(
 @router.get("/budget/summary")
 async def budget_summary(db: AsyncSession = Depends(get_db), _=DeanOrAdminDep):
     """System-wide consolidated budget totals for admin dashboard."""
-    result = await db.execute(select(BudgetMaster))
+    query = select(BudgetMaster)
+    demo_clause = synthetic_budget_exclusion_clause()
+    if demo_clause is not None:
+        query = query.where(demo_clause)
+    result = await db.execute(query)
     entries = result.scalars().all()
     total = sum(b.total_cost for b in entries)
     locked = sum(b.locked_amount for b in entries)
@@ -1001,8 +1047,8 @@ async def get_stored_categories(db: AsyncSession):
     existing_sof_names = {s.name for s in all_sofs}
     added_any = False
     for name in settings_funds:
-        if name not in existing_sof_names:
-            db.add(SourceOfFund(name=name, is_active=True))
+        if name not in existing_sof_names and not is_classification_not_fund(name):
+            db.add(SourceOfFund(name=name, code=normalize_fund_token(name), is_active=True))
             existing_sof_names.add(name)
             added_any = True
     if added_any:
@@ -1010,7 +1056,12 @@ async def get_stored_categories(db: AsyncSession):
         all_sof_res = await db.execute(select(SourceOfFund).order_by(SourceOfFund.name))
         all_sofs = all_sof_res.scalars().all()
 
-    exp_list = [s.name for s in all_sofs if s.is_active]
+    exp_list = [s.name for s in all_sofs if s.is_active and not is_classification_not_fund(s.name)]
+    fund_codes = {
+        s.name: (s.code.strip().upper() if s.code and s.code.strip() else normalize_fund_token(s.name))
+        for s in all_sofs
+        if s.is_active and not is_classification_not_fund(s.name)
+    }
 
     result_item = await db.execute(select(Settings).where(Settings.key_name == "budget_item_categories"))
     item_setting = result_item.scalar_one_or_none()
@@ -1036,6 +1087,8 @@ async def get_stored_categories(db: AsyncSession):
     return {
         "source_of_fund_categories": exp_list,
         "expenditure_categories": exp_list,
+        "fund_codes": fund_codes,
+        "purchase_classifications": list(PURCHASE_CLASSIFICATIONS),
         "item_categories": item_list,
         "added_by_dean": dean_cats
     }
@@ -1043,7 +1096,22 @@ async def get_stored_categories(db: AsyncSession):
 
 @router.get("/budget/categories")
 async def get_budget_categories(db: AsyncSession = Depends(get_db), _=BudgetViewDep):
-    return await get_stored_categories(db)
+    data = await get_stored_categories(db)
+    if isinstance(_, User):
+        await db.refresh(_, ["role"])
+        key = authority_key(_)
+        if key:
+            owned = await authorized_fund_names(db, _, "can_allocate")
+            filtered_funds = [
+                cat for cat in data["source_of_fund_categories"]
+                if any(fund_name_matches(own, cat) for own in owned)
+            ]
+            data["source_of_fund_categories"] = filtered_funds
+            data["expenditure_categories"] = filtered_funds
+            data["fund_codes"] = {k: v for k, v in data["fund_codes"].items() if k in filtered_funds}
+            if key == "registrar":
+                data["purchase_classifications"] = ["Administrative", "Office"]
+    return data
 
 
 @router.post("/budget/categories")
@@ -1234,6 +1302,7 @@ async def list_source_of_funds(db: AsyncSession = Depends(get_db), _=AdminDep):
         {
             "id": f.id,
             "name": f.name,
+            "code": f.code or normalize_fund_token(f.name),
             "description": f.description,
             "is_active": f.is_active,
             "created_at": f.created_at.isoformat() if f.created_at else None,
@@ -1248,24 +1317,28 @@ async def create_source_of_fund(body: dict, db: AsyncSession = Depends(get_db), 
     name = (body.get("name") or "").strip()
     if not name:
         raise HTTPException(status_code=400, detail="name is required")
+    if is_classification_not_fund(name):
+        raise HTTPException(status_code=400, detail="Purchase classification cannot be registered as a Source of Fund.")
 
     existing = await db.execute(select(SourceOfFund).where(SourceOfFund.name == name))
     if existing.scalar_one_or_none():
         raise HTTPException(status_code=409, detail=f"Source of fund '{name}' already exists")
 
+    code = (body.get("code") or "").strip().upper() or normalize_fund_token(name)
     sof = SourceOfFund(
         name=name,
+        code=code,
         description=(body.get("description") or "").strip() or None,
         is_active=body.get("is_active", True),
     )
     db.add(sof)
     await db.commit()
-    return {"message": "Source of fund created", "id": sof.id}
+    return {"message": "Source of fund created", "id": sof.id, "code": sof.code}
 
 
 @router.put("/source-of-funds/{sof_id}")
 async def update_source_of_fund(sof_id: int, body: dict, db: AsyncSession = Depends(get_db), _=AdminDep):
-    """Edit a source of fund (name, description, is_active)."""
+    """Edit a source of fund (name, code, description, is_active)."""
     result = await db.execute(select(SourceOfFund).where(SourceOfFund.id == sof_id))
     sof = result.scalar_one_or_none()
     if not sof:
@@ -1282,6 +1355,8 @@ async def update_source_of_fund(sof_id: int, body: dict, db: AsyncSession = Depe
         if dup.scalar_one_or_none():
             raise HTTPException(status_code=409, detail=f"Name '{new_name}' is already used by another fund")
         sof.name = new_name
+    if "code" in body:
+        sof.code = (body["code"] or "").strip().upper() or normalize_fund_token(sof.name)
     if "description" in body:
         sof.description = (body["description"] or "").strip() or None
     if "is_active" in body:
@@ -1358,68 +1433,15 @@ async def _next_budget_file_no(
     is_temp: bool = False,
     lock: bool = False,
 ) -> tuple[str, Any, Any]:
-    """Compute the next sequential budget file number within (department, source_of_fund, FY, temp/perm)."""
-    import re as _re
-    from sqlalchemy import func, and_, or_, text
-    from app.models.user import Department
-    from app.models.budget import FinancialYear, BudgetMaster
-
-    dept_res = await db.execute(select(Department).where(Department.id == department_id))
-    dept = dept_res.scalar_one_or_none()
-    if not dept:
-        raise HTTPException(status_code=404, detail="Department not found")
-
-    fy_res = await db.execute(select(FinancialYear).where(FinancialYear.id == financial_year_id))
-    fy = fy_res.scalar_one_or_none()
-    if not fy:
-        raise HTTPException(status_code=404, detail="Financial Year not found")
-
-    if lock and db.bind and db.bind.dialect.name == "postgresql":
-        lock_key = f"budget_fno:{financial_year_id}:{department_id}:{source_of_fund.upper()}:{'T' if is_temp else 'P'}"
-        await db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": lock_key})
-
-    if is_temp:
-        scope_filter = BudgetMaster.file_no.ilike("TEMP/%")
-    else:
-        scope_filter = or_(
-            BudgetMaster.file_no.ilike("NITT/%"),
-            ~BudgetMaster.file_no.ilike("TEMP/%")
-        )
-
-    existing_res = await db.execute(
-        select(BudgetMaster.file_no).where(
-            and_(
-                BudgetMaster.department_id == department_id,
-                BudgetMaster.source_of_fund == source_of_fund,
-                BudgetMaster.financial_year_id == financial_year_id,
-                scope_filter,
-            )
-        )
+    """Delegate sequential institutional budget file number generation to the single source of truth."""
+    return await next_budget_file_no(
+        db,
+        department_id,
+        source_of_fund,
+        financial_year_id,
+        is_temp=is_temp,
+        lock=lock,
     )
-    existing_nos = [row for row in existing_res.scalars().all() if row]
-    existing_upper = {f.upper() for f in existing_nos}
-
-    parsed_nums = []
-    for fno in existing_nos:
-        m = _re.search(r"^(?:TEMP|NITT)/F\.No\.(\d+)/", fno, _re.IGNORECASE)
-        if m:
-            parsed_nums.append(int(m.group(1)))
-
-    next_num = max([len(existing_nos)] + parsed_nums, default=0) + 1
-    dept_code = dept.short_code.upper()
-    source_code = source_of_fund.upper()
-    fy_label = fy.label.upper()
-    prefix = "TEMP" if is_temp else "NITT"
-
-    while True:
-        candidate = f"{prefix}/F.No.{next_num:04d}/{source_code}/{fy_label}/{dept_code}"
-        if candidate.upper() not in existing_upper:
-            dup_res = await db.execute(
-                select(BudgetMaster.id).where(func.upper(BudgetMaster.file_no) == candidate.upper()).limit(1)
-            )
-            if dup_res.scalar_one_or_none() is None:
-                return candidate, dept, fy
-        next_num += 1
 
 
 @router.get("/budget/next-file-number")
@@ -1435,6 +1457,8 @@ async def get_next_file_number(
     fund = source_of_fund or expenditure_category
     if not fund:
         raise HTTPException(status_code=400, detail="source_of_fund or expenditure_category is required")
+    if is_classification_not_fund(fund):
+        raise HTTPException(status_code=400, detail="Purchase classification cannot be used as Source of Fund.")
 
     is_temp = is_temporary if isinstance(is_temporary, bool) else False
     file_no, _, _ = await _next_budget_file_no(
@@ -1471,6 +1495,8 @@ async def get_budget_detail(
     key = authority_key(user)
     if key:
         await require_fund_permission(db, user, b.source_of_fund, "can_allocate")
+        if key == "registrar" and not registrar_can_access_budget(b):
+            raise HTTPException(status_code=403, detail="Fund is not authorized for this authority")
     committed = b.committed_amount if b.committed_amount is not None else 0.0
     utilized = b.utilized_amount if b.utilized_amount is not None else 0.0
     return {
@@ -1479,6 +1505,8 @@ async def get_budget_detail(
         "financial_year_id": b.financial_year_id,
         "source_of_fund": b.source_of_fund,
         "expenditure_category": b.source_of_fund,
+        "fund_code": await resolve_fund_code(db, b.source_of_fund),
+        "purchase_classification": b.purchase_classification,
         "item_name": b.item_name,
         "category": b.category,
         "unit_cost": b.unit_cost,
@@ -1513,6 +1541,7 @@ async def create_budget(
     department_id: Any = Form(...),
     financial_year_id: Any = Form(None),
     source_of_fund: Any = Form(None),
+    purchase_classification: Optional[str] = Form(None),
     item_name: Any = Form(None),
     category: Any = Form(None),
     unit_cost: Any = Form(None),
@@ -1543,6 +1572,7 @@ async def create_budget(
         department_id = body.get("department_id")
         financial_year_id = body.get("financial_year_id")
         source_of_fund = body.get("source_of_fund")
+        purchase_classification = body.get("purchase_classification")
         item_name = body.get("item_name")
         category = body.get("category")
         unit_cost = float(body.get("unit_cost", 0.0)) if body.get("unit_cost") is not None else 0.0
@@ -1557,6 +1587,8 @@ async def create_budget(
             db = db_session
         user = current_user
     else:
+        if not isinstance(purchase_classification, str):
+            purchase_classification = None
         if department_id is not None:
             department_id = int(department_id)
         if financial_year_id is not None:
@@ -1575,15 +1607,10 @@ async def create_budget(
 
     await db.refresh(user, ["role"])
     group_key = user.role.group_key if user.role else None
-
-    if group_key not in ("dean_approver", "admin", "hod"):
-        raise HTTPException(status_code=403, detail="Insufficient permissions")
-
     key = authority_key(user)
-    if key:
-        await require_fund_permission(db, user, source_of_fund, "can_allocate")
 
-    # Allow Dean P&D (Budget) to create budgets
+    if group_key not in ("dean_approver", "admin", "hod") and key is None:
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
 
     if group_key == "hod" and user.department_id != department_id:
         raise HTTPException(status_code=403, detail="HOD can only create budget files for their own department")
@@ -1595,16 +1622,38 @@ async def create_budget(
     if fy.is_closed:
         raise HTTPException(status_code=400, detail="The selected financial year is closed.")
 
-    file_no_upper = file_no.upper().strip() if file_no else ""
+    if is_classification_not_fund(source_of_fund):
+        raise HTTPException(
+            status_code=400,
+            detail="Purchase classification ('Administrative'/'Office') cannot be used as Source of Fund. Select an actual fund (e.g., CAPEX (OH-35)) and set Purchase Classification separately.",
+        )
+
+    if key:
+        await require_fund_permission(db, user, source_of_fund, "can_allocate")
+
+    resolved_classification = default_classification_for_authority(key, source_of_fund, purchase_classification)
+
+    file_no_upper = file_no.upper().strip() if isinstance(file_no, str) else ""
+    is_hod_temp = group_key == "hod"
     if not file_no_upper or file_no_upper == "AUTO":
         generated_fno, _, _ = await _next_budget_file_no(
             db, department_id, source_of_fund, financial_year_id,
-            is_temp=(group_key == "hod"), lock=True
+            is_temp=is_hod_temp, lock=True
         )
         file_no_upper = generated_fno.upper()
     else:
-        if group_key == "hod" and not file_no_upper.startswith("TEMP/"):
-            raise HTTPException(status_code=403, detail="HOD can only create temporary budget files (starting with TEMP/)")
+        dept_res = await db.execute(select(Department).where(Department.id == department_id))
+        dept_obj = dept_res.scalar_one_or_none()
+        if not dept_obj:
+            raise HTTPException(status_code=404, detail="Department not found")
+        expected_code = await resolve_fund_code(db, source_of_fund)
+        file_no_upper = validate_explicit_file_no(
+            file_no_upper,
+            expected_fund_code=expected_code,
+            expected_dept_code=dept_obj.short_code.upper(),
+            expected_fy_label=fy.label.upper(),
+            is_temp=is_hod_temp,
+        )
         if db.bind and db.bind.dialect.name == "postgresql":
             await db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"budget_dup:{file_no_upper}"})
         dup_res = await db.execute(
@@ -1670,6 +1719,7 @@ async def create_budget(
         department_id=department_id,
         financial_year_id=financial_year_id,
         source_of_fund=source_of_fund,
+        purchase_classification=resolved_classification,
         item_name=item_name,
         category=category,
         course_code=course_code,
@@ -1685,8 +1735,36 @@ async def create_budget(
         project_due_date=parsed_due_date,
     )
     db.add(b)
+    await db.flush()
+    dept_obj = await db.get(Department, department_id)
+    if dept_obj and getattr(dept_obj, "unit_type", "academic") == "administrative":
+        from app.models.notification import Notification
+        sp_users_res = await db.execute(
+            select(User)
+            .join(RoleManager, User.role_id == RoleManager.id)
+            .where(
+                RoleManager.value == "superintendent",
+                User.is_active.is_(True),
+                User.is_approved.is_(True),
+            )
+        )
+        for sp_user in sp_users_res.scalars().all():
+            db.add(Notification(
+                user_id=sp_user.id,
+                title="Administrative Budget File Allocated",
+                message=f"Budget file {b.file_no} ({dept_obj.name}) has been allocated. Assign a Dealing Assistant to initiate Administrative Approval.",
+                link="/budget",
+            ))
     await db.commit()
-    return {"message": "Budget created", "id": b.id, "file_no": b.file_no}
+    return {
+        "message": "Budget created",
+        "id": b.id,
+        "file_no": b.file_no,
+        "source_of_fund": b.source_of_fund,
+        "purchase_classification": b.purchase_classification,
+        "department_short_code": dept_obj.short_code if dept_obj else None,
+        "department_unit_type": getattr(dept_obj, "unit_type", "academic") if dept_obj else "academic",
+    }
 
 
 @router.put("/budget/{b_id}")
@@ -1695,8 +1773,9 @@ async def update_budget(b_id: int, body: dict, db: AsyncSession = Depends(get_db
         user = _
     await db.refresh(user, ["role"])
     group_key = user.role.group_key if user.role else None
-    
-    if group_key not in ("dean_approver", "admin", "hod"):
+    key = authority_key(user)
+
+    if group_key not in ("dean_approver", "admin", "hod") and key is None:
         raise HTTPException(status_code=403, detail="Insufficient permissions")
 
     # Allow Dean P&D (Budget) to update/allocate budgets
@@ -1705,15 +1784,6 @@ async def update_budget(b_id: int, body: dict, db: AsyncSession = Depends(get_db
     b = result.scalar_one_or_none()
     if not b:
         raise HTTPException(status_code=404, detail="Not found")
-
-    key = authority_key(user)
-    if key:
-        await require_fund_permission(
-            db,
-            user,
-            body.get("source_of_fund", b.source_of_fund),
-            "can_allocate",
-        )
 
     if group_key == "hod" and b.department_id != user.department_id:
         raise HTTPException(status_code=403, detail="HOD can only update budget files for their own department")
@@ -1735,6 +1805,14 @@ async def update_budget(b_id: int, body: dict, db: AsyncSession = Depends(get_db
     if current_fy and current_fy.is_closed:
         raise HTTPException(status_code=400, detail="The current financial year for this budget is closed. Budgets in closed financial years cannot be modified.")
 
+    if key:
+        await require_fund_permission(db, user, b.source_of_fund, "can_allocate")
+        if key == "registrar" and not registrar_can_access_budget(b):
+            raise HTTPException(status_code=403, detail="Fund is not authorized for this authority")
+        target_sof = body.get("source_of_fund") or body.get("expenditure_category") or b.source_of_fund
+        if target_sof != b.source_of_fund:
+            await require_fund_permission(db, user, target_sof, "can_allocate")
+
     old_file_no = b.file_no
     b.item_name = body.get("item_name", b.item_name)
     if "department_id" in body:
@@ -1749,9 +1827,20 @@ async def update_budget(b_id: int, body: dict, db: AsyncSession = Depends(get_db
             raise HTTPException(status_code=400, detail="The target financial year is closed. Budgets in closed financial years cannot be modified.")
         b.financial_year_id = new_fy_id
     if "source_of_fund" in body:
+        if is_classification_not_fund(body["source_of_fund"]):
+            raise HTTPException(status_code=400, detail="Purchase classification cannot be used as Source of Fund.")
         b.source_of_fund = body["source_of_fund"]
     elif "expenditure_category" in body:
+        if is_classification_not_fund(body["expenditure_category"]):
+            raise HTTPException(status_code=400, detail="Purchase classification cannot be used as Source of Fund.")
         b.source_of_fund = body["expenditure_category"]
+
+    if "purchase_classification" in body:
+        b.purchase_classification = default_classification_for_authority(
+            key, b.source_of_fund, body.get("purchase_classification")
+        )
+    elif key == "registrar" and not b.purchase_classification:
+        b.purchase_classification = "Administrative"
     
     if "project_code" in body:
         b.project_code = body["project_code"]
@@ -1790,6 +1879,16 @@ async def update_budget(b_id: int, body: dict, db: AsyncSession = Depends(get_db
                 db, b.department_id, b.source_of_fund, b.financial_year_id
             )
         elif new_file_no != old_file_no.upper():
+            dept_obj = (await db.execute(select(Department).where(Department.id == b.department_id))).scalar_one_or_none()
+            fy_obj = (await db.execute(select(FinancialYear).where(FinancialYear.id == b.financial_year_id))).scalar_one_or_none()
+            expected_code = await resolve_fund_code(db, b.source_of_fund)
+            new_file_no = validate_explicit_file_no(
+                new_file_no,
+                expected_fund_code=expected_code,
+                expected_dept_code=dept_obj.short_code.upper() if dept_obj else "",
+                expected_fy_label=fy_obj.label.upper() if fy_obj else "",
+                is_temp=(group_key == "hod"),
+            )
             if db.bind and db.bind.dialect.name == "postgresql":
                 await db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"budget_dup:{new_file_no}"})
             dup_res = await db.execute(
