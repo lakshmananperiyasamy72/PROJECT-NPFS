@@ -1579,12 +1579,6 @@ async def create_budget(
     if group_key not in ("dean_approver", "admin", "hod"):
         raise HTTPException(status_code=403, detail="Insufficient permissions")
 
-    key = authority_key(user)
-    if key:
-        await require_fund_permission(db, user, source_of_fund, "can_allocate")
-
-    # Allow Dean P&D (Budget) to create budgets
-
     if group_key == "hod" and user.department_id != department_id:
         raise HTTPException(status_code=403, detail="HOD can only create budget files for their own department")
 
@@ -1594,6 +1588,10 @@ async def create_budget(
         raise HTTPException(status_code=400, detail="Financial Year not found")
     if fy.is_closed:
         raise HTTPException(status_code=400, detail="The selected financial year is closed.")
+
+    key = authority_key(user)
+    if key:
+        await require_fund_permission(db, user, source_of_fund, "can_allocate")
 
     file_no_upper = file_no.upper().strip() if file_no else ""
     if not file_no_upper or file_no_upper == "AUTO":
@@ -1706,15 +1704,6 @@ async def update_budget(b_id: int, body: dict, db: AsyncSession = Depends(get_db
     if not b:
         raise HTTPException(status_code=404, detail="Not found")
 
-    key = authority_key(user)
-    if key:
-        await require_fund_permission(
-            db,
-            user,
-            body.get("source_of_fund", b.source_of_fund),
-            "can_allocate",
-        )
-
     if group_key == "hod" and b.department_id != user.department_id:
         raise HTTPException(status_code=403, detail="HOD can only update budget files for their own department")
         
@@ -1734,6 +1723,15 @@ async def update_budget(b_id: int, body: dict, db: AsyncSession = Depends(get_db
     current_fy = current_fy_res.scalar_one_or_none()
     if current_fy and current_fy.is_closed:
         raise HTTPException(status_code=400, detail="The current financial year for this budget is closed. Budgets in closed financial years cannot be modified.")
+
+    key = authority_key(user)
+    if key:
+        await require_fund_permission(
+            db,
+            user,
+            body.get("source_of_fund", b.source_of_fund),
+            "can_allocate",
+        )
 
     old_file_no = b.file_no
     b.item_name = body.get("item_name", b.item_name)
