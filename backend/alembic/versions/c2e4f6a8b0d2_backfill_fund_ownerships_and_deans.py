@@ -11,7 +11,7 @@ from app.core.security import get_password_hash
 
 
 revision = "c2e4f6a8b0d2"
-down_revision = "b9d2e4f6a8c1"
+down_revision = "a9b8c7d6e5f4"
 branch_labels = None
 depends_on = None
 
