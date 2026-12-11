@@ -46,6 +46,7 @@ import app.core.config as core_config  # noqa: E402
 import app.core.database as core_db  # noqa: E402
 
 core_config.settings.DATABASE_URL = TEST_DATABASE_URL
+core_config.settings.HIDE_SYNTHETIC_QA_RECORDS = False
 test_engine = create_async_engine(
     TEST_DATABASE_URL,
     echo=False,

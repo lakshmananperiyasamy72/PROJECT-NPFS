@@ -36,7 +36,7 @@ const WithIdKey: React.FC<{ component: React.ComponentType }> = ({ component: Co
   return <Component key={id} />;
 };
 
-const ProtectedRoute: React.FC<{ children: React.ReactNode; roles?: string[]; prRestricted?: boolean }> = ({ children, roles, prRestricted }) => {
+const ProtectedRoute: React.FC<{ children: React.ReactNode; roles?: string[]; roleValues?: string[]; prRestricted?: boolean }> = ({ children, roles, roleValues, prRestricted }) => {
   const { user, loading } = useAuth();
   if (loading) return (
     <div className="min-h-screen formal-bg flex items-center justify-center">
@@ -44,7 +44,11 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode; roles?: string[]; pr
     </div>
   );
   if (!user) return <Navigate to="/login" replace />;
-  if (roles && user.role && !roles.includes(user.role.group_key)) return <Navigate to="/dashboard" replace />;
+  if ((roles || roleValues) && user.role) {
+    const byGroup = roles ? roles.includes(user.role.group_key) : false;
+    const byValue = roleValues ? roleValues.includes((user.role.value || '').toLowerCase()) : false;
+    if (!byGroup && !byValue) return <Navigate to="/dashboard" replace />;
+  }
   if (prRestricted && user.designation === 'Dean P&D (Budget)') return <Navigate to="/dashboard" replace />;
   return <DashboardLayout><ErrorBoundary>{children}</ErrorBoundary></DashboardLayout>;
 };
@@ -103,8 +107,8 @@ const App: React.FC = () => {
 
 
         <Route path="/budget" element={<ProtectedRoute roles={['faculty', 'hod', 'admin', 'dean_approver', 'apex_approver']}><BudgetPage /></ProtectedRoute>} />
-        <Route path="/budget/create" element={<ProtectedRoute roles={['admin', 'dean_approver', 'hod']}><BudgetFormPage /></ProtectedRoute>} />
-        <Route path="/budget/edit/:id" element={<ProtectedRoute roles={['admin', 'dean_approver', 'hod']}><BudgetFormPage /></ProtectedRoute>} />
+        <Route path="/budget/create" element={<ProtectedRoute roles={['admin', 'dean_approver', 'hod']} roleValues={['registrar']}><BudgetFormPage /></ProtectedRoute>} />
+        <Route path="/budget/edit/:id" element={<ProtectedRoute roles={['admin', 'dean_approver', 'hod']} roleValues={['registrar']}><BudgetFormPage /></ProtectedRoute>} />
         <Route path="/analytics" element={<ProtectedRoute roles={['admin', 'apex_approver']}><AnalyticsPage /></ProtectedRoute>} />
         <Route path="/admin/users" element={<ProtectedRoute roles={['admin']}><UsersPage /></ProtectedRoute>} />
         <Route path="/admin/settings" element={<ProtectedRoute roles={['admin']}><SettingsPage /></ProtectedRoute>} />

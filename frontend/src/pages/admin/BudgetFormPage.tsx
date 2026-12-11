@@ -16,8 +16,10 @@ export const BudgetFormPage: React.FC = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { isAdmin, isHod, user, loading: authLoading } = useAuth();
-  const userGroupKey = user?.role?.group_key || '';
-  const canReallocate = !isEdit && (userGroupKey === 'dean_approver' || userGroupKey === 'admin');
+  const isDeanBudget =
+    (user?.role?.value || '').toLowerCase() === 'dean_pd' &&
+    (user?.designation || '').trim().toLowerCase() === 'dean p&d (budget)';
+  const canReallocate = !isEdit && isDeanBudget;
   const [allocationMode, setAllocationMode] = useState<'new' | 'reallocate'>(
     !isEdit && searchParams.get('mode') === 'reallocate' ? 'reallocate' : 'new'
   );

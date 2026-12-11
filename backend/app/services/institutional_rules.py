@@ -110,7 +110,7 @@ def resolve_fund_authority(
     dept = _norm(department_name)
 
     # 1. Student Welfare / Student Fund
-    if any(k in sof for k in ("student welfare", "sw", "student fund")):
+    if any(k in sof for k in ("student welfare", "student-welfare", "sw", "student fund")):
         return FundAuthorityResolution(
             fund_category="STUDENT_WELFARE",
             is_student_fund=True,
@@ -124,7 +124,7 @@ def resolve_fund_authority(
     # 2. Research & Consultancy (R&C)
     # Only R&C-funded purchases or explicit project codes route to Dean R&C.
     # CAPEX/REVEX purchases with purchase_type/nature="Research" must NOT route to Dean R&C.
-    if any(k in sof for k in ("r&c", "research", "consultancy", "project")) or (
+    if any(k in sof for k in ("r&c", "research", "consultancy", "seed", "pmrf", "project")) or (
         project_code and project_code.strip()
     ):
         return FundAuthorityResolution(
@@ -137,9 +137,11 @@ def resolve_fund_authority(
             stores_rep_high=ROLE_DR_SP,
         )
 
-    # 3. Administrative sections / units (Office purchases)
-    if any(k in nature for k in ("office", "administrative")) or any(
-        k in dept for k in ("registrar", "admin", "establishment", "estate", "accounts")
+    # 3. Administrative sections / units (Office purchases or ADMINISTRATIVE fund)
+    if (
+        any(k in sof for k in ("administrative", "admin"))
+        or any(k in nature for k in ("office", "administrative"))
+        or any(k in dept for k in ("registrar", "admin", "establishment", "estate", "accounts"))
     ):
         return FundAuthorityResolution(
             fund_category="ADMIN_OFFICE",
@@ -151,8 +153,8 @@ def resolve_fund_authority(
             stores_rep_high=ROLE_DR_SP,
         )
 
-    # 4. Institute Planning & Development (CAPEX OH-35, REVEX OH-31, OPEX, Hostel fund)
-    if any(k in sof for k in ("oh-35", "oh-31", "capex", "revex", "institute")):
+    # 4. Institute Planning & Development (CAPEX OH-35, REVEX OH-31, OPEX, IRG, Hostel fund)
+    if any(k in sof for k in ("oh-35", "oh-31", "capex", "revex", "opex", "irg", "hostel", "institute")):
         return FundAuthorityResolution(
             fund_category="INSTITUTE_PLANNING",
             is_student_fund=False,

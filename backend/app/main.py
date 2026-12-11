@@ -138,6 +138,7 @@ app.include_router(administrative_approval.router)
 app.include_router(notifications.router)
 app.include_router(documents.router)
 app.include_router(supporting_approvals.router)
+app.include_router(supporting_approvals.router, prefix="/api")
 app.include_router(post_tender.router)
 
 
