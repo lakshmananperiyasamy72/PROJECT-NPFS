@@ -1,5 +1,5 @@
 from app.models.user import User, Department, RoleManager
-from app.models.budget import BudgetMaster, BudgetReallocation, FinancialYear, PurchaseCategory, ProcurementManager, PhaseManager, Settings, TCMaster, SourceOfFund
+from app.models.budget import BudgetMaster, BudgetReallocation, FinancialYear, PurchaseCategory, ProcurementManager, PhaseManager, Settings, TCMaster, SourceOfFund, FundOwnership
 from app.models.purchase_request import (
     PurchaseRequest, PurchaseRequestItem, PurchaseRequestFlow,
     PurchaseRequestHistory, PurchaseRequestAssignment,
@@ -21,7 +21,7 @@ from app.models.post_tender import PostTenderForm, PostTenderFormEvent
 __all__ = [
     "User", "Department", "RoleManager",
     "BudgetMaster", "BudgetReallocation", "FinancialYear", "PurchaseCategory", "ProcurementManager",
-    "PhaseManager", "Settings", "TCMaster", "SourceOfFund",
+    "PhaseManager", "Settings", "TCMaster", "SourceOfFund", "FundOwnership",
     "PurchaseRequest", "PurchaseRequestItem", "PurchaseRequestFlow",
     "PurchaseRequestHistory", "PurchaseRequestAssignment",
     "TechnicalEvaluation", "FinancialEvaluation", "CommercialEvaluation",

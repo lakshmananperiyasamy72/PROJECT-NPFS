@@ -19,8 +19,13 @@ from app.models.supporting_approval import (
     SupportingApprovalReferral,
 )
 from app.models.user import RoleManager, User
-from app.routers.administrative_approval import _get_aa_workflow_steps
 from app.services.pdf_service import _safe_loaded_attr, format_inr, number_to_words_inr
+from app.services.authority_assignment import resolve_authority_user, assigned_user_may_act, _role_matches
+from app.services.institutional_rules import (
+    UnresolvedPolicyError,
+    resolve_fund_authority,
+    resolve_supporting_approval_rules,
+)
 
 router = APIRouter(prefix="/supporting-approvals", tags=["supporting-approvals"])
 
@@ -106,81 +111,56 @@ async def _resolve_sa_workflow_steps(
     procurement_mode: str,
     estimated_amount: float,
     bf: Optional[BudgetMaster],
+    form_data: Optional[dict] = None,
 ) -> list[dict]:
-    """Resolve authority steps from confirmed institutional rules & DB workflows."""
-    sof_name = (bf.source_of_fund or "").upper() if bf else ""
+    """Resolve authority steps from institutional_rules.py (Forms1.zip)."""
+    fd = form_data or {}
+    dept_name = bf.department.name if bf and bf.department else None
+    try:
+        fund_auth = resolve_fund_authority(
+            source_of_fund=bf.source_of_fund if bf else None,
+            purchase_type=None,
+            nature_of_requirement=fd.get("purpose") or fd.get("nature_of_requirement"),
+            department_name=dept_name,
+            project_code=bf.project_code if bf else None,
+        )
+    except UnresolvedPolicyError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+    seq = resolve_supporting_approval_rules(form_type, estimated_amount, procurement_mode, fund_auth)
 
     if form_type == "specifications":
-        # Form - Specifications.docx: Approved by Technical Sub-Committee (HOD Chairperson + applicable nominees)
-        steps: list[dict] = [{"role": "HOD", "nominee_id": None}]
-        is_gem = "gem" in (procurement_mode or "").lower() and "non-gem" not in (procurement_mode or "").lower()
-        cutoff = 200000.0 if is_gem else 100000.0
-        is_student = any(k in sof_name for k in ("SW", "STUDENT", "HOSTEL"))
-        second_cutoff = 500000.0 if is_student else 1000000.0
-
         nom_ids = _budget_nominee_ids(bf)
-        if estimated_amount > cutoff and len(nom_ids) >= 1:
-            steps.append({"role": "Nominee 1", "nominee_id": nom_ids[0]})
-        if estimated_amount > second_cutoff and len(nom_ids) >= 2:
-            steps.append({"role": "Nominee 2", "nominee_id": nom_ids[1]})
-        if estimated_amount > 3000000.0 and bf and bf.director_faculty_id:
-            steps.append({"role": "Director Nominee", "nominee_id": int(bf.director_faculty_id)})
+        steps: list[dict] = []
+        for role in seq:
+            if role == "Nominee 1":
+                if len(nom_ids) >= 1:
+                    steps.append({"role": "Nominee 1", "nominee_id": nom_ids[0]})
+            elif role == "Nominee 2":
+                if len(nom_ids) >= 2:
+                    steps.append({"role": "Nominee 2", "nominee_id": nom_ids[1]})
+            elif role == "Director Nominee":
+                if bf and bf.director_faculty_id:
+                    steps.append({"role": "Director Nominee", "nominee_id": int(bf.director_faculty_id)})
+            else:
+                steps.append({"role": role, "nominee_id": None})
         return steps
 
-    # LPC, PAC, Nomination, GTE: use configured AdministrativeApprovalWorkflow steps when available
-    sof_id = None
-    if bf and bf.source_of_fund:
-        sof_res = await db.execute(select(SourceOfFund.id).where(SourceOfFund.name == bf.source_of_fund))
-        sof_id = sof_res.scalar_one_or_none()
-
-    mode_for_lookup = "Global Tender Enquiry" if form_type == "gte" else procurement_mode
-    aa_steps = await _get_aa_workflow_steps(db, estimated_amount, mode_for_lookup, sof_id)
-    if aa_steps:
-        resolved: list[dict] = []
-        for s in aa_steps:
-            ug = s.user_group
-            if ug.lower().startswith("nominee"):
-                continue
-            resolved.append({"role": ug, "nominee_id": None})
-        if resolved:
-            return resolved
-
-    # Confirmed fallback per Forms1.zip signature blocks (PI/HOD -> Dean/Registrar -> Director)
-    if any(k in sof_name for k in ("SW", "STUDENT", "HOSTEL")):
-        rec_role = "Dean P&D"
-    elif any(k in sof_name for k in ("R&C", "PROJECT", "SEED", "PMRF")):
-        rec_role = "Dean P&D"
-    else:
-        rec_role = "ADPD"
-    return [
-        {"role": "HOD", "nominee_id": None},
-        {"role": rec_role, "nominee_id": None},
-        {"role": "Director", "nominee_id": None},
-    ]
+    return [{"role": role, "nominee_id": None} for role in seq]
 
 
 def _user_matches_step(user: User, pending_with: Optional[str], sa: SupportingApproval, steps: list[dict]) -> bool:
     if not pending_with or not user.role:
         return False
     pw = pending_with.strip().lower()
-    group_key = (user.role.group_key or "").lower()
-    role_val = (user.role.value or "").lower()
     init_dept = sa.initiator.department_id if sa.initiator else None
 
     if pw == "hod":
-        return group_key == "hod" and init_dept is not None and user.department_id == init_dept
-    if pw == "adpd":
-        return role_val == "adpd" or group_key == "verifier_general"
-    if pw.startswith("dean"):
-        return group_key in ("dean_approver", "dean_pd", "dean") or role_val.startswith("dean")
-    if pw == "registrar":
-        return role_val == "registrar"
-    if pw == "director":
-        return role_val == "director" or (group_key == "apex_approver" and role_val != "registrar")
+        return _role_matches(user.role, "HOD") and init_dept is not None and user.department_id == init_dept
     if pw.startswith("nominee") or pw == "director nominee":
         step = next((s for s in steps if (s.get("role") or "").lower() == pw), None)
         return bool(step and step.get("nominee_id") == user.id)
-    return role_val == pw or group_key == pw
+    return _role_matches(user.role, pending_with)
 
 
 async def _load_sa(sa_id: int, db: AsyncSession) -> SupportingApproval:
@@ -188,6 +168,7 @@ async def _load_sa(sa_id: int, db: AsyncSession) -> SupportingApproval:
         select(SupportingApproval)
         .options(
             selectinload(SupportingApproval.budget_file).options(
+                selectinload(BudgetMaster.department),
                 selectinload(BudgetMaster.expert1),
                 selectinload(BudgetMaster.expert2),
                 selectinload(BudgetMaster.director_faculty),
@@ -244,6 +225,7 @@ def _serialize_sa(sa: SupportingApproval) -> dict:
         "form_type": sa.form_type,
         "status": sa.status,
         "pending_with": sa.pending_with,
+        "assigned_authority_id": sa.assigned_authority_id,
         "current_step_order": sa.current_step_order,
         "workflow_steps": fd.get("_workflow_steps") or [],
         "is_frozen": sa.is_frozen,
@@ -354,6 +336,7 @@ async def list_supporting_approvals(
         select(SupportingApproval)
         .options(
             selectinload(SupportingApproval.budget_file).options(
+                selectinload(BudgetMaster.department),
                 selectinload(BudgetMaster.expert1),
                 selectinload(BudgetMaster.expert2),
                 selectinload(BudgetMaster.director_faculty),
@@ -494,12 +477,19 @@ async def submit_supporting_approval(
     est = _compute_estimated_amount(fd, sa.budget_file)
     _validate_form_submission(sa.form_type, fd, est)
 
-    steps = await _resolve_sa_workflow_steps(db, sa.form_type, sa.procurement_mode, est, sa.budget_file)
+    steps = await _resolve_sa_workflow_steps(db, sa.form_type, sa.procurement_mode, est, sa.budget_file, fd)
     fd["_workflow_steps"] = steps
     sa.form_data = fd
     sa.status = "pending_approval"
     sa.pending_with = steps[0]["role"]
     sa.current_step_order = 1
+    first = steps[0]
+    assigned = await resolve_authority_user(
+        db, first["role"], sa.initiator.department_id if sa.initiator else None, first.get("nominee_id")
+    )
+    if not assigned:
+        raise HTTPException(status_code=409, detail=f"No active authority is configured for {first['role']}.")
+    sa.assigned_authority_id = assigned.id
 
     db.add(
         SupportingApprovalHistory(
@@ -534,7 +524,9 @@ async def act_on_supporting_approval(
 
     fd = dict(sa.form_data or {})
     steps = fd.get("_workflow_steps") or [{"role": sa.pending_with or "HOD", "nominee_id": None}]
-    if not _user_matches_step(user, sa.pending_with, sa, steps):
+    if not assigned_user_may_act(
+        user, sa.assigned_authority_id, sa.pending_with or "", sa.initiator.department_id if sa.initiator else None
+    ) or not _user_matches_step(user, sa.pending_with, sa, steps):
         raise HTTPException(
             status_code=403,
             detail=f"Not authorized: currently pending with '{sa.pending_with}'",
@@ -549,19 +541,29 @@ async def act_on_supporting_approval(
             raise HTTPException(status_code=400, detail="Already at final authority; use Approve")
         sa.current_step_order = idx + 2
         sa.pending_with = steps[idx + 1]["role"]
+        next_step = steps[idx + 1]
+        assigned = await resolve_authority_user(
+            db, next_step["role"], sa.initiator.department_id if sa.initiator else None, next_step.get("nominee_id")
+        )
+        if not assigned:
+            raise HTTPException(status_code=409, detail=f"No active authority is configured for {next_step['role']}.")
+        sa.assigned_authority_id = assigned.id
     elif body.action == "approve":
         if idx + 1 < len(steps):
             raise HTTPException(status_code=400, detail="Intermediate authority must use Approve & Forward")
         sa.status = "approved"
         sa.pending_with = None
+        sa.assigned_authority_id = None
         sa.is_frozen = True
     elif body.action == "return":
         sa.status = "returned"
         sa.pending_with = "PI"
         sa.current_step_order = 0
+        sa.assigned_authority_id = sa.initiator_id
     elif body.action == "reject":
         sa.status = "rejected"
         sa.pending_with = None
+        sa.assigned_authority_id = None
         sa.is_frozen = True
     else:
         raise HTTPException(status_code=400, detail="Invalid action")
@@ -630,7 +632,9 @@ async def seek_supporting_opinion(
         raise HTTPException(status_code=400, detail="Seek Opinion is only available while pending approval")
     fd = sa.form_data or {}
     steps = fd.get("_workflow_steps") or [{"role": sa.pending_with or "HOD", "nominee_id": None}]
-    if not _user_matches_step(user, sa.pending_with, sa, steps):
+    if not assigned_user_may_act(
+        user, sa.assigned_authority_id, sa.pending_with or "", sa.initiator.department_id if sa.initiator else None
+    ) or not _user_matches_step(user, sa.pending_with, sa, steps):
         raise HTTPException(status_code=403, detail=f"Only the current authority ({sa.pending_with}) may seek opinion")
     if any(r.status == "pending" for r in (sa.referrals or [])):
         raise HTTPException(status_code=400, detail="An active consultation is already pending")

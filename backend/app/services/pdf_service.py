@@ -175,6 +175,10 @@ def resolve_aa_committee_members(aa, calculated_grand_total: float, hod_user) ->
         else (nom_names[2] if len(nom_names) >= 3 else (dept_dir.name if dept_dir else "___________"))
     )
 
+    sof_upper = (bf.source_of_fund or "").upper() if bf else ""
+    is_student = any(k in sof_upper for k in ("SW", "STUDENT"))
+    mid_cutoff = 500000.0 if is_student else 1000000.0
+
     committee_members = [
         {"slot": "Chairperson / HoD", "name": hod_user.name if hod_user else "___________"},
         {"slot": "Purchase Indentor (PI)", "name": aa.pi.name if aa.pi else "___________"},
@@ -182,7 +186,7 @@ def resolve_aa_committee_members(aa, calculated_grand_total: float, hod_user) ->
     if calculated_grand_total > base_cutoff:
         committee_members.append({"slot": "Technical Expert 1 (HOD Nominee)", "name": expert1_name})
         committee_members.append({"slot": "AR/DR (Stores & Purchase)", "name": "(As per institutional roster)"})
-    if calculated_grand_total > 1000000.0:
+    if calculated_grand_total > mid_cutoff:
         committee_members.append({"slot": "Technical Expert 2 (HOD Nominee)", "name": expert2_name})
         committee_members.append({"slot": "Internal Auditor (IA)", "name": "(As per institutional roster)"})
     if calculated_grand_total > 3000000.0:
@@ -455,7 +459,7 @@ class PDFService:
                         if actor.role.group_key == "dean_approver":
                             dean_sig = sig_url
                             dean_date = h.acted_at
-                        elif actor.role.group_key == "apex_approver":
+                        elif actor.role.group_key == "apex_approver" and actor.role.value != "registrar":
                             director_sig = sig_url
                             director_date = h.acted_at
                         elif actor.role.value in ("superintendent", "consultant_sp") or actor.role.group_key == "verifier_sp":
@@ -936,7 +940,7 @@ class PDFService:
                         if actor.role.group_key == "dean_approver":
                             dean_sig = sig_url
                             dean_date = h.acted_at
-                        elif actor.role.group_key == "apex_approver":
+                        elif actor.role.group_key == "apex_approver" and actor.role.value != "registrar":
                             director_sig = sig_url
                             director_date = h.acted_at
                         elif actor.role.value in ("superintendent", "consultant_sp") or actor.role.group_key == "verifier_sp":

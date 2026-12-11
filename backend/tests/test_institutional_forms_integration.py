@@ -23,8 +23,8 @@ async def test_supporting_approvals_lifecycle_rbac_seek_opinion_and_pdf():
         hod = (await db.execute(select(User).where(User.email == "hod.cse@nitt.edu"))).scalar_one()
         adpd_role = (await db.execute(select(RoleManager).where(RoleManager.value == "adpd"))).scalar_one()
         adpd = (await db.execute(select(User).where(User.role_id == adpd_role.id))).scalars().first()
-        dean_role = (await db.execute(select(RoleManager).where(RoleManager.group_key == "dean_approver"))).scalars().first()
-        dean = (await db.execute(select(User).where(User.role_id == dean_role.id))).scalars().first()
+        dean_role = (await db.execute(select(RoleManager).where(RoleManager.value == "dean_pd"))).scalar_one()
+        dean = (await db.execute(select(User).where(User.email == "dean.pd@nitt.edu"))).scalar_one()
         ia_role = (await db.execute(select(RoleManager).where(RoleManager.value == "ia"))).scalars().first()
         ia_user = (await db.execute(select(User).where(User.role_id == ia_role.id))).scalars().first()
         assert adpd is not None and dean is not None and ia_user is not None
