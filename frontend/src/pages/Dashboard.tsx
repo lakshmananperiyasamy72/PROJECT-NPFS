@@ -26,8 +26,117 @@ interface PendingActionItem {
   date?: string;
 }
 
+const authorityProfile = (user: any) => {
+  const role = (user?.role?.value || '').toLowerCase();
+  const designation = (user?.designation || '').toLowerCase();
+  if (role === 'dean_pd' && designation !== 'dean p&d (budget)') {
+    return { key: 'dean_pd', title: 'Dean P&D Dashboard', fundLabel: 'CAPEX and REVEX' };
+  }
+  if (role === 'dean_rc') {
+    return { key: 'dean_rc', title: 'Dean R&C Dashboard', fundLabel: 'Research and Consultancy' };
+  }
+  if (role === 'dean_sw') {
+    return { key: 'dean_sw', title: 'Dean Student Welfare Dashboard', fundLabel: 'Student Welfare' };
+  }
+  if (role === 'registrar') {
+    return { key: 'registrar', title: 'Registrar Dashboard', fundLabel: 'Administrative Units' };
+  }
+  return null;
+};
+
+const AuthorityDashboard: React.FC<{
+  profile: { key: string; title: string; fundLabel: string };
+  budget: any;
+  budgetFiles: any[];
+  aas: any[];
+}> = ({ profile, budget, budgetFiles, aas }) => {
+  const approved = aas.filter(a => a.status === 'Administrative Approval Granted');
+  const returned = aas.filter(a => String(a.status || '').toLowerCase().includes('return'));
+  const rejected = aas.filter(a => a.status === 'Rejected');
+  const pending = aas.filter(a =>
+    !['Administrative Approval Granted', 'Rejected', 'Cancelled'].includes(a.status)
+  );
+  const safeBudget = {
+    total: budget?.total_allocation || budget?.total || 0,
+    utilized: budget?.utilized_amount || budget?.deducted || 0,
+    committed: budget?.committed_amount || budget?.locked || 0,
+    available: budget?.available_balance || budget?.available || 0,
+  };
+
+  const cards = [
+    ['Total Allocated Budget', safeBudget.total, Wallet],
+    ['Utilized Amount', safeBudget.utilized, TrendingUp],
+    ['Outstanding Commitments', safeBudget.committed, AlertTriangle],
+    ['Available Balance', safeBudget.available, Layers],
+    ['Pending Approvals', pending.length, Clock],
+    ['Approved Requests', approved.length, CheckCircle],
+    ['Returned Requests', returned.length, XCircle],
+    ['Rejected Requests', rejected.length, ShieldAlert],
+  ] as const;
+
+  return (
+    <div className="p-6 space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold text-slate-900">{profile.title}</h1>
+        <p className="text-sm text-slate-600">Authorized fund scope: {profile.fundLabel}</p>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        {cards.map(([label, value, Icon]) => (
+          <div key={label} className="bg-white border border-slate-200 rounded-lg p-4">
+            <div className="flex items-center justify-between text-slate-500">
+              <span className="text-xs font-semibold uppercase">{label}</span>
+              <Icon size={18} />
+            </div>
+            <div className="mt-2 text-xl font-bold text-slate-900">
+              {label.includes('Amount') || label.includes('Budget') || label.includes('Balance') || label.includes('Commitments')
+                ? formatCurrency(Number(value))
+                : value}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+        <section className="bg-white border border-slate-200 rounded-lg p-4">
+          <h2 className="font-semibold text-slate-900 mb-3">Pending Administrative Approvals</h2>
+          {pending.length === 0 ? (
+            <p className="text-sm text-slate-500">No pending requests.</p>
+          ) : pending.slice(0, 8).map((aa: any) => (
+            <Link key={aa.id} to={`/administrative-approvals/${aa.id}`} className="block border-t py-3">
+              <div className="font-medium text-slate-800">{aa.aa_number || `AA-${aa.id}`}</div>
+              <div className="text-xs text-slate-500">{aa.pending_with} · {formatCurrency(aa.total_cost || 0)}</div>
+            </Link>
+          ))}
+        </section>
+
+        <section className="bg-white border border-slate-200 rounded-lg p-4">
+          <h2 className="font-semibold text-slate-900 mb-3">Authorized Budget Files</h2>
+          {budgetFiles.length === 0 ? (
+            <p className="text-sm text-slate-500">No authorized budget files.</p>
+          ) : budgetFiles.slice(0, 8).map((bf: any) => (
+            <Link key={bf.id} to={`/budget/edit/${bf.id}`} className="block border-t py-3">
+              <div className="font-medium text-slate-800">{bf.file_no}</div>
+              <div className="text-xs text-slate-500">
+                {bf.source_of_fund} · {bf.item_name} · {formatCurrency(bf.available_balance || 0)} available
+              </div>
+            </Link>
+          ))}
+        </section>
+      </div>
+
+      <div className="flex gap-3">
+        <Link to="/budget" className="px-4 py-2 bg-[#1a3a6b] text-white rounded-md">Budget Allocation</Link>
+        <Link to="/budget?reallocation=1" className="px-4 py-2 border border-slate-300 rounded-md">Budget Reallocation</Link>
+        <Link to="/administrative-approvals" className="px-4 py-2 border border-slate-300 rounded-md">Administrative Approvals</Link>
+      </div>
+    </div>
+  );
+};
+
 export const DashboardPage: React.FC = () => {
   const { user, isRole } = useAuth();
+  const profile = authorityProfile(user);
 
   // State for stage-wise work queue filtering
   const [selectedStage, setSelectedStage] = useState<string | null>(null);
@@ -60,7 +169,7 @@ export const DashboardPage: React.FC = () => {
   const { data: budget } = useQuery({
     queryKey: queryKeys.budgets.overview(),
     queryFn: () => budgetApi.overview().then(r => r.data),
-    enabled: isRole('faculty', 'hod', 'admin', 'dean_approver', 'apex_approver', 'verifier_general'),
+    enabled: isRole('faculty', 'hod', 'admin', 'dean_approver', 'apex_approver', 'verifier_general') || !!profile,
   });
 
   const { data: discrepancies = [] } = useQuery({
@@ -72,7 +181,7 @@ export const DashboardPage: React.FC = () => {
   const { data: budgetFiles = [] } = useQuery({
     queryKey: queryKeys.budgets.files(),
     queryFn: () => budgetApi.files().then(r => r.data),
-    enabled: isRole('hod'),
+    enabled: isRole('hod') || !!profile,
   });
 
   const safeBudget = {
@@ -82,7 +191,11 @@ export const DashboardPage: React.FC = () => {
     locked: budget?.locked || 0
   };
 
-  const showBudgetOverview = !!budget && isRole('faculty', 'hod', 'admin', 'dean_approver', 'apex_approver', 'verifier_general');
+  const showBudgetOverview = !!budget && (isRole('faculty', 'hod', 'admin', 'dean_approver', 'apex_approver', 'verifier_general') || !!profile);
+
+  if (profile) {
+    return <AuthorityDashboard profile={profile} budget={budget} budgetFiles={budgetFiles} aas={aas} />;
+  }
 
   // Bypass client-side filtering: Backend already scopes lists correctly
   const scopedAAs = aas;

@@ -262,28 +262,25 @@ async def test_aa_report_sanction_authority_distinct_sigs_and_adpd_ia_print(db_s
     )
     aa_id = aa_res["id"]
 
-    # HoD approves -> Pending with ADPD; ADPD can print AA before acting
+    # HoD approves -> Pending with Dean P&D (Forms1.zip Category C: HoD -> Dean P&D -> Director)
+    # ADPD and IA can still print AA in view/audit roles.
     await action_aa(aa_id, {"action": "Approve", "remarks": "HoD ok"}, db_session, hod)
     adpd_print_res = await print_aa(aa_id, db_session, adpd)
     assert adpd_print_res.status_code == 200
 
-    await action_aa(aa_id, {"action": "Approve", "remarks": "ADPD ok"}, db_session, adpd)
     await action_aa(aa_id, {"action": "Approve", "remarks": "Dean ok"}, db_session, dean)
 
-    # IA can print AA before acting
+    # IA can print AA before final Director grant
     ia_print_res = await print_aa(aa_id, db_session, ia)
     assert ia_print_res.status_code == 200
 
-    await action_aa(aa_id, {"action": "Approve", "remarks": "IA ok"}, db_session, ia)
     grant_res = await action_aa(aa_id, {"action": "Approve", "remarks": "Director granted"}, db_session, director)
     assert grant_res["status"] == "Administrative Approval Granted"
 
     # Clear identity map to simulate fresh HTTP request session (regression for nominee.department MissingGreenlet)
     pi_sig_path = pi.signature_path
     hod_sig_path = hod.signature_path
-    adpd_sig_path = adpd.signature_path
     dean_sig_path = dean.signature_path
-    ia_sig_path = ia.signature_path
     director_sig_path = director.signature_path
     f1_name = f1.name
     f2_name = f2.name
@@ -299,9 +296,7 @@ async def test_aa_report_sanction_authority_distinct_sigs_and_adpd_ia_print(db_s
     assert f2_name in html
     assert pi_sig_path in html
     assert hod_sig_path in html
-    assert adpd_sig_path in html
     assert dean_sig_path in html
-    assert ia_sig_path in html
     assert director_sig_path in html
     assert hod_sig_path != dean_sig_path
 

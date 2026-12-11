@@ -19,10 +19,12 @@ from app.models.administrative_approval import AdministrativeApprovalWorkflow
 from app.models.budget import (
     BudgetMaster,
     FinancialYear,
+    FundOwnership,
     PurchaseCategory,
     ProcurementManager,
     PhaseManager,
     Settings,
+    SourceOfFund,
 )
 from app.seed_workflows import build_workflow_steps
 
@@ -80,6 +82,8 @@ async def create_tables():
         await conn.execute(text("ALTER TABLE administrative_approvals ADD COLUMN IF NOT EXISTS quantity INTEGER NOT NULL DEFAULT 1;"))
         await conn.execute(text("ALTER TABLE administrative_approvals ADD COLUMN IF NOT EXISTS attachment_path VARCHAR(512);"))
         await conn.execute(text("ALTER TABLE administrative_approvals ADD COLUMN IF NOT EXISTS sub_procurement_method VARCHAR(20);"))
+        await conn.execute(text("ALTER TABLE administrative_approvals ADD COLUMN IF NOT EXISTS assigned_authority_id INTEGER REFERENCES users(id) ON DELETE SET NULL;"))
+        await conn.execute(text("ALTER TABLE supporting_approvals ADD COLUMN IF NOT EXISTS assigned_authority_id INTEGER REFERENCES users(id) ON DELETE SET NULL;"))
 
         # committee_size on workflow steps: controls how many members must sign at tech_evaluation
         await conn.execute(text("ALTER TABLE workflow_hierarchies ADD COLUMN IF NOT EXISTS committee_size INTEGER;"))
@@ -368,6 +372,113 @@ async def create_tables():
 
 
 
+async def _ensure_institutional_roles_users_and_modes(db) -> None:
+    """Idempotently ensure distinct institutional roles, demo accounts, and procurement modes exist."""
+    roles_res = await db.execute(select(RoleManager))
+    roles = {r.value: r for r in roles_res.scalars()}
+    for r_name, r_val, r_group in (
+        ("Dean R&C", "dean_rc", "dean_approver"),
+        ("Dean SW", "dean_sw", "dean_approver"),
+        ("Registrar", "registrar", "apex_approver"),
+        ("Internal Auditor", "ia", "internal_audit"),
+    ):
+        if r_val not in roles:
+            r = RoleManager(name=r_name, value=r_val, group_key=r_group)
+            db.add(r)
+            await db.flush()
+            roles[r_val] = r
+
+    for title, name, email, desig, gender, role_val in (
+        ("Prof.", "R. Dean RC", "dean.rc@nitt.edu", "Dean R&C", "male", "dean_rc"),
+        ("Prof.", "S. Dean SW", "dean.sw@nitt.edu", "Dean SW", "male", "dean_sw"),
+        ("Mr.", "T. Registrar", "registrar@nitt.edu", "Registrar", "male", "registrar"),
+    ):
+        existing = (await db.execute(select(User).where(User.email == email))).scalar_one_or_none()
+        if not existing:
+            db.add(
+                User(
+                    title=title,
+                    name=name,
+                    email=email,
+                    hashed_password=DEMO_PASSWORD,
+                    designation=desig,
+                    gender=gender,
+                    role_id=roles[role_val].id,
+                    department_id=None,
+                    is_active=True,
+                    is_approved=True,
+                )
+            )
+    await db.flush()
+
+    fund_names = (
+        "CAPEX (OH-35)",
+        "REVEX (OH-31)",
+        "OPEX",
+        "IRG",
+        "R&C",
+        "STUDENT-WELFARE",
+        "ADMINISTRATIVE",
+    )
+    fund_res = await db.execute(select(SourceOfFund).where(SourceOfFund.name.in_(fund_names)))
+    funds = {f.name: f for f in fund_res.scalars()}
+    for name in fund_names:
+        if name not in funds:
+            fund = SourceOfFund(name=name, is_active=True)
+            db.add(fund)
+            await db.flush()
+            funds[name] = fund
+
+    ownership_matrix = (
+        ("dean_pd", ("CAPEX (OH-35)", "REVEX (OH-31)", "OPEX", "IRG"), True, True, True),
+        ("dean_rc", ("R&C",), True, True, True),
+        ("dean_sw", ("STUDENT-WELFARE",), True, True, True),
+        ("registrar", ("ADMINISTRATIVE",), True, True, True),
+        ("dean_budget", ("CAPEX (OH-35)", "REVEX (OH-31)", "OPEX", "IRG"), True, True, False),
+    )
+    for authority_key, owned_funds, can_allocate, can_reallocate, is_aa_authority in ownership_matrix:
+        for fund_name in owned_funds:
+            existing = (
+                await db.execute(
+                    select(FundOwnership).where(
+                        FundOwnership.authority_key == authority_key,
+                        FundOwnership.source_of_fund_id == funds[fund_name].id,
+                        FundOwnership.department_id.is_(None),
+                    )
+                )
+            ).scalar_one_or_none()
+            if existing:
+                existing.can_allocate = can_allocate
+                existing.can_reallocate = can_reallocate
+                existing.is_aa_authority = is_aa_authority
+                existing.is_active = True
+            else:
+                db.add(
+                    FundOwnership(
+                        authority_key=authority_key,
+                        source_of_fund_id=funds[fund_name].id,
+                        department_id=None,
+                        can_allocate=can_allocate,
+                        can_reallocate=can_reallocate,
+                        is_aa_authority=is_aa_authority,
+                        is_active=True,
+                    )
+                )
+    await db.flush()
+
+    for proc_name, proc_desc in (
+        ("LPC", "Local Purchase Committee (GFR 155)"),
+        ("Nomination", "Single Source Selection by Nomination (GFR 194)"),
+        ("Global Tender Enquiry", "Global Tender Enquiry (GTE)"),
+    ):
+        existing_proc = (
+            await db.execute(select(ProcurementManager).where(ProcurementManager.name == proc_name))
+        ).scalar_one_or_none()
+        if not existing_proc:
+            db.add(ProcurementManager(name=proc_name, description=proc_desc))
+    await db.flush()
+
+
 async def seed():
     async with SessionLocal() as db:
         print("🌱 Checking database state for seeding...")
@@ -380,6 +491,7 @@ async def seed():
             has_users = False
 
         if has_users and not RESET_DEMO_DATA:
+            await _ensure_institutional_roles_users_and_modes(db)
             aa_wf_check = await db.execute(select(AdministrativeApprovalWorkflow).limit(1))
             if aa_wf_check.scalar_one_or_none() is None:
                 print("  Seeding default category-specific Administrative Approval workflow steps...")
@@ -545,6 +657,8 @@ async def seed():
                 ("Assistant Registrar", "assistant_registrar", "verifier_sp"),
                 ("Deputy Registrar", "deputy_registrar", "verifier_sp"),
                 ("Dean P&D", "dean_pd", "dean_approver"),
+                ("Dean R&C", "dean_rc", "dean_approver"),
+                ("Dean SW", "dean_sw", "dean_approver"),
                 ("Internal Auditor", "ia", "internal_audit"),
                 ("Director", "director", "apex_approver"),
                 ("Registrar", "registrar", "apex_approver"),
@@ -558,16 +672,17 @@ async def seed():
             roles_res = await db.execute(select(RoleManager))
             for r in roles_res.scalars():
                 roles[r.value] = r
-            if "registrar" not in roles:
-                r = RoleManager(name="Registrar", value="registrar", group_key="apex_approver")
-                db.add(r)
-                await db.flush()
-                roles["registrar"] = r
-            if "ia" not in roles:
-                r = RoleManager(name="Internal Auditor", value="ia", group_key="internal_audit")
-                db.add(r)
-                await db.flush()
-                roles["ia"] = r
+            for r_name, r_val, r_group in (
+                ("Dean R&C", "dean_rc", "dean_approver"),
+                ("Dean SW", "dean_sw", "dean_approver"),
+                ("Registrar", "registrar", "apex_approver"),
+                ("Internal Auditor", "ia", "internal_audit"),
+            ):
+                if r_val not in roles:
+                    r = RoleManager(name=r_name, value=r_val, group_key=r_group)
+                    db.add(r)
+                    await db.flush()
+                    roles[r_val] = r
 
         # 3. Seed Users
         # Seed system/test accounts
@@ -579,12 +694,15 @@ async def seed():
             ("Mr.", "N. Asst Registrar", "ar.stores@nitt.edu", "Assistant Registrar", "male", "assistant_registrar", None),
             ("Mr.", "O. Dy Registrar", "dr.stores@nitt.edu", "Deputy Registrar", "male", "deputy_registrar", None),
             ("Dr.", "P. Associate Dean", "vg.pd@nitt.edu", "Associate Dean P&D", "male", "adpd", None),
+            ("Prof.", "H. Dean", "dean.pd@nitt.edu", "Dean P&D", "male", "dean_pd", None),
             ("Prof.", "Q. Dean Budget", "dean.budget@nitt.edu", "Dean P&D (Budget)", "male", "dean_pd", None),
+            ("Prof.", "R. Dean RC", "dean.rc@nitt.edu", "Dean R&C", "male", "dean_rc", None),
+            ("Prof.", "S. Dean SW", "dean.sw@nitt.edu", "Dean SW", "male", "dean_sw", None),
+            ("Mr.", "T. Registrar", "registrar@nitt.edu", "Registrar", "male", "registrar", None),
             ("Dr.", "A. Kumar", "faculty.cse@nitt.edu", "Assistant Professor", "male", "faculty", cse),
             ("Dr.", "B. Prasad", "faculty1.cse@nitt.edu", "Assistant Professor", "male", "faculty", cse),
             ("Dr.", "C. Singh", "faculty2.cse@nitt.edu", "Assistant Professor", "male", "faculty", cse),
             ("Prof.", "D. Rajan", "hod.cse@nitt.edu", "Head of Department", "male", "hod", cse),
-            ("Prof.", "H. Dean", "dean.pd@nitt.edu", "Dean P&D", "male", "dean_pd", None),
             ("Mr.", "I. Auditor", "ia@nitt.edu", "Internal Auditor", "male", "ia", None),
             ("Dr.", "J. Director", "director@nitt.edu", "Director", "male", "director", None),
         ]
@@ -645,6 +763,13 @@ async def seed():
             if email_lower in users:
                 continue
             title, name_clean = parse_name_title(name)
+            dept_low = dept_name.lower()
+            if "r&c" in dept_low or "research" in dept_low:
+                dean_role_val = "dean_rc"
+            elif "sw" in dept_low or "student" in dept_low:
+                dean_role_val = "dean_sw"
+            else:
+                dean_role_val = "dean_pd"
             u = User(
                 title=title,
                 name=name_clean,
@@ -652,7 +777,7 @@ async def seed():
                 hashed_password=DEMO_PASSWORD,
                 designation=f"Dean ({dept_name})",
                 gender="female" if "premalatha" in name.lower() or "uma" in name.lower() else "male",
-                role_id=roles["dean_pd"].id,
+                role_id=roles[dean_role_val].id,
                 department_id=None,
                 is_active=True,
                 is_approved=True,
@@ -832,6 +957,7 @@ async def seed():
             for p in procs:
                 db.add(p)
             await db.flush()
+            await _ensure_institutional_roles_users_and_modes(db)
         else:
             # Ensure Direct Purchase exists in the database
             dp_check = await db.execute(select(ProcurementManager).where(ProcurementManager.name == "Direct Purchase"))
@@ -854,6 +980,7 @@ async def seed():
                 await db.flush()
             procs_res = await db.execute(select(ProcurementManager))
             procs = list(procs_res.scalars())
+            await _ensure_institutional_roles_users_and_modes(db)
             # Synchronize schema for existing methods
             for p_item in procs:
                 if p_item.name == "GeM":
