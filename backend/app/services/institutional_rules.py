@@ -124,7 +124,7 @@ def resolve_fund_authority(
     # 2. Research & Consultancy (R&C)
     # Only R&C-funded purchases or explicit project codes route to Dean R&C.
     # CAPEX/REVEX purchases with purchase_type/nature="Research" must NOT route to Dean R&C.
-    if any(k in sof for k in ("r&c", "research", "consultancy", "seed", "pmrf", "project")) or (
+    if any(k in sof for k in ("r&c", "research", "consultancy", "project")) or (
         project_code and project_code.strip()
     ):
         return FundAuthorityResolution(
@@ -152,7 +152,7 @@ def resolve_fund_authority(
         )
 
     # 4. Institute Planning & Development (CAPEX OH-35, REVEX OH-31, OPEX, Hostel fund)
-    if any(k in sof for k in ("oh-35", "oh-31", "capex", "revex", "opex", "hostel", "institute")):
+    if any(k in sof for k in ("oh-35", "oh-31", "capex", "revex", "institute")):
         return FundAuthorityResolution(
             fund_category="INSTITUTE_PLANNING",
             is_student_fund=False,

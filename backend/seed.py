@@ -19,10 +19,12 @@ from app.models.administrative_approval import AdministrativeApprovalWorkflow
 from app.models.budget import (
     BudgetMaster,
     FinancialYear,
+    FundOwnership,
     PurchaseCategory,
     ProcurementManager,
     PhaseManager,
     Settings,
+    SourceOfFund,
 )
 from app.seed_workflows import build_workflow_steps
 
@@ -407,6 +409,59 @@ async def _ensure_institutional_roles_users_and_modes(db) -> None:
                     is_approved=True,
                 )
             )
+    await db.flush()
+
+    fund_names = (
+        "CAPEX (OH-35)",
+        "REVEX (OH-31)",
+        "R&C",
+        "STUDENT-WELFARE",
+        "ADMINISTRATIVE",
+    )
+    fund_res = await db.execute(select(SourceOfFund).where(SourceOfFund.name.in_(fund_names)))
+    funds = {f.name: f for f in fund_res.scalars()}
+    for name in fund_names:
+        if name not in funds:
+            fund = SourceOfFund(name=name, is_active=True)
+            db.add(fund)
+            await db.flush()
+            funds[name] = fund
+
+    ownership_matrix = (
+        ("dean_pd", ("CAPEX (OH-35)", "REVEX (OH-31)"), True, True, True),
+        ("dean_rc", ("R&C",), True, True, True),
+        ("dean_sw", ("STUDENT-WELFARE",), True, True, True),
+        ("registrar", ("ADMINISTRATIVE",), True, True, True),
+        ("dean_budget", ("CAPEX (OH-35)", "REVEX (OH-31)"), True, True, False),
+    )
+    for authority_key, owned_funds, can_allocate, can_reallocate, is_aa_authority in ownership_matrix:
+        for fund_name in owned_funds:
+            existing = (
+                await db.execute(
+                    select(FundOwnership).where(
+                        FundOwnership.authority_key == authority_key,
+                        FundOwnership.source_of_fund_id == funds[fund_name].id,
+                        FundOwnership.department_id.is_(None),
+                    )
+                )
+            ).scalar_one_or_none()
+            if existing:
+                existing.can_allocate = can_allocate
+                existing.can_reallocate = can_reallocate
+                existing.is_aa_authority = is_aa_authority
+                existing.is_active = True
+            else:
+                db.add(
+                    FundOwnership(
+                        authority_key=authority_key,
+                        source_of_fund_id=funds[fund_name].id,
+                        department_id=None,
+                        can_allocate=can_allocate,
+                        can_reallocate=can_reallocate,
+                        is_aa_authority=is_aa_authority,
+                        is_active=True,
+                    )
+                )
     await db.flush()
 
     for proc_name, proc_desc in (

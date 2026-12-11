@@ -182,6 +182,27 @@ class SourceOfFund(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=func.now())
 
 
+class FundOwnership(Base):
+    """Configurable authority-to-fund permissions without user-ID coupling."""
+    __tablename__ = "fund_ownerships"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    authority_key: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
+    source_of_fund_id: Mapped[int] = mapped_column(
+        ForeignKey("source_of_funds.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    department_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("departments.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    can_allocate: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    can_reallocate: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_aa_authority: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+    source_of_fund: Mapped["SourceOfFund"] = relationship("SourceOfFund")
+    department: Mapped[Optional["Department"]] = relationship("Department")
+
+
 class BudgetReallocation(Base):
     """Audit and lineage tracking between original previous-FY budget files and reallocated files."""
     __tablename__ = "budget_reallocations"
