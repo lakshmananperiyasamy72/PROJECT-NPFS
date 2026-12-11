@@ -16,6 +16,7 @@ from app.models.purchase_request import WorkFlowHierarchy, PurchaseRequest, Purc
 from app.services.fund_ownership import (
     authority_key,
     authorized_fund_names,
+    fund_name_matches,
     fund_sql_patterns,
     require_fund_permission,
 )
@@ -1043,7 +1044,19 @@ async def get_stored_categories(db: AsyncSession):
 
 @router.get("/budget/categories")
 async def get_budget_categories(db: AsyncSession = Depends(get_db), _=BudgetViewDep):
-    return await get_stored_categories(db)
+    data = await get_stored_categories(db)
+    if isinstance(_, User):
+        await db.refresh(_, ["role"])
+        key = authority_key(_)
+        if key:
+            owned = await authorized_fund_names(db, _, "can_allocate")
+            filtered_funds = [
+                cat for cat in data["source_of_fund_categories"]
+                if any(fund_name_matches(own, cat) for own in owned)
+            ]
+            data["source_of_fund_categories"] = filtered_funds
+            data["expenditure_categories"] = filtered_funds
+    return data
 
 
 @router.post("/budget/categories")
@@ -1575,8 +1588,9 @@ async def create_budget(
 
     await db.refresh(user, ["role"])
     group_key = user.role.group_key if user.role else None
+    key = authority_key(user)
 
-    if group_key not in ("dean_approver", "admin", "hod"):
+    if group_key not in ("dean_approver", "admin", "hod") and key is None:
         raise HTTPException(status_code=403, detail="Insufficient permissions")
 
     if group_key == "hod" and user.department_id != department_id:
@@ -1589,7 +1603,6 @@ async def create_budget(
     if fy.is_closed:
         raise HTTPException(status_code=400, detail="The selected financial year is closed.")
 
-    key = authority_key(user)
     if key:
         await require_fund_permission(db, user, source_of_fund, "can_allocate")
 
@@ -1693,8 +1706,9 @@ async def update_budget(b_id: int, body: dict, db: AsyncSession = Depends(get_db
         user = _
     await db.refresh(user, ["role"])
     group_key = user.role.group_key if user.role else None
-    
-    if group_key not in ("dean_approver", "admin", "hod"):
+    key = authority_key(user)
+
+    if group_key not in ("dean_approver", "admin", "hod") and key is None:
         raise HTTPException(status_code=403, detail="Insufficient permissions")
 
     # Allow Dean P&D (Budget) to update/allocate budgets
@@ -1724,14 +1738,11 @@ async def update_budget(b_id: int, body: dict, db: AsyncSession = Depends(get_db
     if current_fy and current_fy.is_closed:
         raise HTTPException(status_code=400, detail="The current financial year for this budget is closed. Budgets in closed financial years cannot be modified.")
 
-    key = authority_key(user)
     if key:
-        await require_fund_permission(
-            db,
-            user,
-            body.get("source_of_fund", b.source_of_fund),
-            "can_allocate",
-        )
+        await require_fund_permission(db, user, b.source_of_fund, "can_allocate")
+        target_sof = body.get("source_of_fund") or body.get("expenditure_category") or b.source_of_fund
+        if target_sof != b.source_of_fund:
+            await require_fund_permission(db, user, target_sof, "can_allocate")
 
     old_file_no = b.file_no
     b.item_name = body.get("item_name", b.item_name)

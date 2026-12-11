@@ -4,7 +4,7 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from fastapi import APIRouter, Depends, HTTPException, Query, File, UploadFile
 from fastapi.responses import HTMLResponse, StreamingResponse, FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, and_, or_, desc, update
+from sqlalchemy import select, and_, or_, desc, update, exists, false
 from sqlalchemy.orm import selectinload
 from datetime import datetime, timezone
 from typing import Optional
@@ -1057,7 +1057,6 @@ async def list_aas(
 
     # Scope requests based on role
     if group_key == "faculty":
-        from sqlalchemy import exists
         nom_exists = exists().where(
             and_(
                 AdministrativeApprovalNominee.approval_id == AdministrativeApproval.id,
@@ -1071,7 +1070,6 @@ async def list_aas(
             )
         )
     elif group_key == "hod":
-        from sqlalchemy import exists
         nom_exists = exists().where(
             and_(
                 AdministrativeApprovalNominee.approval_id == AdministrativeApproval.id,
@@ -1084,6 +1082,38 @@ async def list_aas(
                 nom_exists
             )
         )
+    else:
+        from app.services.fund_ownership import authority_key, authorized_fund_names, fund_sql_patterns
+        key = authority_key(user)
+        if key == "dean_budget":
+            alloc_funds = await authorized_fund_names(db, user, "can_allocate")
+            patterns = fund_sql_patterns(alloc_funds)
+            if patterns:
+                query = query.where(or_(*[BudgetMaster.source_of_fund.ilike(p) for p in patterns]))
+            else:
+                query = query.where(false())
+        elif key is not None:
+            owned_aa = await authorized_fund_names(db, user, "is_aa_authority")
+            patterns = fund_sql_patterns(owned_aa)
+            hist_exists = exists().where(
+                and_(
+                    AdministrativeApprovalHistory.approval_id == AdministrativeApproval.id,
+                    AdministrativeApprovalHistory.approver_id == user.id,
+                )
+            )
+            assigned_to_user = AdministrativeApproval.assigned_authority_id == user.id
+            unassigned_or_self = or_(
+                AdministrativeApproval.assigned_authority_id.is_(None),
+                assigned_to_user,
+            )
+            if patterns:
+                fund_scope = and_(
+                    or_(*[BudgetMaster.source_of_fund.ilike(p) for p in patterns]),
+                    unassigned_or_self,
+                )
+                query = query.where(or_(assigned_to_user, hist_exists, fund_scope))
+            else:
+                query = query.where(or_(assigned_to_user, hist_exists))
     # ADPD and Director see all
     
     # Filter

@@ -45,7 +45,7 @@ const NAV_ITEMS: NavItem[] = [
     label: "Supporting Approvals",
     icon: PenLine,
     href: "/supporting-approvals",
-    roles: ["dean_approver", "apex_approver"],
+    roles: ["faculty", "hod", "dean_approver", "apex_approver"],
   },
   { label: "Purchase Indents", icon: FileText, href: "/pr" },
   {
