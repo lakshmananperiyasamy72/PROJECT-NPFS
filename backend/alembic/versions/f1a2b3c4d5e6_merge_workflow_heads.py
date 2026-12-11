@@ -1,0 +1,23 @@
+"""Merge institutional workflow correction and supporting approval referrals heads
+
+Revision ID: f1a2b3c4d5e6
+Revises: e2f3a4b5c6d7, c8d9e0f1a2b3
+Create Date: 2026-12-11 11:01:00.000000
+"""
+from typing import Sequence, Union
+from alembic import op
+import sqlalchemy as sa
+
+
+revision: str = "f1a2b3c4d5e6"
+down_revision: Union[str, Sequence[str], None] = ("e2f3a4b5c6d7", "c8d9e0f1a2b3")
+branch_labels: Union[str, Sequence[str], None] = None
+depends_on: Union[str, Sequence[str], None] = None
+
+
+def upgrade() -> None:
+    pass
+
+
+def downgrade() -> None:
+    pass
