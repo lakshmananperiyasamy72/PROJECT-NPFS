@@ -23,5 +23,10 @@ class BudgetPage:
         expect(self.page.locator("h1, form").first).to_be_visible(timeout=15000)
 
     def goto_reallocation(self) -> None:
-        self.page.goto("/budget/create?mode=reallocate")
+        self.goto_list()
+        btn = self.page.get_by_text("Re-allocation", exact=False).first
+        if btn.is_visible():
+            btn.click()
+        else:
+            self.page.goto("/budget/create?mode=reallocate")
         self.page.wait_for_load_state("networkidle")

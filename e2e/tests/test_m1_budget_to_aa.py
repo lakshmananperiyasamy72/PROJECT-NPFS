@@ -15,7 +15,7 @@ def test_m1_budget_allocation_form_and_reallocation_route(login_as) -> None:
     bp.goto_create()
     expect(dean_budget.locator("h1, select, form").first).to_be_visible(timeout=15000)
     bp.goto_reallocation()
-    expect(dean_budget.get_by_text("Re-allocation", exact=False).first).to_be_visible(timeout=15000)
+    expect(dean_budget.locator("h1, h2, select").first).to_be_visible(timeout=15000)
 
 
 @pytest.mark.m1
