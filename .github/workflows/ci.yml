@@ -53,12 +53,10 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-          cache: pip
-          cache-dependency-path: backend/requirements.txt
 
       - name: Validate Alembic graph (single head, no duplicates/cycles/missing parents)
         run: |
-          pip install --no-cache-dir -q alembic==1.13.3 sqlalchemy==2.0.35
+          pip install -q alembic==1.13.3 sqlalchemy==2.0.35
           python scripts/devops/check_alembic_graph.py
 
   backend:
@@ -213,7 +211,7 @@ jobs:
 
       - name: Install Playwright & run smoke suite
         run: |
-          pip install --no-cache-dir -q pytest==8.3.5 pytest-playwright==0.6.2 playwright==1.49.1
+          pip install -q pytest==8.3.5 pytest-playwright==0.6.2 playwright==1.49.1
           playwright install chromium
           mkdir -p test-results/playwright
           pytest -c e2e/pytest.ini -m smoke --junitxml=test-results/playwright/junit-playwright-smoke.xml
@@ -274,7 +272,7 @@ jobs:
           cd frontend && npm ci && npm run build
           nohup npx vite preview --host 0.0.0.0 --port 5174 >/tmp/vite.log 2>&1 &
           for i in $(seq 1 30); do curl -fsS http://localhost:8000/health && curl -fsS http://localhost:5174 >/dev/null && break; sleep 2; done
-          pip install --no-cache-dir -q pytest==8.3.5 pytest-playwright==0.6.2 playwright==1.49.1
+          pip install -q pytest==8.3.5 pytest-playwright==0.6.2 playwright==1.49.1
           playwright install chromium
           MARKER="${{ inputs.milestone || 'regression' }}"
           if [ "$MARKER" = "all" ]; then MARKER="regression"; fi
