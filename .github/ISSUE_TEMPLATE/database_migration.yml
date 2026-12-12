@@ -1,0 +1,72 @@
+name: Database Migration Issue
+description: Report or plan an Alembic schema migration, head merge, or backfill task.
+title: "[MIGRATION] "
+labels: ["module:devops-security", "status:todo"]
+body:
+  - type: dropdown
+    id: module
+    attributes:
+      label: Module
+      options:
+        - Alembic Revision Graph / Heads
+        - Budget & AA Schema
+        - PR / Tendering / Post-Tender Schema
+        - Inventory / Assets Schema
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Description
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Migration Behavior (Single Head, Idempotent, Preserves Data)
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance Criteria
+      value: |
+        - [ ] Exactly one Alembic head (`alembic heads`)
+        - [ ] Fresh `python seed.py && alembic upgrade head` passes twice idempotently
+        - [ ] Existing DB clone upgrade preserves all signed records & balances
+    validations:
+      required: true
+  - type: dropdown
+    id: developer
+    attributes:
+      label: Assigned Developer
+      options:
+        - lakshmananperiyasamy72
+        - ramanan-sethuraman
+        - rahulyadav54
+    validations:
+      required: true
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Priority
+      options:
+        - priority:p0-critical
+        - priority:p1-high
+        - priority:p2-medium
+    validations:
+      required: true
+  - type: textarea
+    id: testing
+    attributes:
+      label: Testing Requirements
+    validations:
+      required: true
+  - type: input
+    id: dependencies
+    attributes:
+      label: Dependencies
+  - type: input
+    id: policy_ref
+    attributes:
+      label: Institutional Policy Reference

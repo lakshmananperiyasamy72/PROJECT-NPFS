@@ -1,0 +1,79 @@
+name: Workflow Correction
+description: Align an approval sequence, authority routing, or threshold rule with Forms1.zip.
+title: "[WORKFLOW] "
+labels: ["status:todo"]
+body:
+  - type: dropdown
+    id: module
+    attributes:
+      label: Module
+      options:
+        - Budget Allocation & Reallocation
+        - Administrative Approvals
+        - Supporting Approvals
+        - Purchase Indent & Stores Received Orders
+        - Tendering
+        - Technical Evaluation & Financial Sanction
+        - Purchase Order, Delivery & GRN
+        - Asset Registration & Bill Passing
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Description (Current Routing vs Institutional Rule)
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Authority Sequence & Boundaries
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance Criteria
+      value: |
+        - [ ] Institutional rule resolver updated & enforced on backend/frontend
+        - [ ] Wrong-authority / wrong-step actions rejected with 403
+        - [ ] In-flight and signed records preserved
+    validations:
+      required: true
+  - type: dropdown
+    id: developer
+    attributes:
+      label: Assigned Developer
+      options:
+        - ramanan-sethuraman
+        - rahulyadav54
+        - lakshmananperiyasamy72
+    validations:
+      required: true
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Priority
+      options:
+        - priority:p0-critical
+        - priority:p1-high
+        - priority:p2-medium
+        - priority:p3-low
+    validations:
+      required: true
+  - type: textarea
+    id: testing
+    attributes:
+      label: Testing Requirements
+    validations:
+      required: true
+  - type: input
+    id: dependencies
+    attributes:
+      label: Dependencies
+  - type: input
+    id: policy_ref
+    attributes:
+      label: Institutional Policy Reference (Forms1.zip / Sir Confirmation)
+    validations:
+      required: true

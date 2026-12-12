@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: NPFS Daily & Weekly Status Reports
+    url: https://github.com/lakshmananperiyasamy72/PROJECT-NPFS/issues?q=is%3Aissue+label%3Adaily-report
+    about: View automated 9:00 AM IST & 5:30 PM IST NPFS progress and quality reports.

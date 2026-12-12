@@ -1,0 +1,48 @@
+# NIT Trichy Stores & Purchase Management System (PROJECT-NPFS)
+# Module-specific code ownership & mandatory Team Leader review
+
+# Global default: Team Leader review required
+* @lakshmananperiyasamy72
+
+# DevOps, CI/CD, Migrations, Core Security & Governance
+/.github/ @lakshmananperiyasamy72
+/scripts/ @lakshmananperiyasamy72
+/docs/ @lakshmananperiyasamy72
+/.coderabbit.yaml @lakshmananperiyasamy72
+/sonar-project.properties @lakshmananperiyasamy72
+/docker-compose*.yml @lakshmananperiyasamy72
+/backend/alembic/ @lakshmananperiyasamy72
+/backend/app/core/ @lakshmananperiyasamy72
+/backend/seed.py @lakshmananperiyasamy72
+
+# Developer 1: Budget Allocation, Reallocation, AA, Supporting Approvals, Institutional Rules
+/backend/app/models/budget.py @ramanan-sethuraman @lakshmananperiyasamy72
+/backend/app/models/administrative_approval.py @ramanan-sethuraman @lakshmananperiyasamy72
+/backend/app/models/supporting_approval.py @ramanan-sethuraman @lakshmananperiyasamy72
+/backend/app/routers/admin.py @ramanan-sethuraman @lakshmananperiyasamy72
+/backend/app/routers/budget.py @ramanan-sethuraman @lakshmananperiyasamy72
+/backend/app/routers/administrative_approval.py @ramanan-sethuraman @lakshmananperiyasamy72
+/backend/app/routers/supporting_approvals.py @ramanan-sethuraman @lakshmananperiyasamy72
+/backend/app/services/institutional_rules.py @ramanan-sethuraman @lakshmananperiyasamy72
+/backend/app/services/fund_ownership.py @ramanan-sethuraman @lakshmananperiyasamy72
+/backend/app/services/authority_assignment.py @ramanan-sethuraman @lakshmananperiyasamy72
+/backend/app/services/reallocation_service.py @ramanan-sethuraman @lakshmananperiyasamy72
+/frontend/src/pages/admin/Budget* @ramanan-sethuraman @lakshmananperiyasamy72
+/frontend/src/pages/AdministrativeApproval* @ramanan-sethuraman @lakshmananperiyasamy72
+/frontend/src/pages/SupportingApproval* @ramanan-sethuraman @lakshmananperiyasamy72
+
+# Developer 2: Purchase Indent, Stores Received Orders, Tendering, TE, FS, PO, GRN, Assets & Bill Passing
+/backend/app/models/purchase_request.py @rahulyadav54 @lakshmananperiyasamy72
+/backend/app/models/post_tender.py @rahulyadav54 @lakshmananperiyasamy72
+/backend/app/models/inventory.py @rahulyadav54 @lakshmananperiyasamy72
+/backend/app/models/asset.py @rahulyadav54 @lakshmananperiyasamy72
+/backend/app/routers/purchase_requests.py @rahulyadav54 @lakshmananperiyasamy72
+/backend/app/routers/post_tender.py @rahulyadav54 @lakshmananperiyasamy72
+/backend/app/routers/inventory.py @rahulyadav54 @lakshmananperiyasamy72
+/backend/app/routers/assets.py @rahulyadav54 @lakshmananperiyasamy72
+/backend/app/services/flow_engine.py @rahulyadav54 @lakshmananperiyasamy72
+/frontend/src/pages/PR* @rahulyadav54 @lakshmananperiyasamy72
+/frontend/src/pages/PostTender* @rahulyadav54 @lakshmananperiyasamy72
+/frontend/src/pages/Inventory* @rahulyadav54 @lakshmananperiyasamy72
+/frontend/src/pages/Delivery* @rahulyadav54 @lakshmananperiyasamy72
+/frontend/src/pages/Asset* @rahulyadav54 @lakshmananperiyasamy72

@@ -1,0 +1,72 @@
+name: Security Issue
+description: Track an authentication, authorization, secret-handling, or SonarQube security finding.
+title: "[SECURITY] "
+labels: ["priority:p0-critical", "module:devops-security", "status:todo"]
+body:
+  - type: dropdown
+    id: module
+    attributes:
+      label: Module
+      options:
+        - Authentication & JWT/Cookies
+        - Role & Record-Level Authorization
+        - File Upload / PDF / Storage Security
+        - CI / Secrets / Docker Security
+        - SonarQube Vulnerability / Hotspot
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Vulnerability / Exposure Description (Do NOT paste secrets or PII)
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Hardened Behavior
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance Criteria
+      value: |
+        - [ ] Unauthorized access returns 401/403
+        - [ ] SonarQube critical/blocker security findings = 0
+        - [ ] Regression test added
+    validations:
+      required: true
+  - type: dropdown
+    id: developer
+    attributes:
+      label: Assigned Developer
+      options:
+        - lakshmananperiyasamy72
+        - ramanan-sethuraman
+        - rahulyadav54
+    validations:
+      required: true
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Priority
+      options:
+        - priority:p0-critical
+        - priority:p1-high
+    validations:
+      required: true
+  - type: textarea
+    id: testing
+    attributes:
+      label: Testing Requirements
+    validations:
+      required: true
+  - type: input
+    id: dependencies
+    attributes:
+      label: Dependencies
+  - type: input
+    id: policy_ref
+    attributes:
+      label: Institutional Policy Reference

@@ -1,0 +1,45 @@
+language: en-US
+early_access: false
+reviews:
+  profile: assertive
+  request_changes_workflow: true
+  high_level_summary: true
+  poem: false
+  review_status: true
+  collapse_walkthrough: false
+  path_filters:
+    - "!**/node_modules/**"
+    - "!**/dist/**"
+    - "!**/storage/**"
+    - "!**/backups/**"
+    - "!**/Data_Of_Users/**"
+    - "!**/test-results/**"
+    - "!**/playwright-report/**"
+    - "!**/*.pdf"
+    - "!**/*.png"
+    - "!**/*.jpg"
+    - "!**/.env*"
+  path_instructions:
+    - path: "backend/**/*.py"
+      instructions: |
+        Review Python FastAPI, SQLAlchemy async, and Alembic code against NIT Trichy NPFS rules:
+        1. Preserve all existing signed records, frozen signatures, and approval history.
+        2. Enforce record-level access permissions (department, section, assigned DA, assigned authority, current step).
+        3. Preserve budget commitments and available balances; never allow double commitment or silent negative balance.
+        4. Prevent unauthorized approval actions or step skipping; verify current workflow step and assigned_authority_id.
+        5. Prevent duplicate budget file numbers during concurrent allocation (require advisory lock / uniqueness).
+        6. Prevent duplicate Alembic revision IDs or multiple heads.
+        7. Prevent incorrect academic vs administrative section routing; keep source of fund code separate from approval authority and purchase classification.
+        8. Never hardcode user emails, passwords, tokens, or real procurement records.
+        9. Respect institutional Forms1.zip rules and thresholds.
+    - path: "backend/alembic/versions/*.py"
+      instructions: |
+        Verify single-head continuity (`down_revision`), unique revision ID, idempotent DDL guards, and zero destructive edits to signed procurement tables.
+    - path: "frontend/src/**/*.{ts,tsx}"
+      instructions: |
+        Review React + TypeScript + Vite code for type safety, React Query cache invalidation, strict role/step UI gating matching backend permissions, proper error handling, and clean state restoration on drafts.
+    - path: "{backend/tests,e2e}/**/*.py"
+      instructions: |
+        Verify synthetic test data only, no weakened assertions, clean teardown, and negative authorization checks (401/403).
+chat:
+  auto_reply: true

@@ -1,0 +1,30 @@
+name: NPFS Project Status & Notifications
+
+on:
+  issues:
+    types: [opened, assigned, labeled]
+  pull_request:
+    types: [opened, reopened, ready_for_review, synchronize, closed]
+  workflow_run:
+    workflows: ["NPFS CI"]
+    types: [requested, completed]
+
+permissions:
+  issues: write
+  pull-requests: write
+  contents: read
+
+jobs:
+  sync-status:
+    name: Sync Issue/PR Status & Failure Notifications
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run status & notification sync
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PROJECT_PAT: ${{ secrets.PROJECT_PAT }}
+        run: python scripts/devops/sync_project_status.py
