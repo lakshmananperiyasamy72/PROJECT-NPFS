@@ -214,7 +214,7 @@ jobs:
           pip install -q pytest==8.3.5 pytest-playwright==0.6.2 playwright==1.49.1
           playwright install chromium
           mkdir -p test-results/playwright
-          PYTHONPATH=. python -m pytest -c e2e/pytest.ini -m smoke --junitxml=test-results/playwright/junit-playwright-smoke.xml
+          PYTHONPATH=. python -m pytest -c e2e/pytest.ini --rootdir=. e2e/tests -m smoke --junitxml=test-results/playwright/junit-playwright-smoke.xml
 
       - name: Upload Playwright smoke artifacts
         if: always()
@@ -276,7 +276,7 @@ jobs:
           playwright install chromium
           MARKER="${{ inputs.milestone || 'regression' }}"
           if [ "$MARKER" = "all" ]; then MARKER="regression"; fi
-          PYTHONPATH=. python -m pytest -c e2e/pytest.ini -m "$MARKER" --junitxml=test-results/playwright/junit-playwright-regression.xml
+          PYTHONPATH=. python -m pytest -c e2e/pytest.ini --rootdir=. e2e/tests -m "$MARKER" --junitxml=test-results/playwright/junit-playwright-regression.xml
 
       - name: Upload Playwright regression artifacts
         if: always()
