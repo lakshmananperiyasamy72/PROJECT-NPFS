@@ -105,8 +105,9 @@ jobs:
               alembic upgrade head
               pip install --no-cache-dir -q pytest==8.3.5 pytest-asyncio==0.26.0 pytest-cov==6.0.0 coverage==7.6.9
               set +e
-              pytest -v --tb=short --junitxml=/app/reports/junit-backend.xml --cov=app --cov-report=xml:/app/reports/coverage.xml --cov-report=term-missing 2>&1 | tee /app/reports/pytest.log
+              pytest -v --tb=short --junitxml=/app/reports/junit-backend.xml --cov=app --cov-report=xml:/app/reports/coverage.xml --cov-report=term-missing > /app/reports/pytest.log 2>&1
               rc=$?
+              cat /app/reports/pytest.log
               if [ "$rc" -ne 0 ]; then
                 echo "=== Pytest failures ==="
                 grep -E "^(FAILED|ERROR) " /app/reports/pytest.log | head -n 15 | while IFS= read -r line; do
@@ -272,11 +273,16 @@ jobs:
           cd frontend && npm ci
           nohup npx vite --host 0.0.0.0 --port 5174 >/tmp/vite.log 2>&1 &
           for i in $(seq 1 30); do curl -fsS http://localhost:8000/health && curl -fsS http://localhost:5174 >/dev/null && break; sleep 2; done
+          cd "${{ github.workspace }}"
           pip install -q pytest==8.3.5 pytest-playwright==0.6.2 playwright==1.49.1
           playwright install chromium
-          MARKER="${{ inputs.milestone || 'regression' }}"
-          if [ "$MARKER" = "all" ]; then MARKER="regression"; fi
-          PYTHONPATH=. python -m pytest -c e2e/pytest.ini --rootdir=. e2e/tests -m "$MARKER" --junitxml=test-results/playwright/junit-playwright-regression.xml
+          mkdir -p test-results/playwright
+          MARKER="${{ inputs.milestone || 'all' }}"
+          if [ "$MARKER" = "all" ]; then
+            PYTHONPATH=. python -m pytest -c e2e/pytest.ini --rootdir=. e2e/tests --junitxml=test-results/playwright/junit-playwright-regression.xml
+          else
+            PYTHONPATH=. python -m pytest -c e2e/pytest.ini --rootdir=. e2e/tests -m "$MARKER" --junitxml=test-results/playwright/junit-playwright-regression.xml
+          fi
 
       - name: Upload Playwright regression artifacts
         if: always()

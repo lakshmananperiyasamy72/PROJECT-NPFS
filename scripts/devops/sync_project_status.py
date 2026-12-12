@@ -1,4 +1,4 @@
-"""Sync GitHub Issue/PR status labels, Project v2 fields (when PROJECT_PAT is set), and deduplicated failure alerts."""
+"""Sync GitHub Issue/PR status labels, Projects v2 Status field (when PROJECT_PAT is set), and deduplicated failure alerts."""
 from __future__ import annotations
 
 import json
@@ -11,6 +11,7 @@ from typing import Any
 OWNER = os.getenv("GITHUB_OWNER", "lakshmananperiyasamy72")
 REPO = os.getenv("GITHUB_REPO", "PROJECT-NPFS")
 API_BASE = f"https://api.github.com/repos/{OWNER}/{REPO}"
+PROJECT_TITLE = os.getenv("NPFS_PROJECT_TITLE", "NPFS - Development and QA Management")
 STATUS_LABELS = {
     "status:backlog",
     "status:todo",
@@ -20,6 +21,16 @@ STATUS_LABELS = {
     "status:blocked",
     "status:ready-to-merge",
     "status:done",
+}
+LABEL_TO_PROJECT_STATUS = {
+    "status:backlog": "Backlog",
+    "status:todo": "To Do",
+    "status:in-progress": "In Progress",
+    "status:code-review": "Code Review",
+    "status:testing": "Testing",
+    "status:blocked": "Blocked",
+    "status:ready-to-merge": "Ready to Merge",
+    "status:done": "Done",
 }
 
 
@@ -40,7 +51,77 @@ def _api(method: str, url: str, token: str, payload: Any = None) -> Any:
         return json.loads(raw) if raw else {}
 
 
-def _set_status_label(issue_num: int, new_status: str, token: str) -> None:
+def _graphql(query: str, variables: dict[str, Any], token: str) -> dict[str, Any]:
+    res = _api("POST", "https://api.github.com/graphql", token, {"query": query, "variables": variables})
+    if "errors" in res:
+        raise RuntimeError(f"GraphQL error: {res['errors']}")
+    return res["data"]
+
+
+def _sync_project_v2_status(content_node_id: str, target_status_label: str, project_pat: str) -> None:
+    """Update the actual GitHub Projects v2 Status single-select field via GraphQL."""
+    target_name = LABEL_TO_PROJECT_STATUS.get(target_status_label)
+    if not target_name:
+        return
+    q = """
+    query($owner: String!) {
+      user(login: $owner) {
+        projectsV2(first: 20) {
+          nodes {
+            id
+            title
+            fields(first: 20) {
+              nodes {
+                ... on ProjectV2SingleSelectField {
+                  id
+                  name
+                  options { id name }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    """
+    data = _graphql(q, {"owner": OWNER}, project_pat)
+    projects = data["user"]["projectsV2"]["nodes"]
+    proj = next((p for p in projects if p["title"] == PROJECT_TITLE), None)
+    if not proj:
+        print(f"Project '{PROJECT_TITLE}' not found; skipping Projects v2 field update.")
+        return
+    status_field = next((f for f in proj["fields"]["nodes"] if f.get("name") == "Status"), None)
+    if not status_field:
+        print("Status field not found on Project v2.")
+        return
+    option = next((o for o in status_field.get("options", []) if o["name"].lower() == target_name.lower()), None)
+    if not option:
+        print(f"Status option '{target_name}' not found on Project v2.")
+        return
+
+    add_mut = """
+    mutation($projectId: ID!, $contentId: ID!) {
+      addProjectV2ItemById(input: {projectId: $projectId, contentId: $contentId}) {
+        item { id }
+      }
+    }
+    """
+    item_id = _graphql(add_mut, {"projectId": proj["id"], "contentId": content_node_id}, project_pat)["addProjectV2ItemById"]["item"]["id"]
+
+    upd_mut = """
+    mutation($projectId: ID!, $itemId: ID!, $fieldId: ID!, $optionId: String!) {
+      updateProjectV2ItemFieldValue(
+        input: {projectId: $projectId, itemId: $itemId, fieldId: $fieldId, value: {singleSelectOptionId: $optionId}}
+      ) {
+        projectV2Item { id }
+      }
+    }
+    """
+    _graphql(upd_mut, {"projectId": proj["id"], "itemId": item_id, "fieldId": status_field["id"], "optionId": option["id"]}, project_pat)
+    print(f"Updated Project v2 item {item_id} Status -> '{target_name}'")
+
+
+def _set_status_label(issue_num: int, new_status: str, token: str, project_pat: str = "") -> None:
     issue = _api("GET", f"{API_BASE}/issues/{issue_num}", token)
     current = {lbl["name"] for lbl in issue.get("labels", [])}
     if "policy-confirmation" in current:
@@ -48,6 +129,8 @@ def _set_status_label(issue_num: int, new_status: str, token: str) -> None:
     updated = sorted((current - STATUS_LABELS) | {new_status})
     if updated != sorted(current):
         _api("PUT", f"{API_BASE}/issues/{issue_num}/labels", token, {"labels": updated})
+    if project_pat and issue.get("node_id"):
+        _sync_project_v2_status(issue["node_id"], new_status, project_pat)
 
 
 def _linked_issues_from_pr(pr: dict) -> list[int]:
@@ -64,6 +147,7 @@ def _comment_once(issue_or_pr_num: int, marker: str, body: str, token: str) -> N
 
 def main() -> None:
     token = os.environ["GITHUB_TOKEN"]
+    project_pat = os.getenv("PROJECT_PAT", "").strip()
     event_name = os.getenv("GITHUB_EVENT_NAME", "")
     event_path = os.getenv("GITHUB_EVENT_PATH", "")
     if not event_path or not os.path.exists(event_path):
@@ -76,7 +160,7 @@ def main() -> None:
     if event_name == "issues":
         issue = event["issue"]
         if issue.get("assignees") and event.get("action") in {"assigned", "opened"}:
-            _set_status_label(issue["number"], "status:todo", token)
+            _set_status_label(issue["number"], "status:todo", token, project_pat)
     elif event_name in {"pull_request", "pull_request_target"}:
         pr = event["pull_request"]
         action = event.get("action")
@@ -84,7 +168,9 @@ def main() -> None:
         if action in {"opened", "reopened", "ready_for_review", "synchronize"}:
             target_status = "status:in-progress" if pr.get("draft") else "status:code-review"
             for num in linked:
-                _set_status_label(num, target_status, token)
+                _set_status_label(num, target_status, token, project_pat)
+            if project_pat and pr.get("node_id"):
+                _sync_project_v2_status(pr["node_id"], target_status, project_pat)
             if pr.get("mergeable_state") == "dirty":
                 author = pr["user"]["login"]
                 _comment_once(
@@ -95,13 +181,16 @@ def main() -> None:
                 )
         elif action == "closed" and pr.get("merged"):
             for num in linked:
-                _set_status_label(num, "status:done", token)
+                _set_status_label(num, "status:done", token, project_pat)
+            if project_pat and pr.get("node_id"):
+                _sync_project_v2_status(pr["node_id"], "status:done", project_pat)
     elif event_name == "workflow_run":
         run = event["workflow_run"]
         if event.get("action") == "requested":
             for pr in run.get("pull_requests", []):
-                for num in _linked_issues_from_pr(_api("GET", f"{API_BASE}/pulls/{pr['number']}", token)):
-                    _set_status_label(num, "status:testing", token)
+                pr_full = _api("GET", f"{API_BASE}/pulls/{pr['number']}", token)
+                for num in _linked_issues_from_pr(pr_full):
+                    _set_status_label(num, "status:testing", token, project_pat)
         elif event.get("action") == "completed":
             conclusion = run.get("conclusion")
             for pr_ref in run.get("pull_requests", []):
@@ -112,10 +201,10 @@ def main() -> None:
                     approved = any(r.get("state") == "APPROVED" and r["user"]["login"] == "lakshmananperiyasamy72" for r in reviews)
                     next_status = "status:ready-to-merge" if approved else "status:code-review"
                     for num in linked:
-                        _set_status_label(num, next_status, token)
+                        _set_status_label(num, next_status, token, project_pat)
                 elif conclusion in {"failure", "timed_out"}:
                     for num in linked:
-                        _set_status_label(num, "status:blocked", token)
+                        _set_status_label(num, "status:blocked", token, project_pat)
                     author = pr["user"]["login"]
                     _comment_once(
                         pr["number"],
@@ -124,8 +213,8 @@ def main() -> None:
                         token,
                     )
 
-    if not os.getenv("PROJECT_PAT"):
-        print("Notice: PROJECT_PAT secret not configured; label/notification sync completed. Project v2 GraphQL sync awaits owner PROJECT_PAT with project scope.")
+    if not project_pat:
+        print("Notice: PROJECT_PAT secret not configured; label/notification sync completed. Project v2 GraphQL Status sync awaits owner PROJECT_PAT with project scope.")
 
 
 if __name__ == "__main__":
