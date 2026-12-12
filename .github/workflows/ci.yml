@@ -7,7 +7,32 @@ on:
   push:
     branches:
       - main
+  schedule:
+    # Nightly comprehensive Playwright regression at 2:00 AM IST (20:30 UTC)
+    - cron: "30 20 * * *"
   workflow_dispatch:
+    inputs:
+      suite:
+        description: "Test suite to run"
+        required: true
+        default: "smoke"
+        type: choice
+        options:
+          - smoke
+          - regression
+          - release-candidate
+      milestone:
+        description: "Playwright milestone filter (for regression/milestone runs)"
+        required: true
+        default: "all"
+        type: choice
+        options:
+          - all
+          - m1
+          - m2
+          - m3
+          - m4
+          - m5
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -17,8 +42,28 @@ permissions:
   contents: read
 
 jobs:
+  migration-check:
+    name: Alembic Migration Graph Validation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Validate Alembic graph (single head, no duplicates/cycles/missing parents)
+        run: |
+          pip install --no-cache-dir -q alembic==1.13.3 sqlalchemy==2.0.35
+          python scripts/devops/check_alembic_graph.py
+
   backend:
     name: Backend Tests & Migrations
+    needs: [migration-check]
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -42,9 +87,11 @@ jobs:
       - name: Build backend CI image
         run: docker build -f backend/Dockerfile -t npfs-backend-ci ./backend
 
-      - name: Bootstrap synthetic test DB, verify Alembic migrations, and run pytest
+      - name: Bootstrap synthetic test DB, verify Alembic migrations, and run pytest with coverage
         run: |
+          mkdir -p "${{ github.workspace }}/backend/reports"
           docker run --rm --network host \
+            -v "${{ github.workspace }}/backend/reports:/app/reports" \
             -e DATABASE_URL=postgresql+asyncpg://postgres:ci_test_password@localhost:5432/nitinventory_test \
             -e TEST_DATABASE_URL=postgresql+asyncpg://postgres:ci_test_password@localhost:5432/nitinventory_test \
             -e JWT_SECRET=ci-ephemeral-jwt-secret-not-for-production \
@@ -58,18 +105,26 @@ jobs:
               alembic current
               python seed.py
               alembic upgrade head
-              pip install --no-cache-dir -q pytest pytest-asyncio
+              pip install --no-cache-dir -q pytest==8.3.5 pytest-asyncio==0.26.0 pytest-cov==6.0.0 coverage==7.6.9
               set +e
-              pytest -v --tb=short 2>&1 | tee /tmp/pytest.log
+              pytest -v --tb=short --junitxml=/app/reports/junit-backend.xml --cov=app --cov-report=xml:/app/reports/coverage.xml --cov-report=term-missing 2>&1 | tee /app/reports/pytest.log
               rc=$?
               if [ "$rc" -ne 0 ]; then
                 echo "=== Pytest failures ==="
-                grep -E "^(FAILED|ERROR) " /tmp/pytest.log | head -n 10 | while IFS= read -r line; do
+                grep -E "^(FAILED|ERROR) " /app/reports/pytest.log | head -n 15 | while IFS= read -r line; do
                   echo "::error title=PytestFailure::$line"
                 done
               fi
               exit "$rc"
             '
+
+      - name: Upload backend JUnit & coverage reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-reports
+          path: backend/reports/
+          retention-days: 14
 
   frontend:
     name: Frontend Lockfile Install & Build
@@ -105,3 +160,167 @@ jobs:
         run: |
           docker build -f backend/Dockerfile ./backend
           docker build -f frontend/Dockerfile ./frontend
+
+  playwright-smoke:
+    name: Playwright Smoke Tests
+    needs: [migration-check, frontend]
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_test_password
+          POSTGRES_DB: nitinventory_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12 & Node 20
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.txt
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build backend & start ephemeral stack
+        run: |
+          docker build -f backend/Dockerfile -t npfs-backend-e2e ./backend
+          docker run -d --name npfs-e2e-api --network host \
+            -e DATABASE_URL=postgresql+asyncpg://postgres:ci_test_password@localhost:5432/nitinventory_e2e \
+            -e JWT_SECRET=ci-ephemeral-jwt-secret-not-for-production \
+            -e STORAGE_PATH=/tmp/npfs_e2e_storage \
+            -e FRONTEND_URL=http://localhost:5174 \
+            -e RESET_DEMO_DATA=false \
+            npfs-backend-e2e sh -c 'mkdir -p /tmp/npfs_e2e_storage && python seed.py && alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000'
+          cd frontend && npm ci && npm run build
+          nohup npx vite preview --host 0.0.0.0 --port 5174 >/tmp/vite.log 2>&1 &
+          for i in $(seq 1 30); do curl -fsS http://localhost:8000/health && curl -fsS http://localhost:5174 >/dev/null && break; sleep 2; done
+
+      - name: Install Playwright & run smoke suite
+        run: |
+          pip install --no-cache-dir -q pytest==8.3.5 pytest-playwright==0.6.2 playwright==1.49.1
+          playwright install chromium
+          mkdir -p test-results/playwright
+          pytest -c e2e/pytest.ini -m smoke --junitxml=test-results/playwright/junit-playwright-smoke.xml
+
+      - name: Upload Playwright smoke artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-smoke-results
+          path: test-results/playwright/
+          retention-days: 14
+
+  playwright-regression:
+    name: Playwright Milestone / Nightly Regression
+    needs: [migration-check, frontend]
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.suite != 'smoke')
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_test_password
+          POSTGRES_DB: nitinventory_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.txt
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Start ephemeral NPFS stack & run Playwright regression
+        run: |
+          docker build -f backend/Dockerfile -t npfs-backend-e2e ./backend
+          docker run -d --name npfs-e2e-api --network host \
+            -e DATABASE_URL=postgresql+asyncpg://postgres:ci_test_password@localhost:5432/nitinventory_e2e \
+            -e JWT_SECRET=ci-ephemeral-jwt-secret-not-for-production \
+            -e STORAGE_PATH=/tmp/npfs_e2e_storage \
+            -e FRONTEND_URL=http://localhost:5174 \
+            -e RESET_DEMO_DATA=false \
+            npfs-backend-e2e sh -c 'mkdir -p /tmp/npfs_e2e_storage && python seed.py && alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000'
+          cd frontend && npm ci && npm run build
+          nohup npx vite preview --host 0.0.0.0 --port 5174 >/tmp/vite.log 2>&1 &
+          for i in $(seq 1 30); do curl -fsS http://localhost:8000/health && curl -fsS http://localhost:5174 >/dev/null && break; sleep 2; done
+          pip install --no-cache-dir -q pytest==8.3.5 pytest-playwright==0.6.2 playwright==1.49.1
+          playwright install chromium
+          MARKER="${{ inputs.milestone || 'regression' }}"
+          if [ "$MARKER" = "all" ]; then MARKER="regression"; fi
+          pytest -c e2e/pytest.ini -m "$MARKER" --junitxml=test-results/playwright/junit-playwright-regression.xml
+
+      - name: Upload Playwright regression artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-regression-results
+          path: test-results/playwright/
+          retention-days: 14
+
+  sonarqube:
+    name: SonarQube Analysis & Quality Gate
+    needs: [backend, frontend]
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download backend coverage reports
+        uses: actions/download-artifact@v4
+        with:
+          name: backend-test-reports
+          path: backend/reports/
+
+      - name: Check SonarQube configuration
+        id: check_sonar
+        env:
+          HAS_SONAR_TOKEN: ${{ secrets.SONAR_TOKEN != '' }}
+        run: echo "enabled=${HAS_SONAR_TOKEN}" >> "$GITHUB_OUTPUT"
+
+      - name: Notice when SonarQube token is not yet configured
+        if: steps.check_sonar.outputs.enabled != 'true'
+        run: echo "::notice::SONAR_TOKEN GitHub Secret is not configured yet. Configure SONAR_TOKEN and SONAR_HOST_URL (or SonarCloud) to enforce Quality Gate in CI."
+
+      - name: Run SonarQube Scan
+        if: steps.check_sonar.outputs.enabled == 'true'
+        uses: SonarSource/sonarqube-scan-action@v4
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL || 'https://sonarcloud.io' }}
+        with:
+          args: >-
+            -Dsonar.qualitygate.wait=true

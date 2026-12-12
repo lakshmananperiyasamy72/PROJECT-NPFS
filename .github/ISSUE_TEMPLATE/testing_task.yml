@@ -1,0 +1,74 @@
+name: Testing Task
+description: Add or expand Pytest or Playwright QA coverage for a milestone.
+title: "[TEST] "
+labels: ["status:todo"]
+body:
+  - type: dropdown
+    id: module
+    attributes:
+      label: Module
+      options:
+        - M1 Budget to Administrative Approval
+        - M2 Purchase Indent to Tendering
+        - M3 Technical Evaluation to Financial Sanction
+        - M4 Purchase Order to Delivery & GRN
+        - M5 Asset Registration & Bill Passing
+        - M6 Security, Performance & CI
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Coverage Gap Description
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Test Scenarios & Assertions
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance Criteria
+      value: |
+        - [ ] Automated tests use synthetic data only
+        - [ ] Tests pass reliably in headless CI & sp_test
+    validations:
+      required: true
+  - type: dropdown
+    id: developer
+    attributes:
+      label: Assigned Developer
+      options:
+        - ramanan-sethuraman
+        - rahulyadav54
+        - lakshmananperiyasamy72
+    validations:
+      required: true
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Priority
+      options:
+        - priority:p0-critical
+        - priority:p1-high
+        - priority:p2-medium
+        - priority:p3-low
+    validations:
+      required: true
+  - type: textarea
+    id: testing
+    attributes:
+      label: Testing Requirements (Pytest / Playwright / Coverage)
+    validations:
+      required: true
+  - type: input
+    id: dependencies
+    attributes:
+      label: Dependencies
+  - type: input
+    id: policy_ref
+    attributes:
+      label: Institutional Policy Reference

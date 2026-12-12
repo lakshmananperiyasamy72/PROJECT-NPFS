@@ -1,0 +1,77 @@
+name: Bug Report
+description: Report a defect in NPFS backend, frontend, PDFs, or permissions.
+title: "[BUG] "
+labels: ["status:todo"]
+body:
+  - type: dropdown
+    id: module
+    attributes:
+      label: Module
+      options:
+        - Budget Allocation & Reallocation
+        - Administrative Approvals
+        - Supporting Approvals
+        - Purchase Indent & Stores Received Orders
+        - Tendering
+        - Technical Evaluation & Financial Sanction
+        - Purchase Order, Delivery & GRN
+        - Asset Registration & Bill Passing
+        - DevOps, Security & Performance
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Description & Steps to Reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Behavior
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance Criteria
+      value: |
+        - [ ] Root cause fixed without breaking existing workflows
+        - [ ] Regression pytest & Playwright checks added and passing
+    validations:
+      required: true
+  - type: dropdown
+    id: developer
+    attributes:
+      label: Assigned Developer
+      options:
+        - ramanan-sethuraman
+        - rahulyadav54
+        - lakshmananperiyasamy72
+    validations:
+      required: true
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Priority
+      options:
+        - priority:p0-critical
+        - priority:p1-high
+        - priority:p2-medium
+        - priority:p3-low
+    validations:
+      required: true
+  - type: textarea
+    id: testing
+    attributes:
+      label: Testing Requirements
+    validations:
+      required: true
+  - type: input
+    id: dependencies
+    attributes:
+      label: Dependencies
+  - type: input
+    id: policy_ref
+    attributes:
+      label: Institutional Policy Reference

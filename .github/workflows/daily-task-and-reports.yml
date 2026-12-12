@@ -1,0 +1,57 @@
+name: NPFS Daily Task Assignment & Status Reports
+
+on:
+  schedule:
+    # 9:00 AM IST = 03:30 UTC (Mon-Sat)
+    - cron: "30 3 * * 1-6"
+    # 5:30 PM IST = 12:00 UTC (Mon-Sat)
+    - cron: "0 12 * * 1-6"
+    # Weekly Report: Friday 5:30 PM IST = 12:00 UTC
+    - cron: "0 12 * * 5"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Report / automation mode"
+        required: true
+        default: "daily-report"
+        type: choice
+        options:
+          - daily-allocate
+          - daily-report
+          - weekly-report
+
+permissions:
+  issues: write
+  pull-requests: read
+  contents: read
+
+jobs:
+  daily-and-weekly-automation:
+    name: Daily Task Allocation & Progress Reports
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run 9:00 AM IST Daily Task Allocation
+        if: github.event.schedule == '30 3 * * 1-6' || inputs.mode == 'daily-allocate'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PUBLISH_TO_GITHUB: "true"
+        run: python scripts/devops/daily_task_allocator.py
+
+      - name: Generate 5:30 PM IST Daily Progress Report
+        if: github.event.schedule == '0 12 * * 1-6' || inputs.mode == 'daily-report'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPORT_MODE: "daily"
+          PUBLISH_TO_GITHUB: "true"
+        run: python scripts/devops/generate_status_report.py
+
+      - name: Generate Friday 5:30 PM IST Weekly Progress Report
+        if: github.event.schedule == '0 12 * * 5' || inputs.mode == 'weekly-report'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPORT_MODE: "weekly"
+          PUBLISH_TO_GITHUB: "true"
+        run: python scripts/devops/generate_status_report.py

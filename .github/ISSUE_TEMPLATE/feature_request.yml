@@ -1,0 +1,82 @@
+name: Feature Request
+description: Propose a new approved NPFS feature or enhancement.
+title: "[FEATURE] "
+labels: ["status:backlog"]
+body:
+  - type: dropdown
+    id: module
+    attributes:
+      label: Module
+      options:
+        - Budget Allocation & Reallocation
+        - Administrative Approvals
+        - Supporting Approvals
+        - Purchase Indent & Stores Received Orders
+        - Tendering
+        - Technical Evaluation & Financial Sanction
+        - Purchase Order, Delivery & GRN
+        - Asset Registration & Bill Passing
+        - DevOps, Security & Performance
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Description
+      description: Describe the current gap or institutional requirement.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected Behavior
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance Criteria
+      value: |
+        - [ ] Backend API & role permissions implemented
+        - [ ] Frontend UI & validation implemented
+        - [ ] Existing signed records & balances preserved
+    validations:
+      required: true
+  - type: dropdown
+    id: developer
+    attributes:
+      label: Assigned Developer
+      options:
+        - ramanan-sethuraman
+        - rahulyadav54
+        - lakshmananperiyasamy72
+    validations:
+      required: true
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Priority
+      options:
+        - priority:p0-critical
+        - priority:p1-high
+        - priority:p2-medium
+        - priority:p3-low
+    validations:
+      required: true
+  - type: textarea
+    id: testing
+    attributes:
+      label: Testing Requirements
+      placeholder: Pytest cases, Playwright E2E flow, and sp_test verification steps.
+    validations:
+      required: true
+  - type: input
+    id: dependencies
+    attributes:
+      label: Dependencies
+      placeholder: Linked issues, PRs, or migrations.
+  - type: input
+    id: policy_ref
+    attributes:
+      label: Institutional Policy Reference
+      placeholder: Forms1.zip section / Sir confirmation reference (if applicable).
