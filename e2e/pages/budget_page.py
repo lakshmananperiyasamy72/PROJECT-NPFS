@@ -13,10 +13,10 @@ class BudgetPage:
         expect(self.page.get_by_text("Budget", exact=False).first).to_be_visible()
 
     def goto_create(self) -> None:
-        self.page.goto("/budget/new")
+        self.page.goto("/budget/create")
         self.page.wait_for_load_state("networkidle")
-        expect(self.page.locator("form")).to_be_visible()
+        expect(self.page.locator("form").first).to_be_visible(timeout=15000)
 
     def goto_reallocation(self) -> None:
-        self.page.goto("/budget/new?mode=reallocate")
+        self.page.goto("/budget/create?mode=reallocate")
         self.page.wait_for_load_state("networkidle")

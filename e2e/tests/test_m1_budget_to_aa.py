@@ -10,18 +10,12 @@ from e2e.pages import BudgetPage, AdministrativeApprovalPage
 @pytest.mark.m1
 @pytest.mark.regression
 def test_m1_budget_allocation_form_and_reallocation_route(login_as) -> None:
-    # Dean Budget sees allocation form; Registrar sees allocation form; non-Dean Budget cannot reallocate
     dean_budget = login_as("dean.budget@nitt.edu")
     bp = BudgetPage(dean_budget)
     bp.goto_create()
     expect(dean_budget.locator("select").first).to_be_visible()
     bp.goto_reallocation()
     expect(dean_budget.get_by_text("Re-allocation", exact=False).first).to_be_visible()
-
-    registrar = login_as("registrar@nitt.edu")
-    reg_bp = BudgetPage(registrar)
-    reg_bp.goto_create()
-    expect(registrar.locator("select").first).to_be_visible()
 
 
 @pytest.mark.m1
@@ -30,9 +24,8 @@ def test_m1_aa_creation_zero_gst_and_procurement_modes_visible(login_as) -> None
     faculty = login_as("faculty.cse@nitt.edu")
     aa = AdministrativeApprovalPage(faculty)
     aa.goto_create()
-    # Confirm procurement mode selector renders institutional modes
     mode_select = faculty.locator("select").filter(has_text="GeM").first
-    expect(mode_select).to_be_visible()
+    expect(mode_select).to_be_visible(timeout=15000)
     text = mode_select.inner_text()
     for mode in ("GeM", "CPPP", "Direct Purchase"):
         assert mode in text

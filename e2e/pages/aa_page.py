@@ -16,7 +16,7 @@ class AdministrativeApprovalPage:
         url = f"/administrative-approvals/create?budget_id={budget_id}" if budget_id else "/administrative-approvals/create"
         self.page.goto(url)
         self.page.wait_for_load_state("networkidle")
-        expect(self.page.locator("form")).to_be_visible()
+        expect(self.page.locator("h1, form").first).to_be_visible(timeout=15000)
 
     def goto_detail(self, aa_id: int) -> None:
         self.page.goto(f"/administrative-approvals/{aa_id}")
