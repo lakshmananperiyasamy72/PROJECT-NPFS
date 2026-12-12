@@ -63,10 +63,14 @@ def fund_sql_patterns(configured_names: list[str]) -> list[str]:
             patterns.append("CAPEX%")
         elif canonical == "revex":
             patterns.append("REVEX%")
+        elif canonical == "opex":
+            patterns.append("OPEX%")
+        elif canonical == "irg":
+            patterns.append("IRG%")
         elif canonical == "research":
-            patterns.append("R&C%")
+            patterns.extend(["R&C%", "SEED%", "PMRF%"])
         elif canonical == "student_welfare":
-            patterns.append("STUDENT-WELFARE%")
+            patterns.extend(["STUDENT%", "SW%"])
         elif canonical == "administrative":
             patterns.append("ADMINISTRATIVE%")
     return patterns
