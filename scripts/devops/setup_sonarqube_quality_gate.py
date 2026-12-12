@@ -42,12 +42,10 @@ def main() -> None:
     gates = _sonar_req("GET", "/api/qualitygates/list").get("qualitygates", [])
     existing = next((g for g in gates if g["name"] == GATE_NAME), None)
     if existing:
-        gate_id = existing["id"]
-        print(f"Found existing Quality Gate '{GATE_NAME}' (id={gate_id})")
+        print(f"Found existing Quality Gate '{GATE_NAME}' (id={existing.get('id')})")
     else:
         created = _sonar_req("POST", "/api/qualitygates/create", {"name": GATE_NAME})
-        gate_id = created["id"]
-        print(f"Created Quality Gate '{GATE_NAME}' (id={gate_id})")
+        print(f"Created Quality Gate '{created.get('name', GATE_NAME)}'")
 
     detail = _sonar_req("GET", "/api/qualitygates/show", {"name": GATE_NAME})
     current_metrics = {c["metric"]: c for c in detail.get("conditions", [])}
