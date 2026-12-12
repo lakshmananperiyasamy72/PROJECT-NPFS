@@ -18,28 +18,36 @@
 ## 2. Windows PowerShell QA Commands
 Run from `D:\Internship\NITT\New folder (2)\SP`:
 
+- **One-Time WSL QA Virtual Environment Setup** *(preserves `/opt/sp_venv312`)*:
+  ```powershell
+  wsl bash "/mnt/d/Internship/NITT/New folder (2)/SP/scripts/devops/setup_wsl_qa_venv.sh"
+  ```
+  Creates `/root/.venvs/npfs-qa/bin/python` with `backend/requirements.txt`, `backend/requirements-dev.txt` (`pytest-cov`, `pytest-playwright`, `playwright`), and Chromium + Linux browser deps.
+
 - **Check Alembic Migration Heads & Graph**:
   ```powershell
-  python scripts\devops\check_alembic_graph.py
+  wsl --cd "/mnt/d/Internship/NITT/New folder (2)/SP" /root/.venvs/npfs-qa/bin/python scripts/devops/check_alembic_graph.py
   ```
 - **Run Complete Local QA Pipeline**:
   ```powershell
+  .\scripts\local_qa.ps1 -Milestone all
+  # Or without live browser servers:
   .\scripts\local_qa.ps1 -Milestone all -SkipPlaywright
   ```
 - **Run Milestone-Specific Tests (`m1`..`m6`)**:
   ```powershell
-  .\scripts\local_qa.ps1 -Milestone m1 -SkipPlaywright
+  .\scripts\local_qa.ps1 -Milestone m1
   ```
 - **Run Backend Pytest Directly (WSL)**:
   ```powershell
-  wsl --cd "/mnt/d/Internship/NITT/New folder (2)/SP/backend" /opt/sp_venv312/bin/python -m pytest -v --tb=short --junitxml=reports/junit-backend.xml --cov=app --cov-report=xml:reports/coverage.xml
+  wsl --cd "/mnt/d/Internship/NITT/New folder (2)/SP/backend" /root/.venvs/npfs-qa/bin/python -m pytest -v --tb=short --junitxml=reports/junit-backend.xml --cov=app --cov-report=xml:reports/coverage.xml
   ```
 - **Run Playwright Smoke / Headed Debug**:
   ```powershell
   # Headless smoke
-  wsl --cd "/mnt/d/Internship/NITT/New folder (2)/SP" /opt/sp_venv312/bin/python -m pytest -c e2e/pytest.ini -m smoke
+  wsl --cd "/mnt/d/Internship/NITT/New folder (2)/SP" bash -c "PYTHONPATH=. /root/.venvs/npfs-qa/bin/python -m pytest -c e2e/pytest.ini --rootdir=. e2e/tests -m smoke"
   # Headed local debug
-  $env:PW_HEADED="1"; wsl --cd "/mnt/d/Internship/NITT/New folder (2)/SP" /opt/sp_venv312/bin/python -m pytest -c e2e/pytest.ini -m m1
+  wsl --cd "/mnt/d/Internship/NITT/New folder (2)/SP" bash -c "PW_HEADED=1 PYTHONPATH=. /root/.venvs/npfs-qa/bin/python -m pytest -c e2e/pytest.ini --rootdir=. e2e/tests -m m1"
   ```
 - **View Playwright Traces / Failure Artifacts**:
   ```powershell
