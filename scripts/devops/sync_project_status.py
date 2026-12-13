@@ -342,7 +342,7 @@ def main() -> None:
     elif event_name == "workflow_run":
         run = event["workflow_run"]
         run_sha = run.get("head_sha")
-        if event.get("action") == "requested":
+        if event.get("action") in {"requested", "in_progress"}:
             for pr_ref in run.get("pull_requests", []):
                 pr_full = api_json("GET", f"{API_BASE}/pulls/{pr_ref['number']}", token)
                 if pr_full.get("state") == "open" and pr_full.get("head", {}).get("sha") == run_sha:
@@ -356,8 +356,8 @@ def main() -> None:
                 pr = api_json("GET", f"{API_BASE}/pulls/{pr_ref['number']}", token)
                 if pr.get("state") != "open" or pr.get("head", {}).get("sha") != run_sha:
                     continue
-                _recompute_pr_readiness(pr, token, project_pat, ci_conclusion=conclusion)
-                if conclusion in {"failure", "timed_out"}:
+                _recompute_pr_readiness(pr, token, project_pat)
+                if conclusion in {"failure", "timed_out"} and _latest_ci_conclusion(run_sha, token) in {"failure", "timed_out"}:
                     author = pr["user"]["login"]
                     _comment_once(
                         pr["number"],

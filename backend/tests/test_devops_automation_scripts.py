@@ -223,3 +223,60 @@ def test_latest_ci_conclusion_keeps_running_run_in_testing():
     ]}
     with patch.object(sps, "api_json", return_value=runs):
         assert sps._latest_ci_conclusion("sha1", "tok") == "in_progress"
+
+
+def test_sonar_quality_gate_provisions_missing_and_preserves_existing(monkeypatch):
+    monkeypatch.setattr(ssqg, "SONAR_TOKEN", "tok")
+    monkeypatch.setattr(ssqg, "SONAR_HOST", "http://127.0.0.1:9000")
+    monkeypatch.setattr(ssqg, "ORGANIZATION", "")
+    monkeypatch.setattr(ssqg, "PROJECT_KEY", "PROJECT-NPFS")
+
+    for existing_components, expect_create in [([], True), ([{"key": "PROJECT-NPFS"}], False)]:
+        calls = []
+
+        def fake_req(method, path, params=None):
+            calls.append((method, path, params))
+            if path == "/api/qualitygates/list":
+                return {"qualitygates": [{"name": ssqg.GATE_NAME}]}
+            if path == "/api/qualitygates/show":
+                return {"conditions": []}
+            if path == "/api/projects/search":
+                return {"components": existing_components}
+            return {}
+
+        with patch.object(ssqg, "_sonar_req", side_effect=fake_req):
+            ssqg.main()
+        created = any(p == "/api/projects/create" for _, p, _ in calls)
+        assert created is expect_create
+
+
+def test_workflow_run_in_progress_and_delayed_completed_attempt(monkeypatch, tmp_path):
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "workflow_run")
+    monkeypatch.setenv("GITHUB_TOKEN", "tok")
+    monkeypatch.delenv("PROJECT_PAT", raising=False)
+    pr_obj = {"number": 21, "state": "open", "head": {"sha": "sha1"}, "body": "Refs #19", "node_id": "PR_1"}
+
+    for action in ("in_progress", "completed"):
+        ev_file = tmp_path / f"{action}.json"
+        ev_file.write_text(json.dumps({
+            "action": action,
+            "workflow_run": {
+                "name": "NPFS CI",
+                "head_sha": "sha1",
+                "conclusion": "success" if action == "completed" else None,
+                "pull_requests": [{"number": 21}],
+                "html_url": "https://example.invalid/run/1",
+            },
+        }), encoding="utf-8")
+        monkeypatch.setenv("GITHUB_EVENT_PATH", str(ev_file))
+
+        def fake_api(method, url, token, payload=None):
+            if url.endswith("/pulls/21"):
+                return pr_obj
+            if "/actions/runs?" in url:
+                return {"workflow_runs": [{"name": "NPFS CI", "status": "in_progress", "conclusion": None}]}
+            return {}
+
+        with patch.object(sps, "api_json", side_effect=fake_api), patch.object(sps, "_set_status_label") as set_lbl:
+            sps.main()
+        set_lbl.assert_called_with(19, "status:testing", "tok", "")

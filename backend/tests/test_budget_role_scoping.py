@@ -167,3 +167,57 @@ async def test_update_budget_checks_authority_fund_permission(db_session):
     finally:
         await db_session.delete(bm)
         await db_session.flush()
+
+
+@pytest.mark.asyncio
+async def test_delete_budget_cleans_attachment_and_enforces_scoping(db_session, tmp_path, monkeypatch):
+    import os
+    from fastapi import HTTPException
+    from app.core.config import settings
+    from app.routers.admin import delete_budget
+
+    db_session.commit = db_session.flush
+    monkeypatch.setattr(settings, "STORAGE_PATH", str(tmp_path))
+
+    faculty = (await db_session.execute(select(User).where(User.email == "faculty.cse@nitt.edu"))).scalar_one()
+    dean_rc = (await db_session.execute(select(User).where(User.email == "dean.rc@nitt.edu"))).scalar_one()
+    dean_sw = (await db_session.execute(select(User).where(User.email == "dean.sw@nitt.edu"))).scalar_one()
+    fy = (await db_session.execute(select(FinancialYear).where(FinancialYear.is_active == True).limit(1))).scalar_one()
+
+    att_dir = tmp_path / "budget_attachments"
+    att_dir.mkdir(parents=True, exist_ok=True)
+    att_file = att_dir / "test_cleanup.pdf"
+    att_file.write_bytes(b"%PDF-1.4\n%%EOF")
+
+    bm = BudgetMaster(
+        department_id=faculty.department_id,
+        financial_year_id=fy.id,
+        source_of_fund="STUDENT-WELFARE",
+        item_name="Delete Coverage Test SW",
+        category="equipment",
+        course_code="N/A",
+        unit_cost=10000.0,
+        quantity=1,
+        total_allocation=10000.0,
+        file_no="NITT/F.NO.9992/SW/2026-27/CSE",
+        attachment_path="budget_attachments/test_cleanup.pdf",
+        is_revision=False,
+    )
+    db_session.add(bm)
+    await db_session.flush()
+
+    with pytest.raises(HTTPException) as exc_fac:
+        await delete_budget(bm.id, db_session, user=faculty)
+    assert exc_fac.value.status_code == 403
+
+    with pytest.raises(HTTPException) as exc_404:
+        await delete_budget(99999999, db_session, user=dean_sw)
+    assert exc_404.value.status_code == 404
+
+    with pytest.raises(HTTPException) as exc_rc:
+        await delete_budget(bm.id, db_session, user=dean_rc)
+    assert exc_rc.value.status_code == 403
+
+    res = await delete_budget(bm.id, db_session, user=dean_sw)
+    assert res["id"] == bm.id
+    assert not os.path.exists(att_file)

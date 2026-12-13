@@ -9,7 +9,7 @@ on:
     types: [submitted, dismissed]
   workflow_run:
     workflows: ["NPFS CI"]
-    types: [requested, completed]
+    types: [requested, in_progress, completed]
   workflow_dispatch:
     inputs:
       issue_number:

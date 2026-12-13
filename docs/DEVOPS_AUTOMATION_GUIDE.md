@@ -46,16 +46,19 @@ Run from `D:\Internship\NITT\New folder (2)\SP`:
   ```powershell
   .\scripts\local_qa.ps1 -Milestone m1
   ```
-- **Run Backend Pytest Directly (WSL)**:
+- **Run Backend Pytest Directly (WSL, isolated QA DB)**:
   ```powershell
-  wsl --cd "/mnt/d/Internship/NITT/New folder (2)/SP/backend" bash -lc '$HOME/.venvs/npfs-qa/bin/python -m pytest -v --tb=short --junitxml=reports/junit-backend.xml --cov=app --cov-report=xml:reports/coverage.xml'
+  wsl --cd "/mnt/d/Internship/NITT/New folder (2)/SP/backend" bash -lc 'TEST_DATABASE_URL="postgresql+asyncpg://nitinventory:nitinventory_secret@127.0.0.1:5432/sp_test_qa_test" $HOME/.venvs/npfs-qa/bin/python -m pytest -v --tb=short --junitxml=reports/junit-backend.xml --cov=app --cov-report=xml:reports/coverage.xml'
   ```
-- **Run Playwright Smoke / Headed Debug**:
+- **Run Playwright Smoke / Headed Debug (against an isolated QA stack)**:
+  Start an isolated backend + frontend pointed at `sp_test_qa_test` and a disposable `STORAGE_PATH` (do not point browser tests at a shared/review instance):
   ```powershell
+  # Example: start isolated QA backend & frontend on dedicated ports (e.g. 18000 / 15173)
+  # Then pass NPFS_BASE_URL and NPFS_API_BASE_URL explicitly:
   # Headless smoke
-  wsl --cd "/mnt/d/Internship/NITT/New folder (2)/SP" bash -lc 'PYTHONPATH=. $HOME/.venvs/npfs-qa/bin/python -m pytest -c e2e/pytest.ini --rootdir=. e2e/tests -m smoke'
+  wsl --cd "/mnt/d/Internship/NITT/New folder (2)/SP" bash -lc 'NPFS_BASE_URL="http://localhost:15173" NPFS_API_BASE_URL="http://localhost:18000" PYTHONPATH=. $HOME/.venvs/npfs-qa/bin/python -m pytest -c e2e/pytest.ini --rootdir=. e2e/tests -m smoke'
   # Headed local debug
-  wsl --cd "/mnt/d/Internship/NITT/New folder (2)/SP" bash -lc 'PW_HEADED=1 PYTHONPATH=. $HOME/.venvs/npfs-qa/bin/python -m pytest -c e2e/pytest.ini --rootdir=. e2e/tests -m m1'
+  wsl --cd "/mnt/d/Internship/NITT/New folder (2)/SP" bash -lc 'PW_HEADED=1 NPFS_BASE_URL="http://localhost:15173" NPFS_API_BASE_URL="http://localhost:18000" PYTHONPATH=. $HOME/.venvs/npfs-qa/bin/python -m pytest -c e2e/pytest.ini --rootdir=. e2e/tests -m m1'
   ```
 - **View Playwright Traces / Failure Artifacts**:
   ```powershell

@@ -65,6 +65,11 @@ def main() -> None:
             _sonar_req("POST", "/api/qualitygates/create_condition", {**gate_ref, "metric": metric, "op": op, "error": error})
         print(f"Configured condition: {metric} {op} {error}")
 
+    existing_proj = _sonar_req("GET", "/api/projects/search", {"projects": PROJECT_KEY, **org_params})
+    if not existing_proj.get("components"):
+        _sonar_req("POST", "/api/projects/create", {"project": PROJECT_KEY, "name": PROJECT_KEY, **org_params})
+        print(f"Provisioned Sonar project '{PROJECT_KEY}'")
+
     select_ref = {"gateId": gate_id, **org_params} if (ORGANIZATION and gate_id) else {"gateName": GATE_NAME}
     _sonar_req("POST", "/api/qualitygates/select", {"projectKey": PROJECT_KEY, **select_ref})
     print(f"Bound '{GATE_NAME}' to project '{PROJECT_KEY}'")

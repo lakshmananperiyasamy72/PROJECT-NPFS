@@ -1916,6 +1916,49 @@ async def clear_all_budgets(db: AsyncSession = Depends(get_db), _=DeanBudgetDep)
     return {"message": f"Cleared {result.rowcount} unlinked budget files. Budgets in closed financial years and those linked to active Purchase Requests could not be deleted."}
 
 
+@router.delete("/budget/{b_id}")
+async def delete_budget(b_id: int, db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
+    """Delete a single unlinked budget allocation and its uploaded attachment."""
+    import os
+    from app.models.purchase_request import PurchaseRequestItem
+    from app.models.administrative_approval import AdministrativeApproval
+    from app.models.budget import BudgetReallocation
+    from app.core.config import settings as _settings
+
+    await db.refresh(user, ["role"])
+    group_key = user.role.group_key if user.role else None
+    if group_key not in ("dean_approver", "admin"):
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+
+    result = await db.execute(select(BudgetMaster).where(BudgetMaster.id == b_id))
+    b = result.scalar_one_or_none()
+    if not b:
+        raise HTTPException(status_code=404, detail="Budget not found")
+
+    if authority_key(user):
+        await require_fund_permission(db, user, b.source_of_fund, "can_allocate")
+
+    pr_link = await db.execute(select(PurchaseRequestItem.id).where(PurchaseRequestItem.budget_file_id == b_id).limit(1))
+    aa_link = await db.execute(select(AdministrativeApproval.id).where(AdministrativeApproval.budget_file_id == b_id).limit(1))
+    realloc_link = await db.execute(
+        select(BudgetReallocation.id).where(
+            (BudgetReallocation.original_budget_id == b_id) | (BudgetReallocation.reallocated_budget_id == b_id)
+        ).limit(1)
+    )
+    if pr_link.scalar_one_or_none() or aa_link.scalar_one_or_none() or realloc_link.scalar_one_or_none():
+        raise HTTPException(status_code=409, detail="Budget is linked to existing procurement records and cannot be deleted.")
+
+    if b.attachment_path:
+        storage_root = os.path.realpath(_settings.STORAGE_PATH)
+        candidate = os.path.realpath(os.path.join(storage_root, b.attachment_path))
+        if os.path.commonpath([storage_root, candidate]) == storage_root and os.path.isfile(candidate):
+            os.remove(candidate)
+
+    await db.delete(b)
+    await db.commit()
+    return {"message": "Budget deleted", "id": b_id}
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # PROCUREMENT METHODS
 # ─────────────────────────────────────────────────────────────────────────────
