@@ -11,6 +11,7 @@ from typing import Any
 OWNER = os.getenv("GITHUB_OWNER", "lakshmananperiyasamy72")
 REPO = os.getenv("GITHUB_REPO", "PROJECT-NPFS")
 API_BASE = f"https://api.github.com/repos/{OWNER}/{REPO}"
+PROJECT_NUMBER = int(os.getenv("NPFS_PROJECT_NUMBER", "1") or "1")
 PROJECT_TITLE = os.getenv("NPFS_PROJECT_TITLE", "NPFS - Development and QA Management")
 STATUS_LABELS = {
     "status:backlog",
@@ -64,19 +65,19 @@ def _sync_project_v2_status(content_node_id: str, target_status_label: str, proj
     if not target_name:
         return
     q = """
-    query($owner: String!) {
+    query($owner: String!, $number: Int!) {
       user(login: $owner) {
-        projectsV2(first: 20) {
-          nodes {
-            id
-            title
-            fields(first: 20) {
-              nodes {
-                ... on ProjectV2SingleSelectField {
-                  id
-                  name
-                  options { id name }
-                }
+        projectV2(number: $number) {
+          id
+          number
+          title
+          url
+          fields(first: 30) {
+            nodes {
+              ... on ProjectV2SingleSelectField {
+                id
+                name
+                options { id name }
               }
             }
           }
@@ -84,11 +85,10 @@ def _sync_project_v2_status(content_node_id: str, target_status_label: str, proj
       }
     }
     """
-    data = _graphql(q, {"owner": OWNER}, project_pat)
-    projects = data["user"]["projectsV2"]["nodes"]
-    proj = next((p for p in projects if p["title"] == PROJECT_TITLE), None)
+    data = _graphql(q, {"owner": OWNER, "number": PROJECT_NUMBER}, project_pat)
+    proj = (data.get("user") or {}).get("projectV2")
     if not proj:
-        print(f"Project '{PROJECT_TITLE}' not found; skipping Projects v2 field update.")
+        print(f"Project #{PROJECT_NUMBER} ('{PROJECT_TITLE}') not found for {OWNER}; skipping Projects v2 field update.")
         return
     status_field = next((f for f in proj["fields"]["nodes"] if f.get("name") == "Status"), None)
     if not status_field:
@@ -102,23 +102,44 @@ def _sync_project_v2_status(content_node_id: str, target_status_label: str, proj
     add_mut = """
     mutation($projectId: ID!, $contentId: ID!) {
       addProjectV2ItemById(input: {projectId: $projectId, contentId: $contentId}) {
-        item { id }
+        item {
+          id
+          databaseId
+          fieldValueByName(name: "Status") {
+            ... on ProjectV2ItemFieldSingleSelectValue {
+              name
+            }
+          }
+        }
       }
     }
     """
-    item_id = _graphql(add_mut, {"projectId": proj["id"], "contentId": content_node_id}, project_pat)["addProjectV2ItemById"]["item"]["id"]
+    item_node = _graphql(add_mut, {"projectId": proj["id"], "contentId": content_node_id}, project_pat)["addProjectV2ItemById"]["item"]
+    item_id = item_node["id"]
+    item_db_id = item_node.get("databaseId")
+    before_status = (item_node.get("fieldValueByName") or {}).get("name") or "<unset>"
 
     upd_mut = """
     mutation($projectId: ID!, $itemId: ID!, $fieldId: ID!, $optionId: String!) {
       updateProjectV2ItemFieldValue(
         input: {projectId: $projectId, itemId: $itemId, fieldId: $fieldId, value: {singleSelectOptionId: $optionId}}
       ) {
-        projectV2Item { id }
+        projectV2Item {
+          id
+          fieldValueByName(name: "Status") {
+            ... on ProjectV2ItemFieldSingleSelectValue {
+              name
+            }
+          }
+        }
       }
     }
     """
-    _graphql(upd_mut, {"projectId": proj["id"], "itemId": item_id, "fieldId": status_field["id"], "optionId": option["id"]}, project_pat)
-    print(f"Updated Project v2 item {item_id} Status -> '{target_name}'")
+    upd_res = _graphql(upd_mut, {"projectId": proj["id"], "itemId": item_id, "fieldId": status_field["id"], "optionId": option["id"]}, project_pat)
+    after_status = ((upd_res["updateProjectV2ItemFieldValue"]["projectV2Item"].get("fieldValueByName") or {}).get("name")) or target_name
+    item_url = f"{proj['url']}?pane=issue&itemId={item_db_id}" if item_db_id else proj["url"]
+    print(f"Project #{proj['number']} ({proj['title']}): {proj['url']}")
+    print(f"Board item {item_id} ({item_url}) Status: {before_status} -> {after_status}")
 
 
 def _set_status_label(issue_num: int, new_status: str, token: str, project_pat: str = "") -> None:
@@ -157,10 +178,20 @@ def main() -> None:
     with open(event_path, encoding="utf-8") as fh:
         event = json.load(fh)
 
-    if event_name == "issues":
+    if event_name == "workflow_dispatch":
+        issue_num_raw = os.getenv("INPUT_ISSUE_NUMBER", "").strip()
+        target_label = os.getenv("INPUT_STATUS_LABEL", "").strip() or "status:testing"
+        if issue_num_raw.isdigit() and target_label in STATUS_LABELS:
+            _set_status_label(int(issue_num_raw), target_label, token, project_pat)
+    elif event_name == "issues":
         issue = event["issue"]
-        if issue.get("assignees") and event.get("action") in {"assigned", "opened"}:
+        action = event.get("action")
+        if issue.get("assignees") and action in {"assigned", "opened"}:
             _set_status_label(issue["number"], "status:todo", token, project_pat)
+        elif action == "labeled":
+            added_label = (event.get("label") or {}).get("name", "")
+            if added_label in STATUS_LABELS:
+                _set_status_label(issue["number"], added_label, token, project_pat)
     elif event_name in {"pull_request", "pull_request_target"}:
         pr = event["pull_request"]
         action = event.get("action")

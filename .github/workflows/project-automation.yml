@@ -8,6 +8,17 @@ on:
   workflow_run:
     workflows: ["NPFS CI"]
     types: [requested, completed]
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: "Issue number to sync to GitHub Projects v2"
+        required: true
+        type: string
+      status_label:
+        description: "Target status label (e.g. status:todo, status:in-progress, status:code-review, status:testing)"
+        required: false
+        default: "status:testing"
+        type: string
 
 permissions:
   issues: write
@@ -27,4 +38,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PROJECT_PAT: ${{ secrets.PROJECT_PAT }}
+          GITHUB_OWNER: ${{ vars.NPFS_PROJECT_OWNER || github.repository_owner }}
+          NPFS_PROJECT_NUMBER: ${{ vars.NPFS_PROJECT_NUMBER || '1' }}
+          NPFS_PROJECT_TITLE: ${{ vars.NPFS_PROJECT_TITLE || 'NPFS - Development and QA Management' }}
+          INPUT_ISSUE_NUMBER: ${{ inputs.issue_number }}
+          INPUT_STATUS_LABEL: ${{ inputs.status_label }}
         run: python scripts/devops/sync_project_status.py
