@@ -6,10 +6,14 @@ import sys
 from pathlib import Path
 from unittest.mock import patch
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DEVOPS_DIR = str(REPO_ROOT / "scripts" / "devops")
-if DEVOPS_DIR not in sys.path:
-    sys.path.insert(0, DEVOPS_DIR)
+DEVOPS_DIR = REPO_ROOT / "scripts" / "devops"
+if not DEVOPS_DIR.exists():
+    pytest.skip("scripts/devops not present in backend-only Docker build context", allow_module_level=True)
+if str(DEVOPS_DIR) not in sys.path:
+    sys.path.insert(0, str(DEVOPS_DIR))
 
 import daily_task_allocator as dta  # noqa: E402
 import generate_status_report as gsr  # noqa: E402

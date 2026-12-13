@@ -27,11 +27,11 @@ def browser_type_launch_args(browser_type_launch_args: dict) -> dict:
 
 
 @pytest.fixture
-def isolated_context(new_context: Callable[..., BrowserContext], base_url: str) -> Callable[[], BrowserContext]:
+def isolated_context(new_context: Callable[..., BrowserContext]) -> Callable[[], BrowserContext]:
     """Factory creating pytest-playwright managed contexts so failure artifacts record while sessions stay isolated."""
 
     def _create(**kwargs: Any) -> BrowserContext:
-        return new_context(base_url=base_url, viewport={"width": 1440, "height": 900}, **kwargs)
+        return new_context(viewport={"width": 1440, "height": 900}, **kwargs)
 
     return _create
 
