@@ -152,6 +152,7 @@ def test_daily_allocator_paginates_and_syncs_project_v2(monkeypatch):
     monkeypatch.setenv("GITHUB_TOKEN", "tok")
     monkeypatch.setenv("PROJECT_PAT", "pat")
     monkeypatch.setenv("PUBLISH_TO_GITHUB", "false")
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     with patch.object(dta, "api_paginated", return_value=issues), \
          patch.object(dta, "api_json") as mock_api, \
          patch.object(dta, "_sync_project_v2_status") as mock_proj:
@@ -163,6 +164,7 @@ def test_daily_allocator_paginates_and_syncs_project_v2(monkeypatch):
 def test_status_report_fetches_pr_details_for_conflicts_and_unknown(monkeypatch, capsys):
     monkeypatch.setenv("GITHUB_TOKEN", "tok")
     monkeypatch.setenv("PUBLISH_TO_GITHUB", "false")
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     prs = [{"number": 21, "title": "PR21", "head": {"ref": "b"}, "base": {"ref": "main"}}]
     with patch.object(gsr, "api_paginated", side_effect=[[], prs, []]), \
          patch.object(gsr, "api_json", side_effect=[
@@ -192,3 +194,32 @@ def test_sonar_quality_gate_cloud_uses_org_and_gate_id(monkeypatch):
     with patch.object(ssqg, "_sonar_req", side_effect=fake_req):
         ssqg.main()
     assert any(p == "/api/qualitygates/select" and prms.get("gateId") == "42" and prms.get("organization") == "lakshmananperiyasamy72" for _, p, prms in calls)
+
+
+def test_sonar_quality_gate_server_mode_without_gate_id(monkeypatch):
+    monkeypatch.setattr(ssqg, "SONAR_TOKEN", "tok")
+    monkeypatch.setattr(ssqg, "SONAR_HOST", "http://127.0.0.1:9000")
+    monkeypatch.setattr(ssqg, "ORGANIZATION", "")
+    monkeypatch.setattr(ssqg, "PROJECT_KEY", "PROJECT-NPFS")
+    calls = []
+
+    def fake_req(method, path, params=None):
+        calls.append((method, path, params))
+        if path == "/api/qualitygates/list":
+            return {"qualitygates": [{"name": ssqg.GATE_NAME}]}
+        if path == "/api/qualitygates/show":
+            return {"conditions": []}
+        return {}
+
+    with patch.object(ssqg, "_sonar_req", side_effect=fake_req):
+        ssqg.main()
+    assert any(p == "/api/qualitygates/select" and prms.get("gateName") == ssqg.GATE_NAME for _, p, prms in calls)
+
+
+def test_latest_ci_conclusion_keeps_running_run_in_testing():
+    runs = {"workflow_runs": [
+        {"name": "NPFS CI", "status": "in_progress", "conclusion": None},
+        {"name": "NPFS CI", "status": "completed", "conclusion": "success"},
+    ]}
+    with patch.object(sps, "api_json", return_value=runs):
+        assert sps._latest_ci_conclusion("sha1", "tok") == "in_progress"

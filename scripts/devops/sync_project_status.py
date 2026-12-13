@@ -216,7 +216,9 @@ def _latest_tl_decision(pr_num: int, token: str) -> bool:
 def _latest_ci_conclusion(head_sha: str, token: str) -> str | None:
     data = api_json("GET", f"{API_BASE}/actions/runs?head_sha={head_sha}&per_page=20", token)
     for run in data.get("workflow_runs", []):
-        if run.get("name") == "NPFS CI" and run.get("status") == "completed":
+        if run.get("name") == "NPFS CI":
+            if run.get("status") != "completed":
+                return "in_progress"
             return run.get("conclusion")
     return None
 
@@ -227,7 +229,9 @@ def _recompute_pr_readiness(pr: dict[str, Any], token: str, project_pat: str, ci
         return
     head_sha = (pr.get("head") or {}).get("sha", "")
     conclusion = ci_conclusion if ci_conclusion is not None else _latest_ci_conclusion(head_sha, token)
-    if conclusion == "success":
+    if conclusion == "in_progress":
+        target = "status:testing"
+    elif conclusion == "success":
         target = "status:ready-to-merge" if _latest_tl_decision(pr["number"], token) else "status:code-review"
     elif conclusion in {"failure", "timed_out"}:
         target = "status:blocked"
@@ -331,8 +335,9 @@ def main() -> None:
             if project_pat and pr.get("node_id"):
                 _sync_project_v2_status(pr["node_id"], "status:done", project_pat)
     elif event_name == "pull_request_review":
-        pr = event["pull_request"]
+        pr_ref = event["pull_request"]
         if event.get("action") in {"submitted", "dismissed"}:
+            pr = api_json("GET", f"{API_BASE}/pulls/{pr_ref['number']}", token)
             _recompute_pr_readiness(pr, token, project_pat)
     elif event_name == "workflow_run":
         run = event["workflow_run"]

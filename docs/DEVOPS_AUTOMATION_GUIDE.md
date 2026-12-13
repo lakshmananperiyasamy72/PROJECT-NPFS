@@ -48,14 +48,14 @@ Run from `D:\Internship\NITT\New folder (2)\SP`:
   ```
 - **Run Backend Pytest Directly (WSL)**:
   ```powershell
-  wsl --cd "/mnt/d/Internship/NITT/New folder (2)/SP/backend" /root/.venvs/npfs-qa/bin/python -m pytest -v --tb=short --junitxml=reports/junit-backend.xml --cov=app --cov-report=xml:reports/coverage.xml
+  wsl --cd "/mnt/d/Internship/NITT/New folder (2)/SP/backend" bash -lc '$HOME/.venvs/npfs-qa/bin/python -m pytest -v --tb=short --junitxml=reports/junit-backend.xml --cov=app --cov-report=xml:reports/coverage.xml'
   ```
 - **Run Playwright Smoke / Headed Debug**:
   ```powershell
   # Headless smoke
-  wsl --cd "/mnt/d/Internship/NITT/New folder (2)/SP" bash -c "PYTHONPATH=. /root/.venvs/npfs-qa/bin/python -m pytest -c e2e/pytest.ini --rootdir=. e2e/tests -m smoke"
+  wsl --cd "/mnt/d/Internship/NITT/New folder (2)/SP" bash -lc 'PYTHONPATH=. $HOME/.venvs/npfs-qa/bin/python -m pytest -c e2e/pytest.ini --rootdir=. e2e/tests -m smoke'
   # Headed local debug
-  wsl --cd "/mnt/d/Internship/NITT/New folder (2)/SP" bash -c "PW_HEADED=1 PYTHONPATH=. /root/.venvs/npfs-qa/bin/python -m pytest -c e2e/pytest.ini --rootdir=. e2e/tests -m m1"
+  wsl --cd "/mnt/d/Internship/NITT/New folder (2)/SP" bash -lc 'PW_HEADED=1 PYTHONPATH=. $HOME/.venvs/npfs-qa/bin/python -m pytest -c e2e/pytest.ini --rootdir=. e2e/tests -m m1'
   ```
 - **View Playwright Traces / Failure Artifacts**:
   ```powershell

@@ -11,12 +11,7 @@ class DashboardPage:
         self.page = page
 
     def goto(self) -> None:
-        open_btn = self.page.get_by_role("link", name=re.compile(r"Open Dashboard|Dashboard", re.I)).first
-        if open_btn.count() > 0 and open_btn.is_visible():
-            open_btn.click()
-            self.page.wait_for_load_state("networkidle")
-        else:
-            spa_goto(self.page, "/dashboard")
+        spa_goto(self.page, "/dashboard")
         expect(self.page).to_have_url(re.compile(r".*/dashboard$"), timeout=15000)
 
     def assert_loaded(self) -> None:

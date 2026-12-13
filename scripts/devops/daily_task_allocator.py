@@ -72,7 +72,10 @@ def main() -> None:
         new_labels = [l for l in labels if l != "status:backlog"] + ["status:todo"]
         api_json("PUT", f"{API_BASE}/issues/{issue['number']}/labels", token, {"labels": sorted(set(new_labels))})
         if project_pat and issue.get("node_id"):
-            _sync_project_v2_status(issue["node_id"], "status:todo", project_pat)
+            try:
+                _sync_project_v2_status(issue["node_id"], "status:todo", project_pat)
+            except Exception as exc:
+                print(f"Warning: Projects v2 sync failed for issue #{issue['number']} ({exc}); retry with workflow_dispatch.")
         active_counts[target_dev] += 1
         newly_assigned.append(f"- #{issue['number']} {issue['title']} -> @{target_dev}")
 

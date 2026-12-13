@@ -43,26 +43,29 @@ def main() -> None:
     org_params = {"organization": ORGANIZATION} if ORGANIZATION else {}
     gates = _sonar_req("GET", "/api/qualitygates/list", org_params or None).get("qualitygates", [])
     existing = next((g for g in gates if g["name"] == GATE_NAME), None)
+    gate_id: str | None = None
     if existing:
-        gate_id = str(existing["id"])
-        print(f"Found existing Quality Gate '{GATE_NAME}' (id={gate_id})")
+        if ORGANIZATION:
+            gate_id = str(existing["id"])
+        print(f"Found existing Quality Gate '{GATE_NAME}'" + (f" (id={gate_id})" if gate_id else ""))
     else:
         created = _sonar_req("POST", "/api/qualitygates/create", {"name": GATE_NAME, **org_params})
-        gate_id = str(created["id"])
-        print(f"Created Quality Gate '{created.get('name', GATE_NAME)}' (id={gate_id})")
+        if ORGANIZATION:
+            gate_id = str(created["id"])
+        print(f"Created Quality Gate '{created.get('name', GATE_NAME)}'" + (f" (id={gate_id})" if gate_id else ""))
 
-    show_params = {"id": gate_id, **org_params} if ORGANIZATION else {"name": GATE_NAME}
+    show_params = {"id": gate_id, **org_params} if (ORGANIZATION and gate_id) else {"name": GATE_NAME}
     detail = _sonar_req("GET", "/api/qualitygates/show", show_params)
     current_metrics = {c["metric"]: c for c in detail.get("conditions", [])}
     for metric, op, error in CONDITIONS:
         if metric in current_metrics:
             _sonar_req("POST", "/api/qualitygates/update_condition", {"id": current_metrics[metric]["id"], "metric": metric, "op": op, "error": error, **org_params})
         else:
-            gate_ref = {"gateId": gate_id, **org_params} if ORGANIZATION else {"gateName": GATE_NAME}
+            gate_ref = {"gateId": gate_id, **org_params} if (ORGANIZATION and gate_id) else {"gateName": GATE_NAME}
             _sonar_req("POST", "/api/qualitygates/create_condition", {**gate_ref, "metric": metric, "op": op, "error": error})
         print(f"Configured condition: {metric} {op} {error}")
 
-    select_ref = {"gateId": gate_id, **org_params} if ORGANIZATION else {"gateName": GATE_NAME}
+    select_ref = {"gateId": gate_id, **org_params} if (ORGANIZATION and gate_id) else {"gateName": GATE_NAME}
     _sonar_req("POST", "/api/qualitygates/select", {"projectKey": PROJECT_KEY, **select_ref})
     print(f"Bound '{GATE_NAME}' to project '{PROJECT_KEY}'")
 
