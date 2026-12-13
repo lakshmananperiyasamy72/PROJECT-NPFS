@@ -2,14 +2,15 @@ from __future__ import annotations
 
 from playwright.sync_api import Page, expect
 
+from e2e.pages._nav import spa_goto
+
 
 class BudgetPage:
     def __init__(self, page: Page) -> None:
         self.page = page
 
     def goto_list(self) -> None:
-        self.page.goto("/budget")
-        self.page.wait_for_load_state("networkidle")
+        spa_goto(self.page, "/budget")
         expect(self.page.get_by_text("Budget", exact=False).first).to_be_visible()
 
     def goto_create(self) -> None:

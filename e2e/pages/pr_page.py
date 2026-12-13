@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Page
+
+from e2e.pages._nav import spa_goto
 
 
 class PurchaseRequestPage:
@@ -8,21 +10,16 @@ class PurchaseRequestPage:
         self.page = page
 
     def goto_list(self) -> None:
-        self.page.goto("/prs")
-        self.page.wait_for_load_state("networkidle")
+        spa_goto(self.page, "/prs")
 
     def goto_detail(self, pr_id: int) -> None:
-        self.page.goto(f"/prs/{pr_id}")
-        self.page.wait_for_load_state("networkidle")
+        spa_goto(self.page, f"/prs/{pr_id}")
 
     def goto_post_tender(self) -> None:
-        self.page.goto("/post-tender")
-        self.page.wait_for_load_state("networkidle")
+        spa_goto(self.page, "/post-tender")
 
     def goto_inventory(self) -> None:
-        self.page.goto("/inventory")
-        self.page.wait_for_load_state("networkidle")
+        spa_goto(self.page, "/inventory")
 
     def goto_assets(self) -> None:
-        self.page.goto("/assets")
-        self.page.wait_for_load_state("networkidle")
+        spa_goto(self.page, "/assets")

@@ -86,7 +86,11 @@ async def test_budget_role_scoping(db_session):
 
 
 def test_fund_sql_patterns_covers_all_canonical_funds():
-    from app.services.fund_ownership import fund_sql_patterns
+    from app.services.fund_ownership import fund_name_matches, fund_sql_patterns
+
+    assert fund_name_matches("R&C", "SEED-GRANT")
+    assert fund_name_matches("R&C", "PMRF")
+    assert fund_name_matches("STUDENT-WELFARE", "SW-HOSTEL")
 
     patterns = fund_sql_patterns([
         "CAPEX (OH-35)",

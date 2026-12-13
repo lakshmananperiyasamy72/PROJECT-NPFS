@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-export PATH="/root/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
-QA_VENV="${NPFS_QA_VENV:-/root/.venvs/npfs-qa}"
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+QA_VENV="${NPFS_QA_VENV:-$HOME/.venvs/npfs-qa}"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 if command -v uv >/dev/null 2>&1; then
@@ -18,7 +18,8 @@ if [ -n "$UV_BIN" ]; then
   "$UV_BIN" venv --python 3.12 --seed "$QA_VENV"
   "$UV_BIN" pip install --python "$QA_VENV/bin/python" -r "$REPO_ROOT/backend/requirements.txt" -r "$REPO_ROOT/backend/requirements-dev.txt"
 else
-  /root/.local/share/uv/python/cpython-3.12-linux-x86_64-gnu/bin/python3.12 -m venv "$QA_VENV"
+  PY312="$(command -v python3.12 || echo /root/.local/share/uv/python/cpython-3.12-linux-x86_64-gnu/bin/python3.12)"
+  "$PY312" -m venv "$QA_VENV"
   "$QA_VENV/bin/python" -m pip install --upgrade pip
   "$QA_VENV/bin/python" -m pip install -r "$REPO_ROOT/backend/requirements.txt" -r "$REPO_ROOT/backend/requirements-dev.txt"
 fi
