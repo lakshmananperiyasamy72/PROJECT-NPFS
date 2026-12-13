@@ -10,16 +10,16 @@ class PurchaseRequestPage:
         self.page = page
 
     def goto_list(self) -> None:
-        spa_goto(self.page, "/prs")
+        spa_goto(self.page, "/pr")
 
     def goto_detail(self, pr_id: int) -> None:
-        spa_goto(self.page, f"/prs/{pr_id}")
+        spa_goto(self.page, f"/pr/{pr_id}")
 
     def goto_post_tender(self) -> None:
         spa_goto(self.page, "/post-tender")
 
     def goto_inventory(self) -> None:
-        spa_goto(self.page, "/inventory")
+        spa_goto(self.page, "/inventory/deliveries")
 
     def goto_assets(self) -> None:
         spa_goto(self.page, "/assets")

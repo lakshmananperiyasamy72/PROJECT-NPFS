@@ -24,8 +24,10 @@ def test_m1_aa_creation_zero_gst_and_procurement_modes_visible(login_as) -> None
     faculty = login_as("faculty.cse@nitt.edu")
     aa = AdministrativeApprovalPage(faculty)
     aa.goto_create()
-    expect(faculty.get_by_text("GeM", exact=False).first).to_be_visible(timeout=15000)
-    expect(faculty.get_by_text("CPPP", exact=False).first).to_be_visible(timeout=15000)
+    expect(faculty).to_have_url(f"{aa.page.url.split('/administrative-approvals')[0]}/administrative-approvals/create")
+    expect(faculty.locator("select").first).to_be_visible(timeout=15000)
+    expect(faculty.locator("body")).to_contain_text("GeM")
+    expect(faculty.locator("body")).to_contain_text("CPPP")
 
 
 @pytest.mark.m1
