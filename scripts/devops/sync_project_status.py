@@ -94,10 +94,49 @@ def _sync_project_v2_status(content_node_id: str, target_status_label: str, proj
     if not status_field:
         print("Status field not found on Project v2.")
         return
-    option = next((o for o in status_field.get("options", []) if o["name"].lower() == target_name.lower()), None)
+    option = next(
+        (
+            o
+            for o in status_field.get("options", [])
+            if o["name"].lower().replace(" ", "") == target_name.lower().replace(" ", "")
+        ),
+        None,
+    )
     if not option:
-        print(f"Status option '{target_name}' not found on Project v2.")
-        return
+        existing_opts = status_field.get("options", [])
+        print(f"Status option '{target_name}' missing on Project #{proj['number']} (current: {[o['name'] for o in existing_opts]}); configuring NPFS Status options...")
+        desired_options = [
+            {"name": "Backlog", "color": "GRAY", "description": "Queued in milestone backlog"},
+            {"name": "To Do", "color": "BLUE", "description": "Assigned and ready to start"},
+            {"name": "In Progress", "color": "YELLOW", "description": "Active development"},
+            {"name": "Code Review", "color": "PURPLE", "description": "PR open for Team Leader / CodeRabbit review"},
+            {"name": "Testing", "color": "ORANGE", "description": "CI / Playwright / Pytest running"},
+            {"name": "Blocked", "color": "RED", "description": "Blocked by CI failure or policy confirmation"},
+            {"name": "Ready to Merge", "color": "GREEN", "description": "CI green and Team Leader approved"},
+            {"name": "Done", "color": "GREEN", "description": "Merged and acceptance criteria met"},
+        ]
+        upd_field_mut = """
+        mutation($fieldId: ID!, $opts: [ProjectV2SingleSelectFieldOptionInput!]!) {
+          updateProjectV2Field(input: {fieldId: $fieldId, singleSelectOptions: $opts}) {
+            projectV2Field {
+              ... on ProjectV2SingleSelectField {
+                id
+                options { id name }
+              }
+            }
+          }
+        }
+        """
+        field_res = _graphql(upd_field_mut, {"fieldId": status_field["id"], "opts": desired_options}, project_pat)
+        updated_opts = field_res["updateProjectV2Field"]["projectV2Field"]["options"]
+        print(f"Configured Project #{proj['number']} Status options: {[o['name'] for o in updated_opts]}")
+        option = next(
+            (o for o in updated_opts if o["name"].lower().replace(" ", "") == target_name.lower().replace(" ", "")),
+            None,
+        )
+        if not option:
+            print(f"Status option '{target_name}' still not found on Project v2.")
+            return
 
     add_mut = """
     mutation($projectId: ID!, $contentId: ID!) {
