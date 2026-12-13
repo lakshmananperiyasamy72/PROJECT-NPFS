@@ -315,6 +315,22 @@ jobs:
           HAS_SONAR_TOKEN: ${{ secrets.SONAR_TOKEN != '' }}
         run: echo "enabled=${HAS_SONAR_TOKEN}" >> "$GITHUB_OUTPUT"
 
+      - name: Map Docker coverage paths to workspace checkout
+        if: steps.check_sonar.outputs.enabled == 'true'
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          cov_path = Path("backend/reports/coverage.xml")
+          if cov_path.exists():
+              ws = os.environ["GITHUB_WORKSPACE"]
+              text = cov_path.read_text(encoding="utf-8")
+              text = text.replace("<source>/app/app</source>", f"<source>{ws}/backend/app</source>")
+              text = text.replace("<source>/app</source>", f"<source>{ws}/backend</source>")
+              cov_path.write_text(text, encoding="utf-8")
+              print(f"Mapped coverage.xml sources to workspace {ws}/backend/app")
+          PY
+
       - name: Notice when SonarQube token is not yet configured
         if: steps.check_sonar.outputs.enabled != 'true'
         run: echo "::notice::SONAR_TOKEN GitHub Secret is not configured yet. Configure SONAR_TOKEN and SONAR_HOST_URL (or SonarCloud) to enforce Quality Gate in CI."
