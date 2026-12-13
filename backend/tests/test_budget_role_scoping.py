@@ -83,3 +83,80 @@ async def test_budget_role_scoping(db_session):
         await db_session.delete(new_budget1)
         await db_session.delete(new_budget2)
         await db_session.flush()
+
+
+def test_fund_sql_patterns_covers_all_canonical_funds():
+    from app.services.fund_ownership import fund_sql_patterns
+
+    patterns = fund_sql_patterns([
+        "CAPEX (OH-35)",
+        "REVEX (OH-31)",
+        "OPEX",
+        "IRG",
+        "R&C",
+        "STUDENT-WELFARE",
+        "ADMINISTRATIVE",
+    ])
+    assert patterns == [
+        "CAPEX%",
+        "REVEX%",
+        "OPEX%",
+        "IRG%",
+        "R&C%",
+        "SEED%",
+        "PMRF%",
+        "STUDENT%",
+        "SW%",
+        "ADMINISTRATIVE%",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_update_budget_checks_authority_fund_permission(db_session):
+    from fastapi import HTTPException
+    from app.models.user import Department
+    from app.routers.admin import update_budget
+
+    db_session.commit = db_session.flush
+
+    dean_pd = (await db_session.execute(select(User).where(User.email == "dean.pd@nitt.edu"))).scalar_one()
+    dept = (await db_session.execute(select(Department).limit(1))).scalar_one()
+    fy = (await db_session.execute(select(FinancialYear).where(FinancialYear.is_active == True).limit(1))).scalar_one()
+
+    bm = BudgetMaster(
+        department_id=dept.id,
+        financial_year_id=fy.id,
+        source_of_fund="CAPEX (OH-35)",
+        item_name="Authority Update Coverage Test",
+        category="equipment",
+        course_code="N/A",
+        unit_cost=25000.0,
+        quantity=1,
+        total_allocation=25000.0,
+        file_no="NITT/F.NO.9991/CAPEX/2026-27/CSE",
+        is_revision=False,
+    )
+    db_session.add(bm)
+    await db_session.flush()
+
+    try:
+        res = await update_budget(
+            bm.id,
+            {"item_name": "Authority Update Coverage Test Updated"},
+            db_session,
+            _=dean_pd,
+        )
+        assert res["message"] == "Budget updated"
+
+        with pytest.raises(HTTPException) as exc_info:
+            await update_budget(
+                bm.id,
+                {"source_of_fund": "R&C"},
+                db_session,
+                _=dean_pd,
+            )
+        assert exc_info.value.status_code == 403
+        assert "not authorized" in exc_info.value.detail.lower()
+    finally:
+        await db_session.delete(bm)
+        await db_session.flush()
