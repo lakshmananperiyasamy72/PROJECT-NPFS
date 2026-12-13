@@ -25,9 +25,11 @@ def test_m1_aa_creation_zero_gst_and_procurement_modes_visible(login_as) -> None
     aa = AdministrativeApprovalPage(faculty)
     aa.goto_create()
     expect(faculty).to_have_url(f"{aa.page.url.split('/administrative-approvals')[0]}/administrative-approvals/create")
-    expect(faculty.locator("select").first).to_be_visible(timeout=15000)
-    expect(faculty.locator("body")).to_contain_text("GeM")
-    expect(faculty.locator("body")).to_contain_text("CPPP")
+    budget_select = faculty.locator("select").first
+    expect(budget_select).to_be_visible(timeout=15000)
+    budget_select.select_option(index=1)
+    expect(faculty.locator("body")).to_contain_text("GeM", timeout=15000)
+    expect(faculty.locator("body")).to_contain_text("CPPP", timeout=15000)
 
 
 @pytest.mark.m1
