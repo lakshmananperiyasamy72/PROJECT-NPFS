@@ -1,7 +1,7 @@
 name: Workflow Correction
 description: Align an approval sequence, authority routing, or threshold rule with Forms1.zip.
 title: "[WORKFLOW] "
-labels: ["status:todo"]
+labels: ["status:backlog"]
 body:
   - type: dropdown
     id: module

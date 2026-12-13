@@ -3,7 +3,7 @@ param(
     [string]$Milestone = "all",
     [switch]$SkipPlaywright,
     [switch]$Sonar,
-    [string]$QaPython = "/root/.venvs/npfs-qa/bin/python",
+    [string]$QaPython = "",
     [string]$BaseUrl = "http://localhost:5174",
     [string]$BackendHealthUrl = "http://localhost:8000/health",
     [string]$DatabaseUrl = "postgresql+asyncpg://nitinventory:nitinventory_secret@127.0.0.1:5432/sp_test_qa_test",
@@ -11,6 +11,9 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+if (-not $QaPython) {
+    $QaPython = (wsl bash -lc 'echo "$HOME/.venvs/npfs-qa/bin/python"').Trim()
+}
 $RepoRoot = Resolve-Path (Join-Path $PSScriptRoot "..")
 $wslRoot = "/mnt/" + $RepoRoot.Path.Substring(0, 1).ToLower() + $RepoRoot.Path.Substring(2).Replace("\", "/")
 

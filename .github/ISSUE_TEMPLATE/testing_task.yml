@@ -1,7 +1,7 @@
 name: Testing Task
 description: Add or expand Pytest or Playwright QA coverage for a milestone.
 title: "[TEST] "
-labels: ["status:todo"]
+labels: ["status:backlog"]
 body:
   - type: dropdown
     id: module

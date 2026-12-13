@@ -2,10 +2,9 @@
 from __future__ import annotations
 
 import datetime as dt
-import json
 import os
-import urllib.request
-from typing import Any
+
+from _github_api import api_json, api_paginated
 
 
 OWNER = os.getenv("GITHUB_OWNER", "lakshmananperiyasamy72")
@@ -13,33 +12,17 @@ REPO = os.getenv("GITHUB_REPO", "PROJECT-NPFS")
 API_BASE = f"https://api.github.com/repos/{OWNER}/{REPO}"
 
 
-def _api(url: str, token: str, method: str = "GET", payload: Any = None) -> Any:
-    data = json.dumps(payload).encode() if payload is not None else None
-    req = urllib.request.Request(
-        url,
-        data=data,
-        method=method,
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Accept": "application/vnd.github+json",
-            "Content-Type": "application/json",
-        },
-    )
-    with urllib.request.urlopen(req) as resp:
-        raw = resp.read().decode()
-        return json.loads(raw) if raw else {}
-
-
 def main() -> None:
     token = os.environ["GITHUB_TOKEN"]
     mode = os.getenv("REPORT_MODE", "daily")
     ist_now = dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=5, minutes=30)
 
-    issues_all = _api(f"{API_BASE}/issues?state=all&per_page=100", token)
+    issues_all = api_paginated(f"{API_BASE}/issues?state=all&per_page=100", token)
     issues = [i for i in issues_all if "pull_request" not in i and not any(l["name"] == "daily-report" for l in i.get("labels", []))]
-    open_prs = _api(f"{API_BASE}/pulls?state=open&per_page=50", token)
-    milestones = _api(f"{API_BASE}/milestones?state=all&per_page=50", token)
-    runs = _api(f"{API_BASE}/actions/runs?per_page=10", token).get("workflow_runs", [])
+    open_prs = api_paginated(f"{API_BASE}/pulls?state=open&per_page=100", token)
+    pr_details = [api_json("GET", f"{API_BASE}/pulls/{p['number']}", token) for p in open_prs]
+    milestones = api_paginated(f"{API_BASE}/milestones?state=all&per_page=100", token)
+    runs = api_json("GET", f"{API_BASE}/actions/runs?per_page=10", token).get("workflow_runs", [])
 
     dev_tasks: dict[str, list[str]] = {"ramanan-sethuraman": [], "rahulyadav54": [], "lakshmananperiyasamy72": [], "unassigned": []}
     completed, pending, blocked = [], [], []
@@ -55,7 +38,11 @@ def main() -> None:
             for a in assignees:
                 dev_tasks.setdefault(a, []).append(f"#{i['number']} {i['title']}")
 
-    conflicts = [p for p in open_prs if p.get("mergeable_state") == "dirty"]
+    conflicts = [p for p in pr_details if p.get("mergeable_state") == "dirty"]
+    unknown_conflicts = [
+        p for p in pr_details
+        if p.get("mergeable") is None or p.get("mergeable_state") in (None, "unknown")
+    ]
     ms_lines = []
     for m in sorted(milestones, key=lambda x: x["number"]):
         total_m = m["open_issues"] + m["closed_issues"]
@@ -79,7 +66,7 @@ def main() -> None:
         f"- **Pending**: {len(pending)}",
         f"- **Blocked / Policy Confirmation**: {len(blocked)}",
         "",
-        f"### Open Pull Requests ({len(open_prs)}) & Merge Conflicts ({len(conflicts)})",
+        f"### Open Pull Requests ({len(open_prs)}) & Merge Conflicts ({len(conflicts)} dirty, {len(unknown_conflicts)} unknown)",
         *[f"- PR #{p['number']} `{p['head']['ref']}` -> `{p['base']['ref']}`: {p['title']}" for p in open_prs],
         "",
         "### Recent GitHub Actions CI Runs",
@@ -99,7 +86,7 @@ def main() -> None:
 
     tracking = next((i for i in issues_all if "pull_request" not in i and any(l["name"] == "daily-report" for l in i.get("labels", []))), None)
     if tracking and os.getenv("PUBLISH_TO_GITHUB", "false").lower() == "true":
-        _api(f"{API_BASE}/issues/{tracking['number']}/comments", token, method="POST", payload={"body": report_md})
+        api_json("POST", f"{API_BASE}/issues/{tracking['number']}/comments", token, {"body": report_md})
     print(report_md)
 
 

@@ -37,6 +37,11 @@ jobs:
         if: github.event.schedule == '30 3 * * 1-6' || inputs.mode == 'daily-allocate'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PROJECT_PAT: ${{ secrets.PROJECT_PAT }}
+          GITHUB_OWNER: ${{ github.repository_owner }}
+          NPFS_PROJECT_OWNER: ${{ vars.NPFS_PROJECT_OWNER || github.repository_owner }}
+          NPFS_PROJECT_NUMBER: ${{ vars.NPFS_PROJECT_NUMBER || '1' }}
+          NPFS_PROJECT_TITLE: ${{ vars.NPFS_PROJECT_TITLE || 'NPFS - Development and QA Management' }}
           PUBLISH_TO_GITHUB: "true"
         run: python scripts/devops/daily_task_allocator.py
 
@@ -44,6 +49,7 @@ jobs:
         if: github.event.schedule == '0 12 * * 1-6' || inputs.mode == 'daily-report'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_OWNER: ${{ github.repository_owner }}
           REPORT_MODE: "daily"
           PUBLISH_TO_GITHUB: "true"
         run: python scripts/devops/generate_status_report.py
@@ -52,6 +58,7 @@ jobs:
         if: github.event.schedule == '0 12 * * 5' || inputs.mode == 'weekly-report'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_OWNER: ${{ github.repository_owner }}
           REPORT_MODE: "weekly"
           PUBLISH_TO_GITHUB: "true"
         run: python scripts/devops/generate_status_report.py

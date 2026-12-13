@@ -18,7 +18,11 @@ if [ -n "$UV_BIN" ]; then
   "$UV_BIN" venv --python 3.12 --seed "$QA_VENV"
   "$UV_BIN" pip install --python "$QA_VENV/bin/python" -r "$REPO_ROOT/backend/requirements.txt" -r "$REPO_ROOT/backend/requirements-dev.txt"
 else
-  PY312="$(command -v python3.12 || echo /root/.local/share/uv/python/cpython-3.12-linux-x86_64-gnu/bin/python3.12)"
+  PY312="$(command -v python3.12 || true)"
+  if [ -z "$PY312" ]; then
+    echo "ERROR: python3.12 not found on PATH and uv is unavailable. Install Python 3.12 or uv." >&2
+    exit 1
+  fi
   "$PY312" -m venv "$QA_VENV"
   "$QA_VENV/bin/python" -m pip install --upgrade pip
   "$QA_VENV/bin/python" -m pip install -r "$REPO_ROOT/backend/requirements.txt" -r "$REPO_ROOT/backend/requirements-dev.txt"

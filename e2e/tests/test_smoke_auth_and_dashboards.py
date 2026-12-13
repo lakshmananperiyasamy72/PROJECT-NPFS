@@ -33,6 +33,7 @@ def test_unauthenticated_redirects_to_login(page: Page, base_url: str) -> None:
 def test_authority_login_and_dashboard_render(login_as, email: str, expected_text: str) -> None:
     page = login_as(email)
     dash = DashboardPage(page)
+    dash.goto()
     dash.assert_loaded()
     dash.assert_role_heading_contains(expected_text)
 

@@ -22,11 +22,19 @@ Run from `D:\Internship\NITT\New folder (2)\SP`:
   ```powershell
   wsl bash "/mnt/d/Internship/NITT/New folder (2)/SP/scripts/devops/setup_wsl_qa_venv.sh"
   ```
-  Creates `/root/.venvs/npfs-qa/bin/python` with `backend/requirements.txt`, `backend/requirements-dev.txt` (`pytest-cov`, `pytest-playwright`, `playwright`), and Chromium + Linux browser deps.
+  Creates `$HOME/.venvs/npfs-qa/bin/python` (writable for both root and non-root WSL users) with `backend/requirements.txt`, `backend/requirements-dev.txt` (`pytest-cov`, `pytest-playwright`, `playwright`), and Chromium + Linux browser deps.
+
+- **One-Time Isolated QA PostgreSQL Database Setup** *(never use the shared app DB; `backend/tests` resets test tables)*:
+  ```powershell
+  # Start/reuse an isolated PostgreSQL 16 instance on 127.0.0.1:5432 (e.g., sp_test Docker DB) and create sp_test_qa_test:
+  docker exec sp_test-db-test-1 psql -U nitinventory -d postgres -c "CREATE DATABASE sp_test_qa_test;"
+  # Or pass a custom isolated DB via -DatabaseUrl:
+  .\scripts\local_qa.ps1 -Milestone all -DatabaseUrl "postgresql+asyncpg://nitinventory:nitinventory_secret@127.0.0.1:5432/sp_test_qa_test"
+  ```
 
 - **Check Alembic Migration Heads & Graph**:
   ```powershell
-  wsl --cd "/mnt/d/Internship/NITT/New folder (2)/SP" /root/.venvs/npfs-qa/bin/python scripts/devops/check_alembic_graph.py
+  wsl --cd "/mnt/d/Internship/NITT/New folder (2)/SP" bash -lc '$HOME/.venvs/npfs-qa/bin/python scripts/devops/check_alembic_graph.py'
   ```
 - **Run Complete Local QA Pipeline**:
   ```powershell

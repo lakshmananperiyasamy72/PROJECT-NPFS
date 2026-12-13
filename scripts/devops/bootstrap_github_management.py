@@ -166,21 +166,10 @@ def _get_token() -> str:
     raise RuntimeError("No GitHub token found")
 
 
+from _github_api import api_json as _api_json, api_paginated
+
 def _api(method: str, url: str, token: str, payload: Any = None) -> Any:
-    data = json.dumps(payload).encode() if payload is not None else None
-    req = urllib.request.Request(
-        url,
-        data=data,
-        method=method,
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Accept": "application/vnd.github+json",
-            "Content-Type": "application/json",
-        },
-    )
-    with urllib.request.urlopen(req) as resp:
-        raw = resp.read().decode()
-        return json.loads(raw) if raw else {}
+    return _api_json(method, url, token, payload)
 
 
 def main() -> None:
@@ -189,7 +178,7 @@ def main() -> None:
     # 1. Milestones
     existing_ms = {
         m["title"]: m["number"]
-        for m in _api("GET", f"{API_BASE}/milestones?state=all&per_page=100", token)
+        for m in api_paginated(f"{API_BASE}/milestones?state=all&per_page=100", token)
     }
     for title, desc in MILESTONES:
         if title not in existing_ms:
@@ -202,7 +191,7 @@ def main() -> None:
     # 2. Labels
     existing_labels = {
         lbl["name"].lower(): lbl["name"]
-        for lbl in _api("GET", f"{API_BASE}/labels?per_page=100", token)
+        for lbl in api_paginated(f"{API_BASE}/labels?per_page=100", token)
     }
     for name, color, desc in LABELS:
         if name.lower() not in existing_labels:
@@ -210,7 +199,7 @@ def main() -> None:
             print(f"Created label: {name}")
 
     # 3. Issues (no duplicates)
-    existing_issues = _api("GET", f"{API_BASE}/issues?state=all&per_page=100", token)
+    existing_issues = api_paginated(f"{API_BASE}/issues?state=all&per_page=100", token)
     existing_titles = {i["title"].strip().lower(): i["number"] for i in existing_issues if "pull_request" not in i}
     for spec in INITIAL_ISSUES:
         t_low = spec["title"].strip().lower()

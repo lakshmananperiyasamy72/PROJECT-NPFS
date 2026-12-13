@@ -1,7 +1,7 @@
 name: Security Issue
 description: Track an authentication, authorization, secret-handling, or SonarQube security finding.
 title: "[SECURITY] "
-labels: ["priority:p0-critical", "module:devops-security", "status:todo"]
+labels: ["module:devops-security", "status:backlog"]
 body:
   - type: dropdown
     id: module

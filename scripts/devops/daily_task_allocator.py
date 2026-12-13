@@ -2,10 +2,10 @@
 from __future__ import annotations
 
 import datetime as dt
-import json
 import os
-import urllib.request
-from typing import Any
+
+from _github_api import api_json, api_paginated
+from sync_project_status import _sync_project_v2_status
 
 
 OWNER = os.getenv("GITHUB_OWNER", "lakshmananperiyasamy72")
@@ -16,23 +16,6 @@ MAX_ACTIVE_PER_DEV = int(os.getenv("NPFS_MAX_ACTIVE_PER_DEV", "5"))
 DEV1_MODULES = {"module:budget", "module:aa", "module:supporting-approvals"}
 DEV2_MODULES = {"module:pr-tendering", "module:te-fs", "module:po-grn", "module:assets-bills"}
 PRIORITY_RANK = {"priority:p0-critical": 0, "priority:p1-high": 1, "priority:p2-medium": 2, "priority:p3-low": 3}
-
-
-def _api(method: str, url: str, token: str, payload: Any = None) -> Any:
-    data = json.dumps(payload).encode() if payload is not None else None
-    req = urllib.request.Request(
-        url,
-        data=data,
-        method=method,
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Accept": "application/vnd.github+json",
-            "Content-Type": "application/json",
-        },
-    )
-    with urllib.request.urlopen(req) as resp:
-        raw = resp.read().decode()
-        return json.loads(raw) if raw else {}
 
 
 def _owner_for_issue(labels: set[str]) -> str:
@@ -49,7 +32,8 @@ def _priority_score(labels: set[str]) -> int:
 
 def main() -> None:
     token = os.environ["GITHUB_TOKEN"]
-    issues = [i for i in _api("GET", f"{API_BASE}/issues?state=open&per_page=100", token) if "pull_request" not in i]
+    project_pat = os.getenv("PROJECT_PAT", "").strip()
+    issues = [i for i in api_paginated(f"{API_BASE}/issues?state=open&per_page=100", token) if "pull_request" not in i]
     now = dt.datetime.now(dt.timezone.utc)
     ist_now = now + dt.timedelta(hours=5, minutes=30)
 
@@ -69,7 +53,7 @@ def main() -> None:
         if "status:in-progress" in labels and (now - updated_at).days >= 5:
             overdue.append(issue)
             if "overdue" not in labels:
-                _api("POST", f"{API_BASE}/issues/{issue['number']}/labels", token, {"labels": ["overdue"]})
+                api_json("POST", f"{API_BASE}/issues/{issue['number']}/labels", token, {"labels": ["overdue"]})
         if assignees and ({"status:todo", "status:in-progress"} & labels):
             for a in assignees:
                 if a in active_counts:
@@ -84,9 +68,11 @@ def main() -> None:
         target_dev = _owner_for_issue(labels)
         if active_counts.get(target_dev, 0) >= MAX_ACTIVE_PER_DEV:
             continue
-        _api("POST", f"{API_BASE}/issues/{issue['number']}/assignees", token, {"assignees": [target_dev]})
+        api_json("POST", f"{API_BASE}/issues/{issue['number']}/assignees", token, {"assignees": [target_dev]})
         new_labels = [l for l in labels if l != "status:backlog"] + ["status:todo"]
-        _api("PUT", f"{API_BASE}/issues/{issue['number']}/labels", token, {"labels": sorted(set(new_labels))})
+        api_json("PUT", f"{API_BASE}/issues/{issue['number']}/labels", token, {"labels": sorted(set(new_labels))})
+        if project_pat and issue.get("node_id"):
+            _sync_project_v2_status(issue["node_id"], "status:todo", project_pat)
         active_counts[target_dev] += 1
         newly_assigned.append(f"- #{issue['number']} {issue['title']} -> @{target_dev}")
 
@@ -115,7 +101,7 @@ def main() -> None:
 
     tracking = next((i for i in issues if any(l["name"] == "daily-report" for l in i.get("labels", []))), None)
     if tracking and os.getenv("PUBLISH_TO_GITHUB", "false").lower() == "true":
-        _api("POST", f"{API_BASE}/issues/{tracking['number']}/comments", token, {"body": report_md})
+        api_json("POST", f"{API_BASE}/issues/{tracking['number']}/comments", token, {"body": report_md})
     print(report_md)
 
 

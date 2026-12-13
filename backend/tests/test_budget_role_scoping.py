@@ -91,6 +91,9 @@ def test_fund_sql_patterns_covers_all_canonical_funds():
     assert fund_name_matches("R&C", "SEED-GRANT")
     assert fund_name_matches("R&C", "PMRF")
     assert fund_name_matches("STUDENT-WELFARE", "SW-HOSTEL")
+    assert fund_name_matches("OPEX", "OPEX-LAB")
+    assert fund_name_matches("IRG", "IRG-CONSULTANCY")
+    assert not fund_name_matches("CAPEX (OH-35)", "SEED-GRANT")
 
     patterns = fund_sql_patterns([
         "CAPEX (OH-35)",

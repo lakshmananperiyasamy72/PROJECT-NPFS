@@ -5,6 +5,8 @@ on:
     types: [opened, assigned, labeled]
   pull_request:
     types: [opened, reopened, ready_for_review, synchronize, closed]
+  pull_request_review:
+    types: [submitted, dismissed]
   workflow_run:
     workflows: ["NPFS CI"]
     types: [requested, completed]
@@ -38,7 +40,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PROJECT_PAT: ${{ secrets.PROJECT_PAT }}
-          GITHUB_OWNER: ${{ vars.NPFS_PROJECT_OWNER || github.repository_owner }}
+          GITHUB_OWNER: ${{ github.repository_owner }}
+          NPFS_PROJECT_OWNER: ${{ vars.NPFS_PROJECT_OWNER || github.repository_owner }}
           NPFS_PROJECT_NUMBER: ${{ vars.NPFS_PROJECT_NUMBER || '1' }}
           NPFS_PROJECT_TITLE: ${{ vars.NPFS_PROJECT_TITLE || 'NPFS - Development and QA Management' }}
           INPUT_ISSUE_NUMBER: ${{ inputs.issue_number }}

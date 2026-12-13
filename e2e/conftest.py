@@ -2,10 +2,10 @@
 from __future__ import annotations
 
 import os
-from typing import Callable, Generator
+from typing import Any, Callable
 
 import pytest
-from playwright.sync_api import Browser, BrowserContext, Page
+from playwright.sync_api import BrowserContext, Page
 
 
 BASE_URL = os.getenv("NPFS_BASE_URL", "http://localhost:5174").rstrip("/")
@@ -27,18 +27,13 @@ def browser_type_launch_args(browser_type_launch_args: dict) -> dict:
 
 
 @pytest.fixture
-def isolated_context(browser: Browser, base_url: str) -> Generator[Callable[[], BrowserContext], None, None]:
-    """Factory creating completely independent browser contexts (cookies/storage isolated per authority)."""
-    contexts: list[BrowserContext] = []
+def isolated_context(new_context: Callable[..., BrowserContext], base_url: str) -> Callable[[], BrowserContext]:
+    """Factory creating pytest-playwright managed contexts so failure artifacts record while sessions stay isolated."""
 
-    def _create() -> BrowserContext:
-        ctx = browser.new_context(base_url=base_url, viewport={"width": 1440, "height": 900})
-        contexts.append(ctx)
-        return ctx
+    def _create(**kwargs: Any) -> BrowserContext:
+        return new_context(base_url=base_url, viewport={"width": 1440, "height": 900}, **kwargs)
 
-    yield _create
-    for ctx in contexts:
-        ctx.close()
+    return _create
 
 
 @pytest.fixture
