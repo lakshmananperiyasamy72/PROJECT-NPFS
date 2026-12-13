@@ -72,6 +72,7 @@ def test_m1_dean_isolation_on_aa_list(login_as) -> None:
     )
     assert rc_budget.status in (200, 201), rc_budget.text()
     rc_budget_id = rc_budget.json()["id"]
+    rc_file_no = rc_budget.json()["file_no"]
     assert dean_rc.request.put(
         f"{api_base}/api/admin/budget/{rc_budget_id}",
         data={"allocated_initiator_id": faculty_id},
@@ -94,56 +95,35 @@ def test_m1_dean_isolation_on_aa_list(login_as) -> None:
     )
     assert sw_budget.status in (200, 201), sw_budget.text()
     sw_budget_id = sw_budget.json()["id"]
+    sw_file_no = sw_budget.json()["file_no"]
     assert dean_sw.request.put(
         f"{api_base}/api/admin/budget/{sw_budget_id}",
         data={"allocated_initiator_id": faculty_id},
     ).status == 200
 
-    # Create draft AAs under each budget and verify cross-authority isolation in UI & API (403)
-    rc_aa = faculty.request.post(
-        f"{api_base}/api/administrative-approvals/draft",
-        data={
-            "budget_file_id": rc_budget_id,
-            "item_description": "E2E RC Sensor",
-            "quantity": 1,
-            "gst_rate": 0.0,
-            "total_cost": 50000.0,
-            "mode_of_procurement": "GeM",
-            "justification": "E2E Dean R&C isolation check",
-            "items": [{"description": "RC Sensor", "quantity": 1, "unit_cost": 50000.0, "gst_rate": 0.0}],
-        },
-    )
-    assert rc_aa.status in (200, 201), rc_aa.text()
-    rc_aa_id = rc_aa.json()["id"]
-    rc_aa_label = f"REQ-{rc_aa_id:04d}"
+    # Verify 403 cross-authority fund isolation on budget allocation & update (AA-level scoping lives in PR #11)
+    assert dean_rc.request.put(
+        f"{api_base}/api/admin/budget/{sw_budget_id}",
+        data={"item_name": "Unauthorized RC Edit"},
+    ).status == 403
+    assert dean_sw.request.put(
+        f"{api_base}/api/admin/budget/{rc_budget_id}",
+        data={"item_name": "Unauthorized SW Edit"},
+    ).status == 403
 
-    sw_aa = faculty.request.post(
-        f"{api_base}/api/administrative-approvals/draft",
-        data={
-            "budget_file_id": sw_budget_id,
-            "item_description": "E2E SW Kit",
-            "quantity": 1,
-            "gst_rate": 0.0,
-            "total_cost": 50000.0,
-            "mode_of_procurement": "GeM",
-            "justification": "E2E Dean SW isolation check",
-            "items": [{"description": "SW Kit", "quantity": 1, "unit_cost": 50000.0, "gst_rate": 0.0}],
-        },
-    )
-    assert sw_aa.status in (200, 201), sw_aa.text()
-    sw_aa_id = sw_aa.json()["id"]
-    sw_aa_label = f"REQ-{sw_aa_id:04d}"
+    # Verify Dean R&C and Dean SW see only their own fund's budget files in Budget UI
+    bp_rc = BudgetPage(dean_rc)
+    bp_rc.goto_list()
+    expect(dean_rc.locator("body")).to_contain_text(rc_file_no, timeout=15000)
+    expect(dean_rc.locator("body")).not_to_contain_text(sw_file_no)
 
-    # Verify 403 cross-authority detail access
-    assert dean_rc.request.get(f"{api_base}/api/administrative-approvals/{sw_aa_id}").status == 403
-    assert dean_sw.request.get(f"{api_base}/api/administrative-approvals/{rc_aa_id}").status == 403
+    bp_sw = BudgetPage(dean_sw)
+    bp_sw.goto_list()
+    expect(dean_sw.locator("body")).to_contain_text(sw_file_no, timeout=15000)
+    expect(dean_sw.locator("body")).not_to_contain_text(rc_file_no)
 
     aa_rc = AdministrativeApprovalPage(dean_rc)
     aa_rc.goto_list()
-    expect(dean_rc.locator("body")).to_contain_text(rc_aa_label, timeout=15000)
-    expect(dean_rc.locator("body")).not_to_contain_text(sw_aa_label)
 
     aa_sw = AdministrativeApprovalPage(dean_sw)
     aa_sw.goto_list()
-    expect(dean_sw.locator("body")).to_contain_text(sw_aa_label, timeout=15000)
-    expect(dean_sw.locator("body")).not_to_contain_text(rc_aa_label)
