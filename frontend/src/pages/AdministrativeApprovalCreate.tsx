@@ -437,36 +437,12 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
           <ArrowLeft size={20} />
         </button>
         <div>
-          <h1 className="text-2xl font-bold text-slate-800">Initiate Administrative Approval</h1>
+          <h1 className="text-2xl font-bold text-slate-800">Administrative and Committee Approval for the Purchase Indent</h1>
           <p className="text-slate-500 text-sm">Create a preliminary approval request for procurement.</p>
         </div>
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-6">
-        {/* Budget Allocation Selector */}
-        <div className="card p-6 bg-white shadow rounded-lg border border-slate-200">
-          <label className="block text-sm font-bold text-slate-700 mb-2">Select Budget Allocation</label>
-          {loadingBudgets ? (
-            <div className="text-slate-500 text-sm flex items-center gap-2">
-              <Loader2 size={16} className="animate-spin" /> Loading your budget allocations...
-            </div>
-          ) : (
-            <select
-              value={selectedBudgetId}
-              onChange={(e) => setSelectedBudgetId(e.target.value ? Number(e.target.value) : '')}
-              className="w-full border border-slate-300 rounded-lg py-2 px-3 text-sm focus:outline-none focus:ring-1 focus:ring-[#1a3a6b] bg-white"
-              required
-            >
-              <option value="">-- Choose Budget Allocation --</option>
-              {budgetFiles.map((file: any) => (
-                <option key={file.id} value={file.id}>
-                  {file.file_no} | {file.item_name} (Avail: {formatCurrency(file.available_amount)})
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
-
         {selectedBudget && (
           <>
             {/* Warnings/Checks */}
@@ -699,41 +675,43 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
                 </table>
               </div>
 
-                <div className="mt-4 pt-3 space-y-2.5 text-[12.5px] text-black">
-                  <div className="flex flex-wrap items-center gap-6">
-                    <span className="font-semibold min-w-[260px]">i. Nature of the item: <span className="text-rose-500">*</span></span>
-                    <label className="inline-flex items-center gap-2 cursor-pointer">
-                      <span>Goods</span>
-                      <input type="checkbox" checked={natureOfItem === 'Goods'} onChange={() => setNatureOfItem(natureOfItem === 'Goods' ? '' : 'Goods')} className="w-4 h-4 accent-[#1a3a6b]" />
-                    </label>
-                    <span>/</span>
-                    <label className="inline-flex items-center gap-2 cursor-pointer">
-                      <span>Services</span>
-                      <input type="checkbox" checked={natureOfItem === 'Services'} onChange={() => setNatureOfItem(natureOfItem === 'Services' ? '' : 'Services')} className="w-4 h-4 accent-[#1a3a6b]" />
-                    </label>
+                <div className="mt-4 pt-3 grid grid-cols-1 md:grid-cols-3 gap-4 text-[12.5px] text-black">
+                  <div>
+                    <label className="block font-semibold mb-1">Nature of the item: <span className="text-rose-500">*</span></label>
+                    <select
+                      value={natureOfItem}
+                      onChange={(e) => setNatureOfItem(e.target.value)}
+                      className="w-full border border-slate-300 rounded-lg py-2 px-3 text-sm focus:outline-none focus:ring-1 focus:ring-[#1a3a6b] bg-white"
+                      required
+                    >
+                      <option value="">-- Select Nature --</option>
+                      <option value="Goods">Goods</option>
+                      <option value="Services">Services</option>
+                    </select>
                   </div>
-                  <div className="flex flex-wrap items-center gap-6">
-                    <span className="font-semibold min-w-[260px]">ii. Category of the item: <span className="text-rose-500">*</span></span>
-                    <label className="inline-flex items-center gap-2 cursor-pointer">
-                      <span>Assets</span>
-                      <input type="checkbox" checked={itemCategory === 'Assets'} onChange={() => setItemCategory('Assets')} className="w-4 h-4 accent-[#1a3a6b]" />
-                    </label>
-                    <span>/</span>
-                    <label className="inline-flex items-center gap-2 cursor-pointer">
-                      <span>Consumables</span>
-                      <input type="checkbox" checked={itemCategory === 'Consumables'} onChange={() => setItemCategory('Consumables')} className="w-4 h-4 accent-[#1a3a6b]" />
-                    </label>
+                  <div>
+                    <label className="block font-semibold mb-1">Category of the item: <span className="text-rose-500">*</span></label>
+                    <select
+                      value={itemCategory}
+                      onChange={(e) => setItemCategory(e.target.value)}
+                      className="w-full border border-slate-300 rounded-lg py-2 px-3 text-sm focus:outline-none focus:ring-1 focus:ring-[#1a3a6b] bg-white"
+                      required
+                    >
+                      <option value="Assets">Assets</option>
+                      <option value="Consumables">Consumables</option>
+                    </select>
                   </div>
-                  <div className="flex flex-wrap items-center gap-6">
-                    <span className="font-semibold min-w-[260px]">iii. Availability of the item in the department: <span className="text-rose-500">*</span></span>
-                    <label className="inline-flex items-center gap-2 cursor-pointer">
-                      <span>Yes</span>
-                      <input type="checkbox" checked={stockAvailable === 'Yes'} onChange={() => setStockAvailable('Yes')} className="w-4 h-4 accent-[#1a3a6b]" />
-                    </label>
-                    <label className="inline-flex items-center gap-2 cursor-pointer">
-                      <span>No</span>
-                      <input type="checkbox" checked={stockAvailable === 'No'} onChange={() => setStockAvailable('No')} className="w-4 h-4 accent-[#1a3a6b]" />
-                    </label>
+                  <div>
+                    <label className="block font-semibold mb-1">Availability of the item in the department: <span className="text-rose-500">*</span></label>
+                    <select
+                      value={stockAvailable}
+                      onChange={(e) => setStockAvailable(e.target.value)}
+                      className="w-full border border-slate-300 rounded-lg py-2 px-3 text-sm focus:outline-none focus:ring-1 focus:ring-[#1a3a6b] bg-white"
+                      required
+                    >
+                      <option value="Yes">Yes</option>
+                      <option value="No">No</option>
+                    </select>
                   </div>
                 </div>
 
