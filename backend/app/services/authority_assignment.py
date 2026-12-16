@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models.user import RoleManager, User
+from app.services.fund_ownership import authority_key as _user_authority_key
 
 
 def _norm(value: Optional[str]) -> str:
@@ -66,7 +67,28 @@ async def resolve_authority_user(
         query = query.where(User.department_id == department_id)
     result = await db.execute(query.order_by(User.id))
     target_norm = _norm(step_role)
-    matches = [candidate for candidate in result.scalars().all() if _role_matches(candidate.role, step_role)]
+    # Check exact authority_key first (e.g. dean_rc, dean_sw, dean_pd, dean_budget, registrar, director)
+    # because multiple Deans share role_value='dean_pd' and are distinguished by designation/authority_key.
+    target_key_map = {
+        "deanrc": "dean_rc",
+        "deanresearchconsultancy": "dean_rc",
+        "deansw": "dean_sw",
+        "deanstudentswelfare": "dean_sw",
+        "deanpd": "dean_pd",
+        "deanplanningdevelopment": "dean_pd",
+        "deanbudget": "dean_budget",
+        "deanpdbudget": "dean_budget",
+        "registrar": "registrar",
+        "director": "director",
+    }
+    expected_auth_key = target_key_map.get(target_norm)
+    all_candidates = result.scalars().all()
+    if expected_auth_key:
+        exact_key_matches = [c for c in all_candidates if _user_authority_key(c) == expected_auth_key]
+        if exact_key_matches:
+            return exact_key_matches[0]
+
+    matches = [candidate for candidate in all_candidates if _role_matches(candidate.role, step_role)]
     if not matches:
         return None
     # Prefer user whose designation matches the requested role (e.g., Dean P&D over Dean P&D (Budget)).
@@ -81,6 +103,17 @@ def assigned_user_may_act(user: User, assigned_authority_id: Optional[int], step
     """Exact assignment check; legacy rows remain protected by role + department."""
     if assigned_authority_id is not None:
         return user.id == assigned_authority_id
-    if _norm(step_role) == "hod":
+    target_norm = _norm(step_role)
+    if target_norm in ("deanrc", "deansw", "deanpd", "deanbudget", "registrar", "director"):
+        expected = {
+            "deanrc": "dean_rc",
+            "deansw": "dean_sw",
+            "deanpd": "dean_pd",
+            "deanbudget": "dean_budget",
+            "registrar": "registrar",
+            "director": "director",
+        }[target_norm]
+        return _user_authority_key(user) == expected
+    if target_norm == "hod":
         return user.department_id == department_id and _role_matches(user.role, step_role)
     return _role_matches(user.role, step_role)

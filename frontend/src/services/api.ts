@@ -290,6 +290,22 @@ export const adminApi = {
   updateSourceOfFund: (id: number, data: { name?: string; description?: string; is_active?: boolean }) => api.put(`/admin/source-of-funds/${id}`, data),
   deleteSourceOfFund: (id: number) => api.delete(`/admin/source-of-funds/${id}`),
   toggleSourceOfFund: (id: number) => api.patch(`/admin/source-of-funds/${id}/toggle`, {}),
+  // Fund Ownerships
+  fundOwnerships: () => api.get('/admin/fund-ownerships'),
+  createFundOwnership: (data: object) => api.post('/admin/fund-ownerships', data),
+  updateFundOwnership: (id: number, data: object) => api.put(`/admin/fund-ownerships/${id}`, data),
+  deleteFundOwnership: (id: number) => api.delete(`/admin/fund-ownerships/${id}`),
+  // Generic Module Workflows
+  moduleWorkflows: (module_key?: string) => api.get('/admin/module-workflows', { params: module_key ? { module_key } : undefined }),
+  createModuleWorkflow: (data: object) => api.post('/admin/module-workflows', data),
+  updateModuleWorkflow: (id: number, data: object) => api.put(`/admin/module-workflows/${id}`, data),
+  toggleModuleWorkflow: (id: number) => api.patch(`/admin/module-workflows/${id}/toggle`, {}),
+  reorderModuleWorkflows: (data: { step_ids: number[] }) => api.post('/admin/module-workflows/reorder', data),
+  deleteModuleWorkflow: (id: number) => api.delete(`/admin/module-workflows/${id}`),
+  // Workflow Audit & Controlled Reconciliation
+  workflowAudit: () => api.get('/admin/workflow-audit'),
+  reconcileWorkflows: (data: { apply: boolean; file_ids?: string[] }) => api.post('/admin/workflow-reconcile', data),
+  workflowConfigAudits: () => api.get('/admin/workflow-config-audits'),
 };
 
 // Administrative Approvals

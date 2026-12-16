@@ -7,6 +7,7 @@ import { TitleSelect, DesignationSelect } from '../../components/UserFormFields'
 import { toast } from 'react-hot-toast';
 import { formatCurrency } from '../../utils/format';
 import { REQUIREMENT_TYPES } from '../../config/prCreationQuestions';
+import { DynamicWorkflowAdminPanel } from '../../components/admin/DynamicWorkflowAdminPanel';
 
 export const SettingsPage: React.FC = () => {
   const queryClient = useQueryClient();
@@ -478,7 +479,8 @@ export const SettingsPage: React.FC = () => {
         w.category_id === step.category_id &&
         w.procurement_id === step.procurement_id &&
         w.purchase_type === step.purchase_type &&
-        w.phase_id === step.phase_id
+        w.phase_id === step.phase_id &&
+        (w.source_of_fund_id || null) === (step.source_of_fund_id || null)
       )
       .sort((a: any, b: any) => a.step_order - b.step_order)];
 
@@ -1244,6 +1246,11 @@ export const SettingsPage: React.FC = () => {
                 </div>
               </div>
             </div>
+            <DynamicWorkflowAdminPanel
+              roles={roles}
+              sourceOfFunds={sourceOfFunds}
+              departments={depts}
+            />
           </div>
       )}
 

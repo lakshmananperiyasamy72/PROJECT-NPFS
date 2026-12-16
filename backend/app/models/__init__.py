@@ -17,6 +17,7 @@ from app.models.administrative_approval import (
 from app.models.notification import Notification
 from app.models.supporting_approval import SupportingApproval, SupportingApprovalHistory, SupportingApprovalReferral
 from app.models.post_tender import PostTenderForm, PostTenderFormEvent
+from app.models.workflow_config import ModuleWorkflowStep, WorkflowConfigAudit
 
 __all__ = [
     "User", "Department", "RoleManager",
@@ -35,6 +36,7 @@ __all__ = [
     "Notification",
     "SupportingApproval", "SupportingApprovalHistory", "SupportingApprovalReferral",
     "PostTenderForm", "PostTenderFormEvent",
+    "ModuleWorkflowStep", "WorkflowConfigAudit",
 ]
 
 

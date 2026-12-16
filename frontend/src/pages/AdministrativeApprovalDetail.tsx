@@ -43,9 +43,10 @@ export const AdministrativeApprovalDetailPage: React.FC = () => {
     return aa?.pending_with?.toLowerCase() === 'hod';
   }, [aa]);
 
-  // Check if current user can review
+  // Check if current user can review (prefer backend-resolved aa.can_act)
   const canReview = React.useMemo(() => {
     if (!aa || !user || !aa.pending_with) return false;
+    if (typeof aa.can_act === 'boolean') return aa.can_act;
     const pending = aa.pending_with.toLowerCase().trim();
     const userRoleValue = (user.role?.value || '').toLowerCase().trim();
     const userGroupKey = (user.role?.group_key || '').toLowerCase().trim();

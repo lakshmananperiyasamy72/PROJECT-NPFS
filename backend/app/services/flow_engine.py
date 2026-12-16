@@ -762,8 +762,43 @@ class FlowEngineService:
         else:
             group = user.role.group_key if user.role else None
             expected = step.user_group
-            if expected != group and not is_initiator_acting_as_faculty:
+            if expected == "apex_approver":
+                if not user.role or user.role.value != "director":
+                    raise ValueError("Action requires Director authority")
+            elif expected != group and not is_initiator_acting_as_faculty:
                 raise ValueError(f"Action requires role {expected}, but user has {group}")
+
+        # Exact Dean separation via FundOwnership / authority_key (prevent cross-fund Dean leakage)
+        is_dean_step = (role_value == "dean_pd") or (step.user_group in ("dean", "dean_approver", "dean_pd"))
+        if is_dean_step:
+            from app.services.workflow_engine import resolve_fund_authority_key
+            from app.services.fund_ownership import authority_key as _user_auth_key
+            sof_name = None
+            dept_id = None
+            dept_name = None
+            project_code = None
+            item_res = await self.db.execute(
+                select(PurchaseRequestItem).where(PurchaseRequestItem.purchase_request_id == pr.id).limit(1)
+            )
+            first_item = item_res.scalar_one_or_none()
+            if first_item and first_item.budget_file_id:
+                bm = await self.db.get(BudgetMaster, first_item.budget_file_id)
+                if bm:
+                    sof_name = bm.source_of_fund
+                    dept_id = bm.department_id
+                    project_code = bm.project_code
+            sof_id_resolved = await self.resolve_sof_id(pr, phase_id=flow.phase_id)
+            expected_dean_key = await resolve_fund_authority_key(
+                self.db,
+                source_of_fund_id=sof_id_resolved,
+                source_of_fund_name=sof_name,
+                department_id=dept_id,
+                department_name=dept_name,
+                project_code=project_code,
+                for_aa=True,
+            )
+            if expected_dean_key and _user_auth_key(user) != expected_dean_key:
+                raise ValueError(f"Action requires fund authority '{expected_dean_key}', not '{_user_auth_key(user)}'")
 
         is_hod = (role_value == "hod") or (step.user_group == "hod")
         if is_hod:
@@ -812,7 +847,7 @@ class FlowEngineService:
         flow = PurchaseRequestFlow(
             purchase_request_id=pr.id,
             phase_id=first_phase.id,
-            step_order=1,
+            step_order=first_step.step_order,
             rejected=False,
         )
         self.db.add(flow)

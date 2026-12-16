@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, and_, or_, desc, update
 from sqlalchemy.orm import selectinload
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Any, Optional
 
 from app.core.database import get_db
 from app.core.deps import get_current_user
@@ -15,6 +15,12 @@ from app.models.user import User, RoleManager, Department
 from app.models.budget import BudgetMaster, FinancialYear
 from app.models.administrative_approval import AdministrativeApproval, AdministrativeApprovalHistory, AdministrativeApprovalNominee
 from app.services.authority_assignment import resolve_authority_user, assigned_user_may_act, _role_matches
+from app.services.workflow_engine import (
+    ResolvedWorkflowStep,
+    WorkflowConfigurationError,
+    resolve_aa_workflow_from_db,
+    resolve_step_assigned_user,
+)
 from app.services.institutional_rules import (
     RULE_VERSION,
     UnresolvedPolicyError,
@@ -115,19 +121,50 @@ async def resolve_next_step(db: AsyncSession, aa: AdministrativeApproval, steps:
     return None
 
 
+def _step_matches_role(step: Any, role_str: Optional[str]) -> bool:
+    if not role_str:
+        return False
+    r = role_str.strip().lower()
+    candidates = {
+        (getattr(step, "user_group", None) or "").strip().lower(),
+        (getattr(step, "role_value", None) or "").strip().lower(),
+        (getattr(step, "role_name", None) or "").strip().lower(),
+    } - {""}
+    return r in candidates
+
+
+def _can_user_act_on_aa(user: User, aa: AdministrativeApproval) -> bool:
+    if not user.is_active or not user.is_approved:
+        return False
+    if aa.status in ("Administrative Approval Granted", "Rejected", "Draft"):
+        return False
+    if aa.status == "Returned to PI" and (aa.pending_with or "").upper() == "PI":
+        return aa.pi_id == user.id
+    if not aa.pending_with:
+        return False
+    if aa.pending_with.startswith("Nominee "):
+        try:
+            step_order = int(aa.pending_with.split(" ", 1)[1])
+            return any(n.step_order == step_order and n.nominee_id == user.id for n in (aa.nominees or []))
+        except (ValueError, IndexError):
+            return False
+    dept_id = aa.pi.department_id if aa.pi else None
+    return assigned_user_may_act(user, aa.assigned_authority_id, aa.pending_with, dept_id)
+
+
 async def resolve_aa_pending_step(db: AsyncSession, aa: AdministrativeApproval, steps: list, aa_history: list) -> Optional[dict]:
     # Trace history to find approved indices
     sorted_history = sorted(aa_history, key=lambda x: x.acted_at)
     approved_indices = set()
     for i, h in enumerate(sorted_history):
         status = h.status
-        role = h.approver_role.lower()
+        role = (h.approver_role or "").lower()
         if status == "Submitted":
             approved_indices = set()
         elif status == "Approved":
             found_idx = -1
             for idx, step in enumerate(steps):
-                if idx not in approved_indices and step.user_group.lower() == role:
+                if idx not in approved_indices and _step_matches_role(step, role):
                     found_idx = idx
                     break
             if found_idx != -1:
@@ -135,13 +172,13 @@ async def resolve_aa_pending_step(db: AsyncSession, aa: AdministrativeApproval, 
         elif status in ("Returned", "Returned to PI", "Send Back"):
             target_role = None
             for prev_h in reversed(sorted_history[:i]):
-                if prev_h.status in ("Approved", "Submitted") and prev_h.approver_role.lower() != role:
-                    target_role = prev_h.approver_role.lower()
+                if prev_h.status in ("Approved", "Submitted") and (prev_h.approver_role or "").lower() != role:
+                    target_role = (prev_h.approver_role or "").lower()
                     break
             if target_role and target_role != "pi":
                 target_idx = -1
                 for idx in sorted(approved_indices, reverse=True):
-                    if steps[idx].user_group.lower() == target_role:
+                    if _step_matches_role(steps[idx], target_role):
                         target_idx = idx
                         break
                 if target_idx != -1:
@@ -156,8 +193,10 @@ async def resolve_aa_pending_step(db: AsyncSession, aa: AdministrativeApproval, 
     for idx, step in enumerate(steps):
         if idx in approved_indices:
             continue
+        if getattr(step, "is_skipped", False):
+            continue
         if step.skip_condition:
-            context = {"aa": aa}
+            context = {"aa": aa, "pr": aa, "total_cost": aa.total_cost, "amount": aa.total_cost}
             try:
                 should_skip = safe_eval(step.skip_condition, context)
             except Exception:
@@ -206,32 +245,30 @@ async def _resolve_aa_steps_for_request(
     dept_name: Optional[str] = None,
     aa_history: Optional[list] = None,
     source_of_fund_id: Optional[int] = None,
+    aa_obj: Optional[AdministrativeApproval] = None,
+    force_refresh: bool = False,
 ) -> list:
-    """Resolve AA workflow steps from institutional_rules.py, preserving legacy/custom workflows."""
-    if _is_legacy_inflight_aa(form_details, aa_history):
-        return await _get_aa_workflow_steps(db, total_cost, mode_of_procurement, source_of_fund_id)
+    """Resolve AA workflow steps from snapshot (if present) or Admin Settings (`AdministrativeApprovalWorkflow`)."""
+    fd = form_details or {}
+    if not force_refresh and isinstance(fd.get("_workflow_snapshot"), list) and fd["_workflow_snapshot"]:
+        return [
+            ResolvedWorkflowStep.from_snapshot_dict(item)
+            for item in fd["_workflow_snapshot"]
+            if not item.get("is_skipped")
+        ]
 
-    canonical_mode = canonicalize_procurement_mode(mode_of_procurement)
-    if canonical_mode in _INSTITUTIONAL_CANONICAL_MODES:
-        try:
-            fund_auth = resolve_fund_authority(
-                source_of_fund=budget_file.source_of_fund if budget_file else None,
-                purchase_type=None,
-                nature_of_requirement=(form_details or {}).get("nature_of_requirement"),
-                department_name=dept_name,
-                project_code=budget_file.project_code if budget_file else None,
-            )
-            aa_rule = resolve_aa_rules(total_cost, canonical_mode, fund_auth)
-            return [
-                _ResolvedAAStep(user_group=role, step_order=idx)
-                for idx, role in enumerate(aa_rule.approver_sequence, start=1)
-            ]
-        except UnresolvedPolicyError:
-            if aa_history:
-                return await _get_aa_workflow_steps(db, total_cost, mode_of_procurement, source_of_fund_id)
-            raise
-
-    return await _get_aa_workflow_steps(db, total_cost, mode_of_procurement, source_of_fund_id)
+    dept_id = budget_file.department_id if budget_file else (aa_obj.pi.department_id if aa_obj and aa_obj.pi else None)
+    steps, _meta = await resolve_aa_workflow_from_db(
+        db,
+        total_cost=total_cost,
+        mode_of_procurement=mode_of_procurement,
+        budget_file=budget_file,
+        form_details=fd,
+        department_id=dept_id,
+        department_name=dept_name,
+        aa_obj=aa_obj,
+    )
+    return [s for s in steps if not s.is_skipped]
 
 
 async def realign_aa_routing(db: AsyncSession, aa: AdministrativeApproval) -> None:
@@ -798,16 +835,17 @@ async def create_aa(
 
     dept_name = budget_file.department.name if budget_file.department else None
     try:
-        steps = await _resolve_aa_steps_for_request(
+        all_resolved_steps, wf_meta = await resolve_aa_workflow_from_db(
             db,
-            total_cost,
-            mode_of_procurement,
-            budget_file,
+            total_cost=total_cost,
+            mode_of_procurement=mode_of_procurement,
+            budget_file=budget_file,
             form_details=form_details,
-            dept_name=dept_name,
-            source_of_fund_id=source_of_fund_id,
+            department_id=budget_file.department_id or user.department_id,
+            department_name=dept_name,
         )
-    except UnresolvedPolicyError as exc:
+        steps = [s for s in all_resolved_steps if not s.is_skipped]
+    except (UnresolvedPolicyError, WorkflowConfigurationError) as exc:
         raise HTTPException(status_code=422, detail=str(exc))
     if not steps:
         raise HTTPException(status_code=422, detail="No Administrative Approval workflow configured. Please configure one in Admin Settings → Workflows.")
@@ -882,14 +920,14 @@ async def create_aa(
         if pac_required and "pac" not in approved_sa_types and (not existing_draft.pac_dept_cert_path or not existing_draft.pac_vendor_cert_path):
             raise HTTPException(status_code=422, detail="Department and vendor PAC certificates are required.")
 
-    # Persist institutional rule version metadata for auditability and historical preservation
-    resolved_rule_meta = {}
-    if canonicalize_procurement_mode(mode_of_procurement) in _INSTITUTIONAL_CANONICAL_MODES:
-        resolved_rule_meta = {
-            "rule_version": RULE_VERSION,
-            "canonical_procurement_mode": canonicalize_procurement_mode(mode_of_procurement),
-            "approver_sequence": [s.user_group for s in steps],
-        }
+    # Persist workflow snapshot & version metadata for auditability and historical preservation
+    resolved_rule_meta = {
+        "rule_version": RULE_VERSION,
+        "canonical_procurement_mode": canonicalize_procurement_mode(mode_of_procurement),
+        "approver_sequence": [s.display_label() for s in steps],
+        "_workflow_snapshot": [s.to_snapshot_dict() for s in all_resolved_steps],
+        "_workflow_meta": wf_meta,
+    }
 
     # Create the AdministrativeApproval request
     draft_id = body.get("draft_id")
@@ -982,13 +1020,16 @@ async def create_aa(
     next_step_data = await resolve_next_step(db, aa, steps, -1)
     if next_step_data:
         first_step = next_step_data["step"]
-        first_role = first_step.user_group
+        first_role = first_step.display_label() if hasattr(first_step, "display_label") else first_step.user_group
         aa.status = f"Submitted to {first_role}"
-        aa.pending_with = first_step.user_group
-        assigned = await resolve_authority_user(db, first_role, user.department_id)
-        if not assigned:
+        aa.pending_with = first_role
+        assigned_id = getattr(first_step, "assigned_authority_id", None)
+        if not assigned_id:
+            assigned = await resolve_authority_user(db, first_role, user.department_id)
+            assigned_id = assigned.id if assigned else None
+        if not assigned_id:
             raise HTTPException(status_code=409, detail=f"No active authority is configured for {first_role}.")
-        aa.assigned_authority_id = assigned.id
+        aa.assigned_authority_id = assigned_id
     else:
         # If all steps are skipped (rare, but theoretically possible), auto-grant
         aa.status = "Administrative Approval Granted"
@@ -1126,12 +1167,6 @@ async def list_aas(
     result = await db.execute(query)
     aas = result.scalars().all()
     
-    for aa in aas:
-        try:
-            await realign_aa_routing(db, aa)
-        except Exception:
-            pass  # never let one AA's realign failure break the entire list
-
     serialized = []
     for aa in aas:
       serialized.append({
@@ -1155,6 +1190,8 @@ async def list_aas(
           'fc_resolution_number': aa.fc_resolution_number,
           'status': aa.status,
           'pending_with': _resolve_pending_with(aa),
+          'assigned_authority_id': aa.assigned_authority_id,
+          'can_act': _can_user_act_on_aa(user, aa),
           'submitted_date': (
               aa.created_at.isoformat() + 'Z' if aa.created_at else None
           ),
@@ -1282,11 +1319,86 @@ async def get_aa_detail(
             "nominee_dept": nom.nominee.department.short_code if (nom.nominee and nom.nominee.department) else "-",
         })
 
+    # Build dynamic workflow_steps for frontend timeline & authorization
+    workflow_steps_out = []
+    try:
+        fd = aa.form_details or {}
+        if isinstance(fd.get("_workflow_snapshot"), list) and fd["_workflow_snapshot"]:
+            raw_steps = [ResolvedWorkflowStep.from_snapshot_dict(item) for item in fd["_workflow_snapshot"]]
+        else:
+            raw_steps, _ = await resolve_aa_workflow_from_db(
+                db,
+                total_cost=aa.total_cost,
+                mode_of_procurement=aa.mode_of_procurement,
+                budget_file=aa.budget_file,
+                form_details=fd,
+                department_id=aa.budget_file.department_id if aa.budget_file else (aa.pi.department_id if aa.pi else None),
+                department_name=aa.pi.department.name if aa.pi and aa.pi.department else None,
+                aa_obj=aa,
+            )
+        active_only = [s for s in raw_steps if not s.is_skipped]
+        pending_step_data = await resolve_aa_pending_step(db, aa, active_only, list(aa.history or []))
+        pending_idx = pending_step_data["idx"] if pending_step_data else None
+        sorted_hist = sorted(aa.history or [], key=lambda x: x.acted_at or datetime.min)
+        last_reset = -1
+        for i_h, h_item in enumerate(sorted_hist):
+            if h_item.status in ("Submitted", "Returned", "Returned to PI", "Send Back") and (h_item.approver_role or "").lower() == "pi":
+                last_reset = i_h
+        valid_approvals = [h_item for h_item in sorted_hist[last_reset + 1 :] if h_item.status == "Approved"]
+        used_hist_ids = set()
+        active_pos = 0
+        for s in raw_steps:
+            if s.is_skipped:
+                workflow_steps_out.append({
+                    "step_order": s.step_order,
+                    "label": s.display_label(),
+                    "user_group": s.user_group,
+                    "role_value": s.role_value,
+                    "assigned_authority_id": s.assigned_authority_id,
+                    "assigned_authority_name": s.assigned_authority_name,
+                    "status": "Skipped",
+                    "acted_by": None,
+                    "acted_at": None,
+                })
+                continue
+            matched_h = next(
+                (h_item for h_item in valid_approvals if h_item.id not in used_hist_ids and _step_matches_role(s, h_item.approver_role)),
+                None,
+            )
+            if matched_h:
+                used_hist_ids.add(matched_h.id)
+                st_label = "Approved"
+            elif aa.status == "Administrative Approval Granted":
+                st_label = "Approved"
+            elif aa.status == "Rejected":
+                st_label = "Rejected" if pending_idx == active_pos else "Upcoming"
+            elif pending_idx == active_pos and aa.status != "Returned to PI":
+                st_label = "Pending"
+            else:
+                st_label = "Upcoming"
+            workflow_steps_out.append({
+                "step_order": s.step_order,
+                "label": s.display_label(),
+                "user_group": s.user_group,
+                "role_value": s.role_value,
+                "assigned_authority_id": s.assigned_authority_id,
+                "assigned_authority_name": s.assigned_authority_name,
+                "status": st_label,
+                "acted_by": matched_h.approver.name if matched_h and matched_h.approver else None,
+                "acted_at": matched_h.acted_at.isoformat() + "Z" if matched_h and matched_h.acted_at else None,
+            })
+            active_pos += 1
+    except Exception:
+        workflow_steps_out = []
+
     return {
         "id": aa.id,
         "aa_number": aa.aa_number or "-",
         "status": aa.status,
         "pending_with": _resolve_pending_with(aa),
+        "assigned_authority_id": aa.assigned_authority_id,
+        "can_act": _can_user_act_on_aa(user, aa),
+        "workflow_steps": workflow_steps_out,
         "pi_id": aa.pi_id,
         "created_at": aa.created_at.isoformat() + "Z" if aa.created_at else None,
         "attachment_path": aa.attachment_path,
@@ -1390,8 +1502,6 @@ async def action_aa(
     aa = result.scalar_one_or_none()
     if not aa:
         raise HTTPException(status_code=404, detail="Administrative Approval request not found.")
-        
-    await realign_aa_routing(db, aa)
     
     # 2. Re-fetch with all relationships loaded for action processing
     result = await db.execute(
@@ -1440,8 +1550,9 @@ async def action_aa(
             dept_name=dept_name,
             aa_history=aa_history,
             source_of_fund_id=source_of_fund_id,
+            aa_obj=aa,
         )
-    except UnresolvedPolicyError as exc:
+    except (UnresolvedPolicyError, WorkflowConfigurationError) as exc:
         raise HTTPException(status_code=422, detail=str(exc))
     if not steps:
         raise HTTPException(status_code=422, detail="No Administrative Approval workflow configured. Please configure one in Admin Settings → Workflows.")
@@ -1511,6 +1622,26 @@ async def action_aa(
                 detail=f"Total Cost ₹{aa.total_cost:,.2f} exceeds Available Budget Balance ₹{aa.budget_file.available_balance:,.2f}."
             )
             
+        # Re-resolve workflow from Admin Settings on PI resubmission in case cost/mode changed
+        try:
+            all_resub_steps, resub_meta = await resolve_aa_workflow_from_db(
+                db,
+                total_cost=aa.total_cost,
+                mode_of_procurement=aa.mode_of_procurement,
+                budget_file=aa.budget_file,
+                form_details=aa.form_details,
+                department_id=aa.budget_file.department_id if aa.budget_file else (aa.pi.department_id if aa.pi else user.department_id),
+                department_name=dept_name,
+                aa_obj=aa,
+            )
+            steps = [s for s in all_resub_steps if not s.is_skipped]
+            fd_copy = dict(aa.form_details or {})
+            fd_copy["_workflow_snapshot"] = [s.to_snapshot_dict() for s in all_resub_steps]
+            fd_copy["_workflow_meta"] = resub_meta
+            aa.form_details = fd_copy
+        except WorkflowConfigurationError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+
         # Determine next active step starting from -1 using resolve_aa_pending_step with simulated history
         simulated_history = list(aa_history)
         new_hist_entry = AdministrativeApprovalHistory(
@@ -1525,13 +1656,16 @@ async def action_aa(
         next_step_data = await resolve_aa_pending_step(db, aa, steps, simulated_history)
         if next_step_data:
             first_step = next_step_data["step"]
-            first_role = first_step.user_group
+            first_role = first_step.display_label() if hasattr(first_step, "display_label") else first_step.user_group
             aa.status = f"Submitted to {first_role}"
-            aa.pending_with = first_step.user_group
-            assigned = await resolve_authority_user(db, first_role, aa.pi.department_id if aa.pi else user.department_id)
-            if not assigned:
+            aa.pending_with = first_role
+            assigned_id = getattr(first_step, "assigned_authority_id", None)
+            if not assigned_id:
+                assigned = await resolve_authority_user(db, first_role, aa.pi.department_id if aa.pi else user.department_id)
+                assigned_id = assigned.id if assigned else None
+            if not assigned_id:
                 raise HTTPException(status_code=409, detail=f"No active authority is configured for {first_role}.")
-            aa.assigned_authority_id = assigned.id
+            aa.assigned_authority_id = assigned_id
             
             # Notify group
             await notify_group(
@@ -1750,20 +1884,15 @@ async def action_aa(
 
     elif current_idx != -1:
         current_step = steps[current_idx]
-        req_group = current_step.user_group.lower()
+        req_group = (current_step.display_label() if hasattr(current_step, "display_label") else current_step.user_group).lower()
         
-        # Check authorization using strict role matching (Dean R&C != Dean P&D, Registrar != Director)
-        def is_user_in_group(u: User, target_group: str) -> bool:
-            return _role_matches(u.role, target_group)
-
         if "hod" in req_group:
-            if not is_user_in_group(user, req_group) or aa.pi.department_id != user.department_id:
+            if not _role_matches(user.role, "hod") or aa.pi.department_id != user.department_id:
                 raise HTTPException(status_code=403, detail="Only the HOD of the department can act on this request.")
-        else:
-            if not is_user_in_group(user, req_group):
-                raise HTTPException(status_code=403, detail=f"Only users with role/group {req_group.upper()} can act on this request.")
+        elif not assigned_user_may_act(user, aa.assigned_authority_id, aa.pending_with or req_group, aa.pi.department_id if aa.pi else None):
+            raise HTTPException(status_code=403, detail=f"Only the assigned authority ({req_group.upper()}) can act on this request.")
                 
-        approver_role = current_step.user_group
+        approver_role = current_step.display_label() if hasattr(current_step, "display_label") else current_step.user_group
         
         if action == "Approve":
             if "hod" in req_group:
@@ -1832,13 +1961,16 @@ async def action_aa(
                 next_step_data = await resolve_aa_pending_step(db, aa, steps, simulated_history)
                 if next_step_data:
                     next_step = next_step_data["step"]
-                    next_role = next_step.user_group
+                    next_role = next_step.display_label() if hasattr(next_step, "display_label") else next_step.user_group
                     aa.status = f"Pending with {next_role}"
                     aa.pending_with = next_role
-                    assigned = await resolve_authority_user(db, next_role, aa.pi.department_id if aa.pi else None)
-                    if not assigned:
+                    assigned_id = getattr(next_step, "assigned_authority_id", None)
+                    if not assigned_id:
+                        assigned = await resolve_authority_user(db, next_role, aa.pi.department_id if aa.pi else None)
+                        assigned_id = assigned.id if assigned else None
+                    if not assigned_id:
                         raise HTTPException(status_code=409, detail=f"No active authority is configured for {next_role}.")
-                    aa.assigned_authority_id = assigned.id
+                    aa.assigned_authority_id = assigned_id
                     hist_status = "Approved"
                     await notify_group(
                         db,
@@ -1880,13 +2012,16 @@ async def action_aa(
                 next_step_data = await resolve_aa_pending_step(db, aa, steps, simulated_history)
                 if next_step_data:
                     next_step = next_step_data["step"]
-                    next_role = next_step.user_group
+                    next_role = next_step.display_label() if hasattr(next_step, "display_label") else next_step.user_group
                     aa.status = f"Pending with {next_role}"
                     aa.pending_with = next_role
-                    assigned = await resolve_authority_user(db, next_role, aa.pi.department_id if aa.pi else None)
-                    if not assigned:
+                    assigned_id = getattr(next_step, "assigned_authority_id", None)
+                    if not assigned_id:
+                        assigned = await resolve_authority_user(db, next_role, aa.pi.department_id if aa.pi else None)
+                        assigned_id = assigned.id if assigned else None
+                    if not assigned_id:
                         raise HTTPException(status_code=409, detail=f"No active authority is configured for {next_role}.")
-                    aa.assigned_authority_id = assigned.id
+                    aa.assigned_authority_id = assigned_id
                     hist_status = "Approved"
                     
                     # Notify next role group
@@ -1976,8 +2111,12 @@ async def action_aa(
                 else:
                     aa.status = f"Returned to {prev_role}"
                     aa.pending_with = prev_role
-                    assigned = await resolve_authority_user(db, prev_role, aa.pi.department_id if aa.pi else None)
-                    aa.assigned_authority_id = assigned.id if assigned else None
+                    prev_step = next((s for s in steps if _step_matches_role(s, prev_role)), None)
+                    assigned_id = getattr(prev_step, "assigned_authority_id", None) if prev_step else None
+                    if not assigned_id:
+                        assigned = await resolve_authority_user(db, prev_role, aa.pi.department_id if aa.pi else None)
+                        assigned_id = assigned.id if assigned else None
+                    aa.assigned_authority_id = assigned_id
                     hist_status = "Returned"
                     await notify_group(
                         db,

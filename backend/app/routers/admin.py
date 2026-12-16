@@ -2670,7 +2670,15 @@ async def create_aa_workflow(body: dict, db: AsyncSession = Depends(get_db), _=A
     
     if not user_group:
         raise HTTPException(status_code=400, detail="user_group is required")
-        
+
+    if skip_condition and skip_condition.strip():
+        import ast
+        try:
+            ast.parse(skip_condition.strip(), mode="eval")
+        except SyntaxError as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid skip_condition syntax: {exc}")
+
+    source_of_fund_id = body.get("source_of_fund_id")
     if step_order is None:
         res = await db.execute(
             select(func.max(AdministrativeApprovalWorkflow.step_order))
@@ -2679,6 +2687,7 @@ async def create_aa_workflow(body: dict, db: AsyncSession = Depends(get_db), _=A
                     AdministrativeApprovalWorkflow.category_id == category_id,
                     AdministrativeApprovalWorkflow.procurement_id == procurement_id,
                     AdministrativeApprovalWorkflow.purchase_type == purchase_type,
+                    AdministrativeApprovalWorkflow.source_of_fund_id == source_of_fund_id,
                 )
             )
         )
@@ -2694,7 +2703,7 @@ async def create_aa_workflow(body: dict, db: AsyncSession = Depends(get_db), _=A
         procurement_id=procurement_id,
         purchase_type=purchase_type,
         skip_condition=skip_condition,
-        source_of_fund_id=body.get("source_of_fund_id"),  # None = any fund (default)
+        source_of_fund_id=source_of_fund_id,  # None = any fund (default)
     )
     db.add(s)
     await db.commit()
@@ -2724,7 +2733,14 @@ async def update_aa_workflow(step_id: int, body: dict, db: AsyncSession = Depend
     if "purchase_type" in body:
         s.purchase_type = body["purchase_type"]
     if "skip_condition" in body:
-        s.skip_condition = body["skip_condition"]
+        sc = body["skip_condition"]
+        if sc and str(sc).strip():
+            import ast
+            try:
+                ast.parse(str(sc).strip(), mode="eval")
+            except SyntaxError as exc:
+                raise HTTPException(status_code=400, detail=f"Invalid skip_condition syntax: {exc}")
+        s.skip_condition = sc
     if "source_of_fund_id" in body:
         s.source_of_fund_id = body["source_of_fund_id"]
         
@@ -2867,5 +2883,424 @@ async def reset_aa_workflows(body: dict, db: AsyncSession = Depends(get_db), _=A
     # Specific combination: just delete the override — global defaults now apply
     await db.commit()
     return {"message": "Override removed. Global default flow will now apply."}
+
+
+# ── Fund Ownership Configuration (Dynamic Authority-to-Fund Routing) ──────
+@router.get("/fund-ownerships")
+async def list_fund_ownerships(db: AsyncSession = Depends(get_db), _=AdminDep):
+    from app.models.budget import FundOwnership
+    from sqlalchemy.orm import selectinload
+
+    rows = (
+        await db.execute(
+            select(FundOwnership)
+            .options(selectinload(FundOwnership.source_of_fund), selectinload(FundOwnership.department))
+            .order_by(FundOwnership.source_of_fund_id, FundOwnership.department_id, FundOwnership.id)
+        )
+    ).scalars().all()
+    return [
+        {
+            "id": r.id,
+            "authority_key": r.authority_key,
+            "source_of_fund_id": r.source_of_fund_id,
+            "source_of_fund_name": r.source_of_fund.name if r.source_of_fund else None,
+            "department_id": r.department_id,
+            "department_name": r.department.name if r.department else None,
+            "can_allocate": r.can_allocate,
+            "can_reallocate": r.can_reallocate,
+            "is_aa_authority": r.is_aa_authority,
+            "is_active": r.is_active,
+        }
+        for r in rows
+    ]
+
+
+@router.post("/fund-ownerships")
+async def create_fund_ownership(body: dict, db: AsyncSession = Depends(get_db), _=AdminDep):
+    from app.models.budget import FundOwnership
+
+    authority_key = (body.get("authority_key") or "").strip()
+    source_of_fund_id = body.get("source_of_fund_id")
+    if not authority_key or not source_of_fund_id:
+        raise HTTPException(status_code=400, detail="authority_key and source_of_fund_id are required")
+
+    row = FundOwnership(
+        authority_key=authority_key,
+        source_of_fund_id=int(source_of_fund_id),
+        department_id=int(body["department_id"]) if body.get("department_id") else None,
+        can_allocate=bool(body.get("can_allocate", False)),
+        can_reallocate=bool(body.get("can_reallocate", False)),
+        is_aa_authority=bool(body.get("is_aa_authority", False)),
+        is_active=bool(body.get("is_active", True)),
+    )
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    return {"message": "Fund ownership created", "id": row.id}
+
+
+@router.put("/fund-ownerships/{fo_id}")
+async def update_fund_ownership(fo_id: int, body: dict, db: AsyncSession = Depends(get_db), _=AdminDep):
+    from app.models.budget import FundOwnership
+
+    row = (await db.execute(select(FundOwnership).where(FundOwnership.id == fo_id))).scalar_one_or_none()
+    if not row:
+        raise HTTPException(status_code=404, detail="Fund ownership not found")
+    for field in ("authority_key", "source_of_fund_id", "department_id", "can_allocate", "can_reallocate", "is_aa_authority", "is_active"):
+        if field in body:
+            setattr(row, field, body[field])
+    await db.commit()
+    return {"message": "Fund ownership updated"}
+
+
+@router.delete("/fund-ownerships/{fo_id}")
+async def delete_fund_ownership(fo_id: int, db: AsyncSession = Depends(get_db), _=AdminDep):
+    from app.models.budget import FundOwnership
+
+    row = (await db.execute(select(FundOwnership).where(FundOwnership.id == fo_id))).scalar_one_or_none()
+    if not row:
+        raise HTTPException(status_code=404, detail="Fund ownership not found")
+    await db.delete(row)
+    await db.commit()
+    return {"message": "Fund ownership deleted"}
+
+
+# ── Pending Workflow Audit & Controlled Reconciliation ────────────────────
+@router.get("/workflow-audit")
+async def get_workflow_audit(db: AsyncSession = Depends(get_db), _=AdminDep):
+    """Dry-run audit of all existing pending files across AA and PR modules."""
+    from app.services.workflow_engine import audit_pending_workflows
+
+    mismatches = await audit_pending_workflows(db)
+    return {"total_mismatches": len(mismatches), "mismatches": mismatches}
+
+
+@router.post("/workflow-reconcile")
+async def reconcile_pending_workflows(body: dict, db: AsyncSession = Depends(get_db), admin_user: User = AdminDep):
+    """Controlled, auditable reconciliation for explicitly selected pending files.
+
+    Dry-run by default (`apply=False`). Never modifies completed records or historical approvals.
+    """
+    from app.services.workflow_engine import audit_pending_workflows, resolve_aa_workflow_from_db
+    from app.models.administrative_approval import AdministrativeApproval, AdministrativeApprovalHistory
+    from app.models.purchase_request import PurchaseRequest, PurchaseRequestFlow
+    from app.services.flow_engine import FlowEngineService
+
+    apply = bool(body.get("apply", False))
+    target_file_ids = set(body.get("file_ids") or [])
+    mismatches = await audit_pending_workflows(db)
+    if target_file_ids:
+        mismatches = [m for m in mismatches if m["file_id"] in target_file_ids]
+
+    if not apply:
+        return {"dry_run": True, "would_update": len(mismatches), "mismatches": mismatches}
+
+    updated = []
+    for m in mismatches:
+        if m["expected_authority"] == "CONFIGURATION_ERROR":
+            continue
+        if m["module"] == "Administrative Approval":
+            aa = (
+                await db.execute(
+                    select(AdministrativeApproval)
+                    .options(selectinload(AdministrativeApproval.pi), selectinload(AdministrativeApproval.budget_file))
+                    .where(AdministrativeApproval.id == m["record_id"])
+                )
+            ).scalar_one_or_none()
+            if not aa or aa.status in ("Administrative Approval Granted", "Rejected", "Draft", "Returned to PI"):
+                continue
+            dept_id = aa.budget_file.department_id if aa.budget_file else (aa.pi.department_id if aa.pi else None)
+            steps, meta = await resolve_aa_workflow_from_db(
+                db,
+                total_cost=aa.total_cost,
+                mode_of_procurement=aa.mode_of_procurement,
+                budget_file=aa.budget_file,
+                form_details=aa.form_details,
+                department_id=dept_id,
+                aa_obj=aa,
+            )
+            active = [s for s in steps if not s.is_skipped]
+            hist = (
+                await db.execute(
+                    select(AdministrativeApprovalHistory).where(AdministrativeApprovalHistory.approval_id == aa.id)
+                )
+            ).scalars().all()
+            last_reset = -1
+            sorted_hist = sorted(hist, key=lambda x: x.acted_at or datetime.min)
+            for idx, h in enumerate(sorted_hist):
+                if h.status in ("Returned", "Rejected"):
+                    last_reset = idx
+            approved_roles = {(h.approver_role or "").strip().lower() for h in sorted_hist[last_reset + 1 :] if h.status == "Approved"}
+            next_step = next(
+                (s for s in active if not ({(s.role_value or "").lower(), (s.role_name or "").lower(), (s.user_group or "").lower()} - {""} & approved_roles)),
+                None,
+            )
+            if next_step:
+                aa.pending_with = next_step.display_label()
+                aa.status = f"Pending with {aa.pending_with}"
+                aa.assigned_authority_id = next_step.assigned_authority_id
+                fd = dict(aa.form_details or {})
+                fd["_workflow_snapshot"] = [s.to_snapshot_dict() for s in steps]
+                fd["_workflow_meta"] = meta
+                fd["_reconciled_by"] = admin_user.id
+                aa.form_details = fd
+                updated.append(m["file_id"])
+        elif m["module"].startswith("Purchase Request"):
+            pr = (await db.execute(select(PurchaseRequest).where(PurchaseRequest.id == m["record_id"]))).scalar_one_or_none()
+            if pr:
+                engine = FlowEngineService(db)
+                await engine.realign_pr_flow(pr)
+                updated.append(m["file_id"])
+
+    await db.commit()
+    return {"dry_run": False, "updated_count": len(updated), "updated_files": updated}
+
+
+# ── Generic Module Workflows (Supporting Approvals, Bill Passing, GRN, Assets, Post-Tender) ──
+@router.get("/module-workflows")
+async def list_module_workflows(
+    module_key: Optional[str] = None,
+    db: AsyncSession = Depends(get_db),
+    _=AdminDep,
+):
+    from app.models.workflow_config import ModuleWorkflowStep
+
+    stmt = (
+        select(ModuleWorkflowStep)
+        .options(
+            selectinload(ModuleWorkflowStep.role),
+            selectinload(ModuleWorkflowStep.source_of_fund),
+            selectinload(ModuleWorkflowStep.department),
+        )
+        .order_by(
+            ModuleWorkflowStep.module_key,
+            ModuleWorkflowStep.sub_type,
+            ModuleWorkflowStep.step_order,
+            ModuleWorkflowStep.id,
+        )
+    )
+    if module_key:
+        stmt = stmt.where(ModuleWorkflowStep.module_key == module_key)
+    rows = (await db.execute(stmt)).scalars().all()
+    return [
+        {
+            "id": r.id,
+            "module_key": r.module_key,
+            "sub_type": r.sub_type,
+            "procurement_id": r.procurement_id,
+            "category_id": r.category_id,
+            "source_of_fund_id": r.source_of_fund_id,
+            "source_of_fund_name": r.source_of_fund.name if r.source_of_fund else None,
+            "department_id": r.department_id,
+            "department_name": r.department.name if r.department else None,
+            "step_order": r.step_order,
+            "role_id": r.role_id,
+            "role_value": r.role.value if r.role else None,
+            "role_name": r.role.name if r.role else None,
+            "user_group": r.user_group,
+            "user_id": r.user_id,
+            "is_enabled": r.is_enabled,
+            "skip_condition": r.skip_condition,
+            "version": r.version,
+            "is_published": r.is_published,
+        }
+        for r in rows
+    ]
+
+
+@router.post("/module-workflows")
+async def create_module_workflow_step(body: dict, db: AsyncSession = Depends(get_db), admin_user: User = AdminDep):
+    from app.models.workflow_config import ModuleWorkflowStep
+    from app.services.workflow_engine import record_workflow_config_audit
+
+    module_key = (body.get("module_key") or "").strip()
+    if not module_key:
+        raise HTTPException(status_code=400, detail="module_key is required")
+
+    skip_condition = body.get("skip_condition")
+    if skip_condition and str(skip_condition).strip():
+        import ast
+        try:
+            ast.parse(str(skip_condition).strip(), mode="eval")
+        except SyntaxError as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid skip_condition syntax: {exc}")
+
+    sub_type = (body.get("sub_type") or "").strip() or None
+    procurement_id = body.get("procurement_id") or None
+    category_id = body.get("category_id") or None
+    source_of_fund_id = body.get("source_of_fund_id") or None
+    department_id = body.get("department_id") or None
+    step_order = body.get("step_order")
+
+    if step_order is None:
+        max_order = (
+            await db.execute(
+                select(func.max(ModuleWorkflowStep.step_order)).where(
+                    and_(
+                        ModuleWorkflowStep.module_key == module_key,
+                        ModuleWorkflowStep.sub_type == sub_type,
+                        ModuleWorkflowStep.procurement_id == procurement_id,
+                        ModuleWorkflowStep.category_id == category_id,
+                        ModuleWorkflowStep.source_of_fund_id == source_of_fund_id,
+                        ModuleWorkflowStep.department_id == department_id,
+                    )
+                )
+            )
+        ).scalar() or 0
+        step_order = int(max_order) + 1
+
+    step = ModuleWorkflowStep(
+        module_key=module_key,
+        sub_type=sub_type,
+        procurement_id=procurement_id,
+        category_id=category_id,
+        source_of_fund_id=source_of_fund_id,
+        department_id=department_id,
+        step_order=int(step_order),
+        role_id=body.get("role_id") or None,
+        user_group=(body.get("user_group") or "").strip() or None,
+        user_id=body.get("user_id") or None,
+        is_enabled=bool(body.get("is_enabled", True)),
+        skip_condition=skip_condition,
+        is_published=True,
+    )
+    db.add(step)
+    await db.flush()
+    await record_workflow_config_audit(
+        db,
+        workflow_type="module_workflow",
+        module_key=module_key,
+        action="create",
+        changed_by_id=admin_user.id,
+        details={"step_id": step.id, "sub_type": sub_type, "step_order": step.step_order, "user_group": step.user_group, "role_id": step.role_id},
+    )
+    await db.commit()
+    return {"message": "Module workflow step created", "id": step.id}
+
+
+@router.put("/module-workflows/{step_id}")
+async def update_module_workflow_step(step_id: int, body: dict, db: AsyncSession = Depends(get_db), admin_user: User = AdminDep):
+    from app.models.workflow_config import ModuleWorkflowStep
+    from app.services.workflow_engine import record_workflow_config_audit
+
+    step = (await db.execute(select(ModuleWorkflowStep).where(ModuleWorkflowStep.id == step_id))).scalar_one_or_none()
+    if not step:
+        raise HTTPException(status_code=404, detail="Module workflow step not found")
+
+    if "skip_condition" in body and body["skip_condition"] and str(body["skip_condition"]).strip():
+        import ast
+        try:
+            ast.parse(str(body["skip_condition"]).strip(), mode="eval")
+        except SyntaxError as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid skip_condition syntax: {exc}")
+
+    for field in ("sub_type", "procurement_id", "category_id", "source_of_fund_id", "department_id", "step_order", "role_id", "user_group", "user_id", "is_enabled", "skip_condition", "is_published"):
+        if field in body:
+            setattr(step, field, body[field])
+    step.version = int(step.version or 1) + 1
+    await record_workflow_config_audit(
+        db,
+        workflow_type="module_workflow",
+        module_key=step.module_key,
+        action="update",
+        changed_by_id=admin_user.id,
+        details={"step_id": step.id, "version": step.version},
+    )
+    await db.commit()
+    return {"message": "Module workflow step updated"}
+
+
+@router.patch("/module-workflows/{step_id}/toggle")
+async def toggle_module_workflow_step(step_id: int, db: AsyncSession = Depends(get_db), admin_user: User = AdminDep):
+    from app.models.workflow_config import ModuleWorkflowStep
+    from app.services.workflow_engine import record_workflow_config_audit
+
+    step = (await db.execute(select(ModuleWorkflowStep).where(ModuleWorkflowStep.id == step_id))).scalar_one_or_none()
+    if not step:
+        raise HTTPException(status_code=404, detail="Module workflow step not found")
+    step.is_enabled = not step.is_enabled
+    step.version = int(step.version or 1) + 1
+    await record_workflow_config_audit(
+        db,
+        workflow_type="module_workflow",
+        module_key=step.module_key,
+        action="toggle",
+        changed_by_id=admin_user.id,
+        details={"step_id": step.id, "is_enabled": step.is_enabled},
+    )
+    await db.commit()
+    return {"message": "Module workflow step toggled", "is_enabled": step.is_enabled}
+
+
+@router.post("/module-workflows/reorder")
+async def reorder_module_workflow_steps(body: dict, db: AsyncSession = Depends(get_db), admin_user: User = AdminDep):
+    from app.models.workflow_config import ModuleWorkflowStep
+    from app.services.workflow_engine import record_workflow_config_audit
+
+    step_ids = body.get("step_ids") or []
+    for idx, sid in enumerate(step_ids, start=1):
+        step = (await db.execute(select(ModuleWorkflowStep).where(ModuleWorkflowStep.id == sid))).scalar_one_or_none()
+        if step:
+            step.step_order = idx
+    await record_workflow_config_audit(
+        db,
+        workflow_type="module_workflow",
+        action="reorder",
+        changed_by_id=admin_user.id,
+        details={"step_ids": step_ids},
+    )
+    await db.commit()
+    return {"message": "Module workflow steps reordered"}
+
+
+@router.delete("/module-workflows/{step_id}")
+async def delete_module_workflow_step(step_id: int, db: AsyncSession = Depends(get_db), admin_user: User = AdminDep):
+    from app.models.workflow_config import ModuleWorkflowStep
+    from app.services.workflow_engine import record_workflow_config_audit
+
+    step = (await db.execute(select(ModuleWorkflowStep).where(ModuleWorkflowStep.id == step_id))).scalar_one_or_none()
+    if not step:
+        raise HTTPException(status_code=404, detail="Module workflow step not found")
+    mod_key = step.module_key
+    await db.delete(step)
+    await record_workflow_config_audit(
+        db,
+        workflow_type="module_workflow",
+        module_key=mod_key,
+        action="delete",
+        changed_by_id=admin_user.id,
+        details={"step_id": step_id},
+    )
+    await db.commit()
+    return {"message": "Module workflow step deleted"}
+
+
+@router.get("/workflow-config-audits")
+async def list_workflow_config_audits(limit: int = 100, db: AsyncSession = Depends(get_db), _=AdminDep):
+    from app.models.workflow_config import WorkflowConfigAudit
+
+    rows = (
+        await db.execute(
+            select(WorkflowConfigAudit)
+            .options(selectinload(WorkflowConfigAudit.changed_by))
+            .order_by(WorkflowConfigAudit.id.desc())
+            .limit(min(limit, 500))
+        )
+    ).scalars().all()
+    return [
+        {
+            "id": r.id,
+            "workflow_type": r.workflow_type,
+            "module_key": r.module_key,
+            "action": r.action,
+            "changed_by_name": r.changed_by.name if r.changed_by else "System",
+            "details": r.details or {},
+            "version": r.version,
+            "created_at": r.created_at.isoformat() + "Z" if r.created_at else None,
+        }
+        for r in rows
+    ]
+
+
 
 

@@ -113,9 +113,47 @@ async def _resolve_sa_workflow_steps(
     bf: Optional[BudgetMaster],
     form_data: Optional[dict] = None,
 ) -> list[dict]:
-    """Resolve authority steps from institutional_rules.py (Forms1.zip)."""
+    """Resolve authority steps from Admin ModuleWorkflowStep first, then institutional_rules fallback."""
     fd = form_data or {}
     dept_name = bf.department.name if bf and bf.department else None
+
+    # 1. Check Admin-configured ModuleWorkflowStep for supporting_approval
+    from app.services.workflow_engine import (
+        WorkflowConfigurationError,
+        resolve_module_workflow_from_db,
+        resolve_procurement_mode,
+        resolve_purchase_category,
+    )
+    try:
+        mop = await resolve_procurement_mode(db, procurement_mode) if procurement_mode else None
+        cat = await resolve_purchase_category(db, mop.id, estimated_amount) if mop else None
+        ctx_obj = type("_SAContext", (), {"amount": estimated_amount, "total_cost": estimated_amount, "form_data": fd})()
+        db_steps = await resolve_module_workflow_from_db(
+            db,
+            module_key="supporting_approval",
+            sub_type=form_type,
+            procurement_id=mop.id if mop else None,
+            category_id=cat.id if cat else None,
+            source_of_fund_name=bf.source_of_fund if bf else None,
+            department_id=bf.department_id if bf else None,
+            department_name=dept_name,
+            context_obj=ctx_obj,
+        )
+        active_db_steps = [s for s in db_steps if not s.is_skipped]
+        if active_db_steps:
+            return [
+                {
+                    "role": s.display_label(),
+                    "nominee_id": s.assigned_authority_id,
+                    "role_value": s.role_value,
+                    "step_order": s.step_order,
+                }
+                for s in active_db_steps
+            ]
+    except WorkflowConfigurationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+    # 2. Fallback to institutional_rules.py when no Admin ModuleWorkflowStep is configured for supporting_approval
     try:
         fund_auth = resolve_fund_authority(
             source_of_fund=bf.source_of_fund if bf else None,

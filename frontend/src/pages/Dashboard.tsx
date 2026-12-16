@@ -530,9 +530,37 @@ export const DashboardPage: React.FC = () => {
   const getMyPendingActions = (): PendingActionItem[] => {
     const actions: PendingActionItem[] = [];
 
-    // Generic AA pending actions:
+    // Generic AA pending actions (prefer backend-resolved aa.can_act):
     aas.forEach((aa: any) => {
-      if (['Administrative Approval Granted', 'Rejected', 'Cancelled'].includes(aa.status)) {
+      if (['Administrative Approval Granted', 'Rejected', 'Cancelled', 'Draft'].includes(aa.status)) {
+        return;
+      }
+
+      if (typeof aa.can_act === 'boolean') {
+        if (!aa.can_act) return;
+        const isPendingPI = aa.status === 'Returned to PI' || aa.pending_with?.toUpperCase() === 'PI';
+        const badgeText = isPendingPI ? 'AA Returned' : `AA ${aa.pending_with || 'Review'}`;
+        const badgeColor = isPendingPI
+          ? 'bg-amber-100 text-amber-800 border border-amber-200'
+          : 'bg-blue-100 text-blue-800 border border-blue-200';
+        const actionRequired = isPendingPI
+          ? 'Revise specifications and resubmit request.'
+          : `Pending your action (${aa.pending_with || 'AA Review'}).`;
+
+        actions.push({
+          id: aa.id,
+          number: aa.aa_number !== '-' ? aa.aa_number : `#AA-${aa.id}`,
+          title: aa.item_name || 'Administrative Approval Request',
+          type: 'AA',
+          badgeText,
+          badgeColor,
+          amount: aa.total_cost,
+          link: `/administrative-approvals/${aa.id}`,
+          actionRequired,
+          department: aa.pi_department_name || aa.pi_department?.name || 'Central Office',
+          initiator: aa.pi_name || 'Purchase Initiator',
+          date: formatDate(aa.updated_at || aa.created_at)
+        });
         return;
       }
 

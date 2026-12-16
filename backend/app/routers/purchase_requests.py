@@ -3740,8 +3740,10 @@ async def allocate_budget_file(
     """Allow Dean Budget/Finance or Admin to directly allocate a permanent budget file number
     and resume a purchase request paused at the Budget File Allocation stage."""
     await db.refresh(user, ["role"])
+    from app.services.fund_ownership import authority_key as _user_auth_key
     group_key = user.role.group_key if user.role else None
-    if group_key not in ("dean_approver", "admin"):
+    auth_k = _user_auth_key(user)
+    if group_key != "admin" and auth_k not in ("dean_budget", "dean_pd"):
         raise HTTPException(status_code=403, detail="Only Dean Budget/Finance or Admin can allocate a budget file number")
 
     # Allow Dean P&D (Budget) to allocate budget files

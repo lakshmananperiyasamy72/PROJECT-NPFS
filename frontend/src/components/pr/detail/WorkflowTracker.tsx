@@ -254,10 +254,28 @@ export const WorkflowTracker: React.FC<WorkflowTrackerProps> = ({ aa, pr }) => {
     level2Steps.push({
       name: 'Initiated (PI)',
       description: 'Request submitted for approvals.',
-      status: 'completed',
+      status: activeAA.status === 'Returned to PI' ? 'returned' : 'completed',
       date: formatDate(activeAA.created_at),
       actor: activeAA.pi_name,
     });
+
+    if (Array.isArray(activeAA.workflow_steps) && activeAA.workflow_steps.length > 0) {
+      for (const wfStep of activeAA.workflow_steps) {
+        let st: Stage['status'] = 'pending';
+        if (wfStep.status === 'Approved') st = 'completed';
+        else if (wfStep.status === 'Pending') st = 'current';
+        else if (wfStep.status === 'Rejected') st = 'rejected';
+        else if (wfStep.status === 'Skipped') st = 'completed';
+        level2Steps.push({
+          name: wfStep.label || wfStep.user_group || `Step ${wfStep.step_order}`,
+          description: wfStep.status === 'Skipped' ? 'Skipped by rule condition.' : `Assigned authority: ${wfStep.assigned_authority_name || wfStep.label || wfStep.user_group}`,
+          status: st,
+          date: wfStep.acted_at ? formatDate(wfStep.acted_at) : undefined,
+          actor: wfStep.acted_by || wfStep.assigned_authority_name || wfStep.label,
+        });
+      }
+    } else {
+      // Legacy fallback when workflow_steps is unavailable
 
     // Step 2: HOD Review
     let hodStepStatus: Stage['status'] = 'pending';
@@ -377,12 +395,13 @@ export const WorkflowTracker: React.FC<WorkflowTrackerProps> = ({ aa, pr }) => {
       dirStepStatus = 'rejected';
       dirStepDate = formatDate(activeAA.updated_at);
     }
-    level2Steps.push({
-      name: 'Director Approval',
-      description: 'Final administrative sanction.',
-      status: dirStepStatus,
-      date: dirStepDate,
-    });
+      level2Steps.push({
+        name: 'Director Approval',
+        description: 'Final administrative sanction.',
+        status: dirStepStatus,
+        date: dirStepDate,
+      });
+    }
   }
 
   // ==========================================
