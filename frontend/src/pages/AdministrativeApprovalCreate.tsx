@@ -1155,7 +1155,6 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
               const show2Expert = expertNames.length >= 2;
               const showArDr = cost > 2 * L;
               const showIA = cost > 10 * L;
-              const showTscNote = cost > 30 * L;
 
               const cellB = { border: '1px solid #000', padding: '4px 8px', fontWeight: 'bold' as const, width: '38%', background: '#f7f7f7' } as React.CSSProperties;
               const cellV = { border: '1px solid #000', padding: '4px 8px' } as React.CSSProperties;
@@ -1165,10 +1164,6 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
                   <div style={{ fontWeight: 'bold', fontSize: '13px', textTransform: 'uppercase', letterSpacing: '0.5px', borderBottom: '1px solid #000', paddingBottom: '5px', marginBottom: '10px', color: '#000' }}>
                     Note – Purchase Committee
                   </div>
-                  <p style={{ fontSize: '12px', color: '#555', marginBottom: '8px', fontStyle: 'italic' }}>
-                    The following committee may finalize the above purchase
-                    {cost > 0 ? ` (estimated: ${formatCurrency(cost)})` : ''}:
-                  </p>
                   <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px', color: '#000' }}>
                     <tbody>
                       <tr>
@@ -1205,11 +1200,6 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
                       )}
                     </tbody>
                   </table>
-                  {showTscNote && (
-                    <p style={{ fontSize: '12px', color: '#000', marginTop: '10px', fontStyle: 'italic', borderTop: '1px solid #ccc', paddingTop: '8px', lineHeight: '1.6' }}>
-                      <strong>Note:</strong> The onus of freezing the specification / technical parameters and evaluation of technical parameters shall lie with the <strong>technical sub-committee (TSC)</strong>. PI shall be the convener for such meetings.
-                    </p>
-                  )}
                   {cost === 0 && (
                     <p style={{ fontSize: '11px', color: '#888', marginTop: '6px', fontStyle: 'italic' }}>
                       Enter item costs above to see the applicable committee composition.
