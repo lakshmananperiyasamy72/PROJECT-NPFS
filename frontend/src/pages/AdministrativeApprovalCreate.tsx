@@ -119,6 +119,12 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
   });
   const draftData = draftResponse;
 
+  useEffect(() => {
+    if (!selectedBudgetId && !queryDraftId && budgetFiles.length > 0) {
+      setSelectedBudgetId(budgetFiles[0].id);
+    }
+  }, [budgetFiles, selectedBudgetId, queryDraftId]);
+
   const selectedBudget = useMemo(() => {
     return budgetFiles.find((f: any) => f.id === selectedBudgetId);
   }, [budgetFiles, selectedBudgetId]);
@@ -467,29 +473,11 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
       </div>
 
       <form onSubmit={handleSubmit} noValidate className="space-y-6">
-        {/* Budget Allocation Selector */}
-        <div className="card p-6 bg-white shadow rounded-lg border border-slate-200">
-          <label className="block text-sm font-bold text-slate-700 mb-2">Select Budget Allocation</label>
-          {loadingBudgets ? (
-            <div className="text-slate-500 text-sm flex items-center gap-2">
-              <Loader2 size={16} className="animate-spin" /> Loading your budget allocations...
-            </div>
-          ) : (
-            <select
-              value={selectedBudgetId}
-              onChange={(e) => setSelectedBudgetId(e.target.value ? Number(e.target.value) : '')}
-              className="w-full border border-slate-300 rounded-lg py-2 px-3 text-sm focus:outline-none focus:ring-1 focus:ring-[#1a3a6b] bg-white"
-              required
-            >
-              <option value="">-- Choose Budget Allocation --</option>
-              {budgetFiles.map((file: any) => (
-                <option key={file.id} value={file.id}>
-                  {file.file_no} | {file.item_name} (Avail: {formatCurrency(file.available_amount)})
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
+        {loadingBudgets && !selectedBudget && (
+          <div className="card p-6 bg-white shadow rounded-lg border border-slate-200 text-slate-500 text-sm flex items-center gap-2">
+            <Loader2 size={16} className="animate-spin" /> Loading your budget allocations...
+          </div>
+        )}
 
         {selectedBudget && (
           <>
