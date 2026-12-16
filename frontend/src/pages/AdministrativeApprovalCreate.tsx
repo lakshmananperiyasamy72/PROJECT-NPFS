@@ -680,7 +680,7 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
                     <label className="block font-semibold mb-1">Nature of the item: <span className="text-rose-500">*</span></label>
                     <select
                       value={natureOfItem}
-                      onChange={(e) => setNatureOfItem(e.target.value)}
+                      onChange={(e) => setNatureOfItem(e.target.value as '' | 'Goods' | 'Services')}
                       className="w-full border border-slate-300 rounded-lg py-2 px-3 text-sm focus:outline-none focus:ring-1 focus:ring-[#1a3a6b] bg-white"
                       required
                     >
@@ -693,7 +693,7 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
                     <label className="block font-semibold mb-1">Category of the item: <span className="text-rose-500">*</span></label>
                     <select
                       value={itemCategory}
-                      onChange={(e) => setItemCategory(e.target.value)}
+                      onChange={(e) => setItemCategory(e.target.value as 'Assets' | 'Consumables')}
                       className="w-full border border-slate-300 rounded-lg py-2 px-3 text-sm focus:outline-none focus:ring-1 focus:ring-[#1a3a6b] bg-white"
                       required
                     >
@@ -705,7 +705,7 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
                     <label className="block font-semibold mb-1">Availability of the item in the department: <span className="text-rose-500">*</span></label>
                     <select
                       value={stockAvailable}
-                      onChange={(e) => setStockAvailable(e.target.value)}
+                      onChange={(e) => setStockAvailable(e.target.value as 'Yes' | 'No')}
                       className="w-full border border-slate-300 rounded-lg py-2 px-3 text-sm focus:outline-none focus:ring-1 focus:ring-[#1a3a6b] bg-white"
                       required
                     >
