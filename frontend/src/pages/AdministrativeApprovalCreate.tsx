@@ -1058,10 +1058,6 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
                   <div style={{ fontWeight: 'bold', fontSize: '13px', textTransform: 'uppercase', letterSpacing: '0.5px', borderBottom: '1px solid #000', paddingBottom: '5px', marginBottom: '10px', color: '#000' }}>
                     Note – Purchase Committee
                   </div>
-                  <p style={{ fontSize: '12px', color: '#555', marginBottom: '8px', fontStyle: 'italic' }}>
-                    The following committee may finalize the above purchase
-                    {cost > 0 ? ` (estimated: ${formatCurrency(cost)})` : ''}:
-                  </p>
                   <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px', color: '#000' }}>
                     <tbody>
                       <tr>
