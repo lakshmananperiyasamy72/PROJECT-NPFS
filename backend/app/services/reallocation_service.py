@@ -102,7 +102,12 @@ _ACTIVE_PR_STATUSES = {
 
 
 async def next_global_budget_serial(db: AsyncSession, department_id: Optional[int] = None, financial_year_id: Optional[int] = None) -> int:
-    """Atomically generate the next global sequential file number across all departments and financial years."""
+    """Atomically generate the next sequential file number per department & financial year."""
+    if department_id and financial_year_id:
+        seq_name = f"budget_dept_{int(department_id)}_fy_{int(financial_year_id)}_seq"
+        await db.execute(text(f"CREATE SEQUENCE IF NOT EXISTS {seq_name} START 1"))
+        seq_val = (await db.execute(text(f"SELECT nextval('{seq_name}')"))).scalar_one()
+        return int(seq_val)
     await db.execute(text("CREATE SEQUENCE IF NOT EXISTS budget_global_file_seq START 1"))
     seq_val = (await db.execute(text("SELECT nextval('budget_global_file_seq')"))).scalar_one()
     return int(seq_val)
