@@ -1,13 +1,14 @@
 import React, { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   FileText, CheckCircle, Clock, XCircle, TrendingUp, Package,
-  AlertTriangle, Wallet, Layers, Plus, ChevronRight, User, ShieldAlert
+  AlertTriangle, Wallet, Layers, Plus, ChevronRight, User, ShieldAlert,
+  Bell, ArrowRight, Check
 } from 'lucide-react';
-import { prApi, budgetApi, aaApi, inventoryApi, assetsApi } from '../services/api';
+import { prApi, budgetApi, aaApi, inventoryApi, assetsApi, notificationsApi } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { PR_STATUS_LABELS, PRStatus, PurchaseRequest } from '../types';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { formatCurrency } from '../utils/format';
 import { queryKeys } from '../config/queryKeys';
 
@@ -42,6 +43,101 @@ const authorityProfile = (user: any) => {
     return { key: 'registrar', title: 'Registrar Dashboard', fundLabel: 'Administrative Units' };
   }
   return null;
+};
+
+const DashboardNotificationsPanel: React.FC = () => {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+
+  const { data: notifications = [] } = useQuery({
+    queryKey: ['notifications-list'],
+    queryFn: () => notificationsApi.list().then((res) => res.data),
+    refetchInterval: 30000,
+  });
+
+  const readSingleMutation = useMutation({
+    mutationFn: (id: number) => notificationsApi.read(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['notifications-list'] });
+      queryClient.invalidateQueries({ queryKey: ['notifications', 'unread-count'] });
+    },
+  });
+
+  const readAllMutation = useMutation({
+    mutationFn: () => notificationsApi.readAll(),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['notifications-list'] });
+      queryClient.invalidateQueries({ queryKey: ['notifications', 'unread-count'] });
+    },
+  });
+
+  const unreadCount = notifications.filter((n: any) => !n.is_read).length;
+
+  if (notifications.length === 0) return null;
+
+  return (
+    <div className="bg-white border border-slate-200 rounded-xl shadow-sm overflow-hidden text-left">
+      <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50/80 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <Bell size={16} className="text-[#1a3a6b]" />
+          <h3 className="text-xs font-extrabold text-slate-800 uppercase tracking-wider">
+            Notifications &amp; Action Alerts
+          </h3>
+          {unreadCount > 0 && (
+            <span className="text-[10px] font-bold bg-rose-100 text-rose-700 border border-rose-200 px-2 py-0.5 rounded-full">
+              {unreadCount} Unread
+            </span>
+          )}
+        </div>
+        {unreadCount > 0 && (
+          <button
+            onClick={() => readAllMutation.mutate()}
+            className="inline-flex items-center gap-1 text-[11px] font-bold text-[#1a3a6b] hover:underline"
+          >
+            <Check size={12} />
+            Mark all as read
+          </button>
+        )}
+      </div>
+      <div className="divide-y divide-slate-100 max-h-72 overflow-y-auto">
+        {notifications.slice(0, 6).map((n: any) => (
+          <div
+            key={n.id}
+            onClick={() => {
+              if (!n.is_read) {
+                readSingleMutation.mutate(n.id);
+              }
+              if (n.link) {
+                navigate(n.link);
+              }
+            }}
+            className={`px-5 py-3.5 flex items-center justify-between gap-4 transition-colors cursor-pointer ${
+              n.is_read ? 'bg-white hover:bg-slate-50' : 'bg-blue-50/40 hover:bg-blue-50/70'
+            }`}
+          >
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2">
+                {!n.is_read && <span className="w-2 h-2 rounded-full bg-blue-600 shrink-0" />}
+                <span className="text-xs font-bold text-slate-800 truncate">{n.title}</span>
+                {n.created_at && (
+                  <span className="text-[10px] text-slate-400 font-mono shrink-0">
+                    {new Date(n.created_at).toLocaleDateString()}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-slate-600 mt-0.5 line-clamp-2">{n.message}</p>
+            </div>
+            {n.link && (
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#1a3a6b] bg-slate-100 hover:bg-slate-200 px-3 py-1.5 rounded-lg border border-slate-200 shrink-0">
+                Open
+                <ArrowRight size={12} />
+              </span>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
 };
 
 const AuthorityDashboard: React.FC<{
@@ -80,6 +176,8 @@ const AuthorityDashboard: React.FC<{
         <h1 className="text-2xl font-bold text-slate-900">{profile.title}</h1>
         <p className="text-sm text-slate-600">Authorized fund scope: {profile.fundLabel}</p>
       </div>
+
+      <DashboardNotificationsPanel />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {cards.map(([label, value, Icon]) => (
@@ -181,7 +279,7 @@ export const DashboardPage: React.FC = () => {
   const { data: budgetFiles = [] } = useQuery({
     queryKey: queryKeys.budgets.files(),
     queryFn: () => budgetApi.files().then(r => r.data),
-    enabled: isRole('hod') || !!profile,
+    enabled: isRole('hod', 'faculty') || !!profile,
   });
 
   const safeBudget = {
@@ -391,6 +489,29 @@ export const DashboardPage: React.FC = () => {
       }
     });
 
+    if (stageKey === 'admin_approval' && Array.isArray(budgetFiles)) {
+      budgetFiles.forEach((bf: any) => {
+        if (bf.allocated_initiator_id && !aas.some((aa: any) => Number(aa.budget_file_id) === Number(bf.id))) {
+          const isAssignedToMe = Number(bf.allocated_initiator_id) === Number(user?.id);
+          if (isAssignedToMe || isRole('hod', 'admin', 'dean_approver', 'director')) {
+            items.push({
+              id: bf.id,
+              number: bf.file_no || `#BUDGET-${bf.id}`,
+              department: bf.department?.name || bf.department || user?.department?.name || 'Central Office',
+              description: bf.item_name || 'Budget File Assigned (Initiate AA)',
+              pendingWith: isAssignedToMe ? (user?.name || 'You (Purchase Initiator)') : (bf.allocated_initiator_name || 'Purchase Initiator'),
+              status: 'AWAITING AA INITIATION',
+              type: 'BUDGET',
+              amount: bf.total_allocation || 0,
+              currentStage: 'Administrative Approval',
+              pendingSince: formatDate(bf.updated_at || bf.created_at),
+              link: `/administrative-approvals/create?budget_id=${bf.id}`
+            });
+          }
+        }
+      });
+    }
+
     // Indent and Detailed Tech specifications Stage
     if (stageKey === 'indent_specs') {
       const approvedAAsWithNoPR = scopedAAs.filter((aa: any) => {
@@ -467,7 +588,7 @@ export const DashboardPage: React.FC = () => {
   // 8 Lifecycle stages definition
   const LIFECYCLE_STAGES = [
     { key: 'admin_approval', label: 'Administrative Approval', desc: 'Admin approvals and internal technical committee nominee reviews.' },
-    { key: 'indent_specs', label: 'Indent and Detailed Tech specifications', desc: 'Purchase Initiator creates purchase request form and uploads specifications.' },
+    { key: 'indent_specs', label: 'Specifications', desc: 'Purchase Initiator creates purchase request form and uploads specifications.' },
     { key: 'tendering', label: 'Tendering', desc: 'Procurement section publishes tender or processes local purchase selection.' },
     { key: 'tech_eval', label: 'Technical Evaluation', desc: 'Expert committee reviews submitted technical bids and signs evaluation report.' },
     { key: 'fin_eval', label: 'Financial Sanctions', desc: 'Dean/Director reviews financial comparative sheets and grants sanction.' },
@@ -513,13 +634,29 @@ export const DashboardPage: React.FC = () => {
     } else if (flow.expected_group) {
       if (!isRole(flow.expected_group)) return false;
     } else {
-      return false;
+      // 4. Check for Budget Files assigned to this user awaiting AA initiation
+    if (item.type === 'BUDGET') {
+      const bfRecord = budgetFiles.find((b: any) => Number(b.id) === Number(item.id));
+      if (bfRecord && Number(bfRecord.allocated_initiator_id) === Number(user?.id)) {
+        return true;
+      }
+    }
+
+    return false;
     }
 
     if (flow.expected_group === 'verifier_da' || flow.expected_role_value === 'dealing_assistant') {
       const latestAssignment = getLatestAssignment(pr);
       if (latestAssignment && Number(latestAssignment.assigned_da_id) !== Number(user.id)) {
-        return false;
+        // 4. Check for Budget Files assigned to this user awaiting AA initiation
+    if (item.type === 'BUDGET') {
+      const bfRecord = budgetFiles.find((b: any) => Number(b.id) === Number(item.id));
+      if (bfRecord && Number(bfRecord.allocated_initiator_id) === Number(user?.id)) {
+        return true;
+      }
+    }
+
+    return false;
       }
     }
 
@@ -796,6 +933,14 @@ export const DashboardPage: React.FC = () => {
       }
     }
 
+    // 4. Check for Budget Files assigned to this user awaiting AA initiation
+    if (item.type === 'BUDGET') {
+      const bfRecord = budgetFiles.find((b: any) => Number(b.id) === Number(item.id));
+      if (bfRecord && Number(bfRecord.allocated_initiator_id) === Number(user?.id)) {
+        return true;
+      }
+    }
+
     return false;
   };
 
@@ -865,6 +1010,7 @@ export const DashboardPage: React.FC = () => {
       </div>
 
       {/* Stores-only Received Orders */}
+      {!selectedStage && <DashboardNotificationsPanel />}
       {isStoresUser && !selectedStage && (
         <div className="bg-white border border-slate-200 rounded-xl shadow-sm text-left overflow-hidden">
           <div className="px-5 py-4 border-b border-slate-200 bg-slate-50/80 flex items-center justify-between gap-3">
@@ -997,7 +1143,7 @@ export const DashboardPage: React.FC = () => {
 
               if (pendingUserCount > 0) {
                 textColor = 'text-rose-600';
-                statusText = `${pendingUserCount} Action Required`;
+                statusText = `${pendingUserCount} Pending for Approval`;
                 borderStyle = 'border-rose-350 ring-1 ring-rose-50/50';
               } else if (underReviewCount > 0) {
                 textColor = 'text-amber-600';
@@ -1093,7 +1239,7 @@ export const DashboardPage: React.FC = () => {
                           ? 'bg-rose-100 text-rose-800 border-rose-200'
                           : 'bg-slate-100 text-slate-700 border-slate-200'
                           }`}>
-                          {requiresAction ? 'Action Required' : item.status}
+                          {requiresAction ? 'Pending for Approval' : item.status}
                         </span>
                       </td>
                       <td className="px-5 py-4 text-right">

@@ -329,12 +329,8 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
       }
     }
 
-    if (!laboratoryOffice.trim() || !natureOfItem || !basisOfEstimation) {
-      toast.error('Laboratory/office, nature of item, and basis of estimation are required.');
-      return;
-    }
-    if (Math.round(Number(estimatedAmount) * 100) !== Math.round(calculatedValues.totalCost * 100)) {
-      toast.error('Estimated amount must match the calculated item grand total.');
+    if (!laboratoryOffice.trim() || !natureOfItem) {
+      toast.error('Laboratory/office and nature of item are required.');
       return;
     }
     if (calculatedValues.totalCost > 6000000 && (!bogResolutionNumber.trim() || !fcResolutionNumber.trim())) {
@@ -504,47 +500,57 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
               <div style={{ fontWeight: 'bold', fontSize: '13px', textTransform: 'uppercase', letterSpacing: '0.5px', borderBottom: '1px solid #000', paddingBottom: '5px', marginBottom: '8px', color: '#000' }}>
                 Section 1 – Budget Information (Retrieved)
               </div>
+              <div style={{ fontSize: '12.5px', fontWeight: 'bold', marginBottom: '6px', color: '#000' }}>
+                File No: <span style={{ fontWeight: 'normal' }}>{selectedBudget.file_no || '—'}</span>
+              </div>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px', color: '#000' }}>
                 <tbody>
                   <tr>
-                    <td style={{ border: '1px solid #000', padding: '4px 8px', fontWeight: 'bold', width: '22%', background: '#f7f7f7' }}>PI / Indentor Name</td>
-                    <td style={{ border: '1px solid #000', padding: '4px 8px', width: '28%' }}>{selectedBudget.allocated_initiator?.name || '—'}</td>
-                    <td style={{ border: '1px solid #000', padding: '4px 8px', fontWeight: 'bold', width: '22%', background: '#f7f7f7' }}>Department</td>
-                    <td style={{ border: '1px solid #000', padding: '4px 8px', width: '28%' }}>{selectedBudget.department || '—'}</td>
+                    <td style={{ border: '1px solid #000', padding: '5px 8px', fontWeight: 'bold', width: '38%', background: '#f7f7f7' }}>Name of the Department</td>
+                    <td style={{ border: '1px solid #000', padding: '5px 8px', width: '62%' }}>{selectedBudget.department || '—'}</td>
                   </tr>
                   <tr>
-                    <td style={{ border: '1px solid #000', padding: '4px 8px', fontWeight: 'bold', background: '#f7f7f7' }}>Designation</td>
-                    <td style={{ border: '1px solid #000', padding: '4px 8px' }}>{user?.designation || '—'}</td>
-                    <td style={{ border: '1px solid #000', padding: '4px 8px', fontWeight: 'bold', background: '#f7f7f7' }}>Contact (Email)</td>
-                    <td style={{ border: '1px solid #000', padding: '4px 8px' }}>{user?.email || '—'}</td>
-                  </tr>
-                  <tr>
-                    <td style={{ border: '1px solid #000', padding: '4px 8px', fontWeight: 'bold', background: '#f7f7f7' }}>Source of Fund</td>
-                    <td style={{ border: '1px solid #000', padding: '4px 8px' }}>{selectedBudget.source_of_fund || '—'}</td>
-                    <td style={{ border: '1px solid #000', padding: '4px 8px', fontWeight: 'bold', background: '#f7f7f7' }}>Financial Year</td>
-                    <td style={{ border: '1px solid #000', padding: '4px 8px' }}>{selectedBudget.financial_year || '—'}</td>
-                  </tr>
-                  {selectedBudget.project_code && (
-                    <tr>
-                      <td style={{ border: '1px solid #000', padding: '4px 8px', fontWeight: 'bold', background: '#f7f7f7' }}>Project Code</td>
-                      <td style={{ border: '1px solid #000', padding: '4px 8px' }} colSpan={3}>{selectedBudget.project_code}</td>
-                    </tr>
-                  )}
-                  <tr>
-                    <td style={{ border: '1px solid #000', padding: '4px 8px', fontWeight: 'bold', background: '#f7f7f7' }}>Allocated Budget</td>
-                    <td style={{ border: '1px solid #000', padding: '4px 8px' }}>{formatCurrency(selectedBudget.total_allocation)}</td>
-                    <td style={{ border: '1px solid #000', padding: '4px 8px', fontWeight: 'bold', background: '#f7f7f7' }}>Available Budget Balance</td>
-                    <td style={{ border: '1px solid #000', padding: '4px 8px' }}>{formatCurrency(selectedBudget.available_amount)}</td>
-                  </tr>
-                  <tr>
-                    <td style={{ border: '1px solid #000', padding: '4px 8px', fontWeight: 'bold', background: '#f7f7f7' }}>Estimated Amount (Incl. GST)</td>
-                    <td style={{ border: '1px solid #000', padding: '4px 8px', fontWeight: 'bold', color: calculatedValues.totalCost > selectedBudget.available_amount ? '#c00' : '#000' }} colSpan={3}>
-                      {formatCurrency(calculatedValues.totalCost)}
-                      {calculatedValues.totalCost > 0 && (
-                        <span style={{ fontWeight: 'normal', fontSize: '11px', marginLeft: '8px', color: '#555' }}>(auto-calculated from item details)</span>
-                      )}
+                    <td style={{ border: '1px solid #000', padding: '5px 8px', fontWeight: 'bold', background: '#f7f7f7', verticalAlign: 'top' }}>Details of the Purchase Indentor</td>
+                    <td style={{ border: '1px solid #000', padding: '5px 8px', lineHeight: '1.5' }}>
+                      <div>Employee ID: {formDetails.employee_id || '—'}</div>
+                      <div>Name: {selectedBudget.allocated_initiator?.name || user?.name || '—'}</div>
+                      <div>Designation: {user?.designation || '—'}</div>
+                      <div>Contact: {formDetails.contact_number || '—'} &nbsp;&nbsp;&nbsp;&nbsp; Email: {user?.email || '—'}</div>
                     </td>
                   </tr>
+                  <tr>
+                    <td style={{ border: '1px solid #000', padding: '5px 8px', fontWeight: 'bold', background: '#f7f7f7' }}>Name of the laboratory/office for which they intended good/services required</td>
+                    <td style={{ border: '1px solid #000', padding: '5px 8px' }}>{laboratoryOffice || '—'}</td>
+                  </tr>
+                  <tr>
+                    <td style={{ border: '1px solid #000', padding: '5px 8px', fontWeight: 'bold', background: '#f7f7f7', verticalAlign: 'top' }}>Source of fund</td>
+                    <td style={{ border: '1px solid #000', padding: '5px 8px', lineHeight: '1.5' }}>
+                      <div>{selectedBudget.source_of_fund || '—'}</div>
+                      {selectedBudget.project_code && <div>Project code: {selectedBudget.project_code}</div>}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style={{ border: '1px solid #000', padding: '5px 8px', fontWeight: 'bold', background: '#f7f7f7' }}>Allocated Budget</td>
+                    <td style={{ border: '1px solid #000', padding: '5px 8px' }}>{formatCurrency(selectedBudget.total_allocation)}</td>
+                  </tr>
+                  <tr>
+                    <td style={{ border: '1px solid #000', padding: '5px 8px', fontWeight: 'bold', background: '#f7f7f7' }}>Estimated amount (incl.GST)</td>
+                    <td style={{ border: '1px solid #000', padding: '5px 8px', fontWeight: 'bold', color: calculatedValues.totalCost > selectedBudget.available_amount ? '#c00' : '#000' }}>
+                      Rs. {formatCurrency(calculatedValues.totalCost)}
+                    </td>
+                  </tr>
+                  {calculatedValues.totalCost > 6000000 && (
+                    <>
+                      <tr>
+                        <td style={{ border: '1px solid #000', padding: '5px 8px', fontWeight: 'bold', background: '#f7f7f7' }}>BoG details (Resolution No.)</td>
+                        <td style={{ border: '1px solid #000', padding: '5px 8px' }}>{bogResolutionNumber || 'Required'}</td>
+                      </tr>
+                      <tr>
+                        <td style={{ border: '1px solid #000', padding: '5px 8px', fontWeight: 'bold', background: '#f7f7f7' }}>FC details (Resolution No.)</td>
+                        <td style={{ border: '1px solid #000', padding: '5px 8px' }}>{fcResolutionNumber || 'Required'}</td>
+                      </tr>
+                    </>
+                  )}
                 </tbody>
               </table>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-4 font-sans">
@@ -562,12 +568,6 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
                     <option value="">Select requirement</option><option>Research</option><option>Teaching &amp; Laboratory</option><option>Academic</option><option>Office</option>
                   </select>
                 </label>
-              </div>
-              <div className="mt-3 grid grid-cols-2 md:grid-cols-4 gap-3 font-sans text-xs">
-                <div>Settled utilized: <strong>{formatCurrency(selectedBudget.utilized_amount || 0)}</strong></div>
-                <div>Outstanding commitments: <strong>{formatCurrency(selectedBudget.committed_amount || 0)}</strong></div>
-                <div>Estimated incl. GST: <strong>{formatCurrency(calculatedValues.totalCost)}</strong></div>
-                <div>Projected remaining: <strong className={calculatedValues.totalCost > selectedBudget.available_amount ? 'text-rose-700' : 'text-emerald-700'}>{formatCurrency(selectedBudget.available_amount - calculatedValues.totalCost)}</strong></div>
               </div>
               {calculatedValues.totalCost > 6000000 && <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4 font-sans">
                 <label className="text-xs font-semibold text-slate-700">BoG Resolution Number <span className="text-rose-500">*</span><input value={bogResolutionNumber} onChange={e => setBogResolutionNumber(e.target.value)} className="mt-1 w-full border border-slate-300 rounded-lg py-2 px-3 text-sm" required /></label>
@@ -603,11 +603,11 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
                   <thead>
                     <tr style={{ background: '#f7f7f7' }}>
                       <th style={{ border: '1px solid #000', padding: '4px', width: '5%' }}>S.No</th>
-                      <th style={{ border: '1px solid #000', padding: '4px', width: '35%' }}>Description of the Item</th>
+                      <th style={{ border: '1px solid #000', padding: '4px', width: '35%' }}>Name &amp; Description of the item</th>
                       <th style={{ border: '1px solid #000', padding: '4px', width: '10%' }}>Qty</th>
                       <th style={{ border: '1px solid #000', padding: '4px', width: '15%' }}>Unit Cost (Rs.)</th>
-                      <th style={{ border: '1px solid #000', padding: '4px', width: '10%' }}>GST %</th>
-                      <th style={{ border: '1px solid #000', padding: '4px', width: '10%' }}>GST Amount (Rs.)</th>
+                      <th style={{ border: '1px solid #000', padding: '4px', width: '10%' }}>GST in %</th>
+                      <th style={{ border: '1px solid #000', padding: '4px', width: '10%' }}>GST amount (Rs.)</th>
                       <th style={{ border: '1px solid #000', padding: '4px', width: '15%' }}>Total Cost (Rs.)</th>
                     </tr>
                   </thead>
@@ -679,41 +679,62 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
                         </tr>
                       );
                     })}
+                    <tr>
+                      <td style={{ border: '1px solid #000', padding: '4px' }}></td>
+                      <td style={{ border: '1px solid #000', padding: '4px', fontStyle: 'italic', textAlign: 'left' }}>Grand Total (Rs.)</td>
+                      <td style={{ border: '1px solid #000', padding: '4px' }}></td>
+                      <td style={{ border: '1px solid #000', padding: '4px' }}></td>
+                      <td style={{ border: '1px solid #000', padding: '4px' }}></td>
+                      <td style={{ border: '1px solid #000', padding: '4px' }}>{formatCurrency(calculatedValues.gstAmount).replace('₹', '')}</td>
+                      <td style={{ border: '1px solid #000', padding: '4px', fontWeight: 'bold' }}>{formatCurrency(calculatedValues.totalCost).replace('₹', '')}</td>
+                    </tr>
+                    <tr>
+                      <td style={{ border: '1px solid #000', padding: '4px' }}></td>
+                      <td style={{ border: '1px solid #000', padding: '4px', fontStyle: 'italic', textAlign: 'left' }}>Grand Total (in words)</td>
+                      <td style={{ border: '1px solid #000', padding: '4px', textAlign: 'left', textTransform: 'capitalize' }} colSpan={5}>
+                        {calculatedValues.totalCost > 0 ? numberToWordsINR(calculatedValues.totalCost) : '—'}
+                      </td>
+                    </tr>
                   </tbody>
                 </table>
               </div>
-              <div style={{ marginTop: '16px', textAlign: 'right', fontSize: '12.5px', color: '#000' }}>
-                <div className="text-xs text-slate-700">Total Basic Amount: <strong>{formatCurrency(calculatedValues.baseCost)}</strong> ? Total GST Amount: <strong>{formatCurrency(calculatedValues.gstAmount)}</strong></div>
-                <div style={{ marginBottom: '8px' }}>
-                  <span style={{ marginRight: '16px' }}>Grand Total Rs.</span>
-                  <span style={{ fontWeight: 'bold', borderBottom: '1px solid #000', paddingBottom: '2px', display: 'inline-block', minWidth: '120px', textAlign: 'center' }}>
-                    {formatCurrency(calculatedValues.totalCost).replace('₹', '')}
-                  </span>
-                </div>
-                <div style={{ fontStyle: 'italic', fontSize: '11px', color: '#555', textAlign: 'left' }}>
-                  <strong>Grand Total (in words):</strong>{' '}
-                  <span style={{ textTransform: 'capitalize' }}>
-                    {calculatedValues.totalCost > 0 ? numberToWordsINR(calculatedValues.totalCost) : '—'}
-                  </span>
-                </div>
-              </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 border-t pt-4">
-                  <label className="block text-xs font-semibold text-slate-700">Nature of Item <span className="text-rose-500">*</span>
-                    <select value={natureOfItem} onChange={e => setNatureOfItem(e.target.value as 'Goods' | 'Services' | '')} className="mt-1 w-full border border-slate-300 rounded-lg py-2 px-3 text-sm bg-white" required>
-                      <option value="">Select nature</option><option>Goods</option><option>Services</option>
-                    </select>
-                  </label>
-                  <label className="block text-xs font-semibold text-slate-700">Category of Item <span className="text-rose-500">*</span>
-                    <select value={itemCategory} onChange={e => setItemCategory(e.target.value as 'Assets' | 'Consumables')} className="mt-1 w-full border border-slate-300 rounded-lg py-2 px-3 text-sm bg-white" required>
-                      <option>Assets</option><option>Consumables</option>
-                    </select>
-                  </label>
-                  <label className="block text-xs font-semibold text-slate-700">Availability in Department <span className="text-rose-500">*</span>
-                    <select value={stockAvailable} onChange={e => setStockAvailable(e.target.value as 'Yes' | 'No')} className="mt-1 w-full border border-slate-300 rounded-lg py-2 px-3 text-sm bg-white" required>
-                      <option>Yes</option><option>No</option>
-                    </select>
-                  </label>
+                <div className="mt-4 pt-3 space-y-2.5 text-[12.5px] text-black">
+                  <div className="flex flex-wrap items-center gap-6">
+                    <span className="font-semibold min-w-[260px]">i. Nature of the item: <span className="text-rose-500">*</span></span>
+                    <label className="inline-flex items-center gap-2 cursor-pointer">
+                      <span>Goods</span>
+                      <input type="checkbox" checked={natureOfItem === 'Goods'} onChange={() => setNatureOfItem(natureOfItem === 'Goods' ? '' : 'Goods')} className="w-4 h-4 accent-[#1a3a6b]" />
+                    </label>
+                    <span>/</span>
+                    <label className="inline-flex items-center gap-2 cursor-pointer">
+                      <span>Services</span>
+                      <input type="checkbox" checked={natureOfItem === 'Services'} onChange={() => setNatureOfItem(natureOfItem === 'Services' ? '' : 'Services')} className="w-4 h-4 accent-[#1a3a6b]" />
+                    </label>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-6">
+                    <span className="font-semibold min-w-[260px]">ii. Category of the item: <span className="text-rose-500">*</span></span>
+                    <label className="inline-flex items-center gap-2 cursor-pointer">
+                      <span>Assets</span>
+                      <input type="checkbox" checked={itemCategory === 'Assets'} onChange={() => setItemCategory('Assets')} className="w-4 h-4 accent-[#1a3a6b]" />
+                    </label>
+                    <span>/</span>
+                    <label className="inline-flex items-center gap-2 cursor-pointer">
+                      <span>Consumables</span>
+                      <input type="checkbox" checked={itemCategory === 'Consumables'} onChange={() => setItemCategory('Consumables')} className="w-4 h-4 accent-[#1a3a6b]" />
+                    </label>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-6">
+                    <span className="font-semibold min-w-[260px]">iii. Availability of the item in the department: <span className="text-rose-500">*</span></span>
+                    <label className="inline-flex items-center gap-2 cursor-pointer">
+                      <span>Yes</span>
+                      <input type="checkbox" checked={stockAvailable === 'Yes'} onChange={() => setStockAvailable('Yes')} className="w-4 h-4 accent-[#1a3a6b]" />
+                    </label>
+                    <label className="inline-flex items-center gap-2 cursor-pointer">
+                      <span>No</span>
+                      <input type="checkbox" checked={stockAvailable === 'No'} onChange={() => setStockAvailable('No')} className="w-4 h-4 accent-[#1a3a6b]" />
+                    </label>
+                  </div>
                 </div>
 
                 {stockAvailable === 'Yes' && (
@@ -900,25 +921,6 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
                   {basisOfEstimationFile && <span className="text-xs text-slate-600">{basisOfEstimationFile.name} · {(basisOfEstimationFile.size / 1024).toFixed(1)} KB ready</span>}
                 </div>
 
-                <label className="block text-xs font-semibold text-slate-700">Basis of Estimation <span className="text-rose-500">*</span>
-                  <select value={basisOfEstimation} onChange={e => setBasisOfEstimation(e.target.value)} className="mt-1 w-full border border-slate-300 rounded-lg py-2 px-3 text-sm bg-white" required>
-                    <option value="">Select basis</option><option>Budgetary Quote</option><option>Previous Purchase</option><option>Market Survey</option><option>Others</option>
-                  </select>
-                </label>
-                {basisOfEstimation && <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {basisFields[basisOfEstimation]?.map(label => {
-                    const key = `basis_${label.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
-                    const isEstimatedTotal = label.includes('Estimated Amount Including GST');
-                    return <label key={key} className="block text-xs font-semibold text-slate-700">{label} <span className="text-rose-500">*</span>
-                      <input type={label.toLowerCase().includes('amount') ? 'number' : 'text'} min="0" step="0.01" value={isEstimatedTotal ? estimatedAmount : (formDetails[key] || '')} onChange={e => isEstimatedTotal ? (setEstimatedAmount(e.target.value), setFormDetails({ ...formDetails, [key]: e.target.value })) : setFormDetails({ ...formDetails, [key]: e.target.value })} className="mt-1 w-full border border-slate-300 rounded-lg py-2 px-3 text-sm" required />
-                    </label>;
-                  })}
-                </div>}
-                <label className="block text-xs font-semibold text-slate-700">Estimated Amount Including GST <span className="text-rose-500">*</span>
-                  <input type="number" min="0" step="0.01" value={estimatedAmount} onChange={e => setEstimatedAmount(e.target.value)} className="mt-1 w-full border border-slate-300 rounded-lg py-2 px-3 text-sm" required />
-                </label>
-                {Math.round(Number(estimatedAmount || 0) * 100) !== Math.round(calculatedValues.totalCost * 100) && <p className="text-sm text-rose-700">Estimation differs from item total by {formatCurrency(Math.abs(Number(estimatedAmount || 0) - calculatedValues.totalCost))}. Correct the amount or item details before submission.</p>}
-
                 {/* GeM Non-Availability (required when outside_gem sub-method, or non-GeM standalone modes) */}
                 {showGemNonAvail && (
                   <div className="border border-rose-100 rounded-lg p-3 bg-rose-50/30 flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -1036,7 +1038,7 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
                     required
                   />
                   <span>
-                    The eligibility criteria is not unduly restrictive.
+                    It is certified that the quantity proposed is not in excess than the occasion demands.
                   </span>
                 </label>
 
@@ -1049,7 +1051,7 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
                     required
                   />
                   <span>
-                    The demand for goods is not divided into small quantities to make piecemeal purchases to avoid tendering or the necessity of obtaining the sanction of higher authorities required with references to the estimated value of the total demand.
+                    The department has properly assessed the requirement of the same product(s) in the near future, and the demand for goods is not divided into small quantities to make piecemeal purchases to avoid tendering or the necessity of obtaining the sanction of higher authorities required with reference to the estimated value of the total demand.
                   </span>
                 </label>
               </div>

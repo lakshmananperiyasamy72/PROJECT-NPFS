@@ -1017,8 +1017,17 @@ async def get_stored_categories(db: AsyncSession):
     if item_setting:
         item_list = [c.strip() for c in item_setting.value.split(",") if c.strip()]
     else:
-        item_list = ["computer", "lab_equipment", "software", "furniture"]
-        db.add(Settings(key_name="budget_item_categories", value="computer,lab_equipment,software,furniture"))
+        item_list = [
+            "Land", "Site Development", "Buildings", "Roads & Bridges",
+            "Tube wells & Water supply", "Sewage & Drainage",
+            "Electrical Installation and Equipment", "Plant & Machinery",
+            "Scientific & Laboratory Equipment", "Office Equipment",
+            "Audio Visual Equipment", "Computers & Peripherals",
+            "Furniture Fixtures & Fittings", "Vehicles",
+            "Library Books & Scientific Journals", "E-Journals",
+            "Computer software", "Patents"
+        ]
+        db.add(Settings(key_name="budget_item_categories", value=",".join(item_list)))
         await db.flush()
 
     # Also load added_by_dean
