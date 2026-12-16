@@ -634,29 +634,13 @@ export const DashboardPage: React.FC = () => {
     } else if (flow.expected_group) {
       if (!isRole(flow.expected_group)) return false;
     } else {
-      // 4. Check for Budget Files assigned to this user awaiting AA initiation
-    if (item.type === 'BUDGET') {
-      const bfRecord = budgetFiles.find((b: any) => Number(b.id) === Number(item.id));
-      if (bfRecord && Number(bfRecord.allocated_initiator_id) === Number(user?.id)) {
-        return true;
-      }
-    }
-
-    return false;
+      return false;
     }
 
     if (flow.expected_group === 'verifier_da' || flow.expected_role_value === 'dealing_assistant') {
       const latestAssignment = getLatestAssignment(pr);
       if (latestAssignment && Number(latestAssignment.assigned_da_id) !== Number(user.id)) {
-        // 4. Check for Budget Files assigned to this user awaiting AA initiation
-    if (item.type === 'BUDGET') {
-      const bfRecord = budgetFiles.find((b: any) => Number(b.id) === Number(item.id));
-      if (bfRecord && Number(bfRecord.allocated_initiator_id) === Number(user?.id)) {
-        return true;
-      }
-    }
-
-    return false;
+        return false;
       }
     }
 
