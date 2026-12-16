@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites><testsuite name="pytest" errors="0" failures="2" skipped="0" tests="12" time="65.418" timestamp="2026-12-12T14:30:30.363710+00:00" hostname="LAPTOP-NABBB3US"><testcase classname="e2e.tests.test_smoke_auth_and_dashboards" name="test_unauthenticated_redirects_to_login[chromium]" time="2.664" /><testcase classname="e2e.tests.test_smoke_auth_and_dashboards" name="test_authority_login_and_dashboard_render[chromium-dean.budget@nitt.edu-Dean]" time="2.799" /><testcase classname="e2e.tests.test_smoke_auth_and_dashboards" name="test_authority_login_and_dashboard_render[chromium-dean.pd@nitt.edu-Dean]" time="2.235" /><testcase classname="e2e.tests.test_smoke_auth_and_dashboards" name="test_authority_login_and_dashboard_render[chromium-dean.rc@nitt.edu-Dean]" time="16.412"><failure message="playwright._impl._errors.TimeoutError: Timeout 15000ms exceeded.&#10;=========================== logs ===========================&#10;waiting for navigation to &quot;&lt;function ImplToApiMapping.wrap_handler.&lt;locals&gt;.wrapper_func at 0x7eb8f3d674c0&gt;&quot; until 'load'&#10;============================================================">login_as = &lt;function login_as.&lt;locals&gt;._login at 0x7eb8f3fcfec0&gt;
+email = 'dean.rc@nitt.edu', expected_text = 'Dean'
+
+    @pytest.mark.smoke
+    @pytest.mark.parametrize("email,expected_text", AUTHORITY_ACCOUNTS)
+    def test_authority_login_and_dashboard_render(login_as, email: str, expected_text: str) -&gt; None:
+&gt;       page = login_as(email)
+
+e2e/tests/test_smoke_auth_and_dashboards.py:34: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+e2e/conftest.py:54: in _login
+    lp.login(email, password)
+e2e/pages/login_page.py:18: in login
+    self.page.wait_for_url(lambda url: "/login" not in url, timeout=15000)
+/root/.venvs/npfs-qa/lib/python3.12/site-packages/playwright/sync_api/_generated.py:9149: in wait_for_url
+    self._sync(
+/root/.venvs/npfs-qa/lib/python3.12/site-packages/playwright/_impl/_page.py:575: in wait_for_url
+    return await self._main_frame.wait_for_url(**locals_to_params(locals()))
+/root/.venvs/npfs-qa/lib/python3.12/site-packages/playwright/_impl/_frame.py:233: in wait_for_url
+    async with self.expect_navigation(
+/root/.venvs/npfs-qa/lib/python3.12/site-packages/playwright/_impl/_event_context_manager.py:33: in __aexit__
+    await self._future
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    async def continuation() -&gt; Optional[Response]:
+&gt;       event = await waiter.result()
+E       playwright._impl._errors.TimeoutError: Timeout 15000ms exceeded.
+E       =========================== logs ===========================
+E       waiting for navigation to "&lt;function ImplToApiMapping.wrap_handler.&lt;locals&gt;.wrapper_func at 0x7eb8f3d674c0&gt;" until 'load'
+E       ============================================================
+
+/root/.venvs/npfs-qa/lib/python3.12/site-packages/playwright/_impl/_frame.py:207: TimeoutError</failure></testcase><testcase classname="e2e.tests.test_smoke_auth_and_dashboards" name="test_authority_login_and_dashboard_render[chromium-dean.sw@nitt.edu-Dean]" time="16.094"><failure message="playwright._impl._errors.TimeoutError: Timeout 15000ms exceeded.&#10;=========================== logs ===========================&#10;waiting for navigation to &quot;&lt;function ImplToApiMapping.wrap_handler.&lt;locals&gt;.wrapper_func at 0x7eb8f3e079c0&gt;&quot; until 'load'&#10;============================================================">login_as = &lt;function login_as.&lt;locals&gt;._login at 0x7eb8f3e04900&gt;
+email = 'dean.sw@nitt.edu', expected_text = 'Dean'
+
+    @pytest.mark.smoke
+    @pytest.mark.parametrize("email,expected_text", AUTHORITY_ACCOUNTS)
+    def test_authority_login_and_dashboard_render(login_as, email: str, expected_text: str) -&gt; None:
+&gt;       page = login_as(email)
+
+e2e/tests/test_smoke_auth_and_dashboards.py:34: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+e2e/conftest.py:54: in _login
+    lp.login(email, password)
+e2e/pages/login_page.py:18: in login
+    self.page.wait_for_url(lambda url: "/login" not in url, timeout=15000)
+/root/.venvs/npfs-qa/lib/python3.12/site-packages/playwright/sync_api/_generated.py:9149: in wait_for_url
+    self._sync(
+/root/.venvs/npfs-qa/lib/python3.12/site-packages/playwright/_impl/_page.py:575: in wait_for_url
+    return await self._main_frame.wait_for_url(**locals_to_params(locals()))
+/root/.venvs/npfs-qa/lib/python3.12/site-packages/playwright/_impl/_frame.py:233: in wait_for_url
+    async with self.expect_navigation(
+/root/.venvs/npfs-qa/lib/python3.12/site-packages/playwright/_impl/_event_context_manager.py:33: in __aexit__
+    await self._future
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+    async def continuation() -&gt; Optional[Response]:
+&gt;       event = await waiter.result()
+E       playwright._impl._errors.TimeoutError: Timeout 15000ms exceeded.
+E       =========================== logs ===========================
+E       waiting for navigation to "&lt;function ImplToApiMapping.wrap_handler.&lt;locals&gt;.wrapper_func at 0x7eb8f3e079c0&gt;" until 'load'
+E       ============================================================
+
+/root/.venvs/npfs-qa/lib/python3.12/site-packages/playwright/_impl/_frame.py:207: TimeoutError</failure></testcase><testcase classname="e2e.tests.test_smoke_auth_and_dashboards" name="test_authority_login_and_dashboard_render[chromium-registrar@nitt.edu-Registrar]" time="2.379" /><testcase classname="e2e.tests.test_smoke_auth_and_dashboards" name="test_authority_login_and_dashboard_render[chromium-director@nitt.edu-Director]" time="2.376" /><testcase classname="e2e.tests.test_smoke_auth_and_dashboards" name="test_authority_login_and_dashboard_render[chromium-hod.cse@nitt.edu-Dashboard]" time="2.419" /><testcase classname="e2e.tests.test_smoke_auth_and_dashboards" name="test_authority_login_and_dashboard_render[chromium-faculty.cse@nitt.edu-Dashboard]" time="2.622" /><testcase classname="e2e.tests.test_smoke_auth_and_dashboards" name="test_authority_login_and_dashboard_render[chromium-sp.stores@nitt.edu-Dashboard]" time="2.272" /><testcase classname="e2e.tests.test_smoke_auth_and_dashboards" name="test_authority_login_and_dashboard_render[chromium-da.stores@nitt.edu-Dashboard]" time="3.641" /><testcase classname="e2e.tests.test_smoke_auth_and_dashboards" name="test_m1_budget_and_aa_pages_accessible[chromium]" time="8.246" /></testsuite></testsuites>

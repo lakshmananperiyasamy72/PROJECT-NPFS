@@ -579,13 +579,24 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
             <div style={{ background: '#fff', border: '1px solid #888', padding: '14px 16px', fontFamily: 'Times New Roman, Times, serif' }}>
               <div style={{ fontWeight: 'bold', fontSize: '13px', textTransform: 'uppercase', letterSpacing: '0.5px', borderBottom: '1px solid #000', paddingBottom: '5px', marginBottom: '10px', color: '#000', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span>Section 2 – Details of the required items</span>
-                <button 
-                  type="button" 
-                  onClick={() => { setEstimatedAmount(''); setItemsList([...itemsList, { id: Date.now().toString(), description: '', qty: 1, unitCost: 0, gstRate: 18 }]); }}
-                  className="text-xs text-blue-600 hover:underline font-normal normal-case"
-                >
-                  + Add Item
-                </button>
+                <div className="flex items-center gap-3">
+                  {itemsList.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => { setEstimatedAmount(''); setItemsList(itemsList.slice(0, -1)); }}
+                      className="text-xs text-rose-600 hover:underline font-normal normal-case"
+                    >
+                      - Remove Item
+                    </button>
+                  )}
+                  <button 
+                    type="button" 
+                    onClick={() => { setEstimatedAmount(''); setItemsList([...itemsList, { id: Date.now().toString(), description: '', qty: 1, unitCost: 0, gstRate: 18 }]); }}
+                    className="text-xs text-blue-600 hover:underline font-normal normal-case"
+                  >
+                    + Add Item
+                  </button>
+                </div>
               </div>
               <div style={{ overflowX: 'auto' }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12.5px', color: '#000', textAlign: 'center' }}>
@@ -598,7 +609,6 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
                       <th style={{ border: '1px solid #000', padding: '4px', width: '10%' }}>GST %</th>
                       <th style={{ border: '1px solid #000', padding: '4px', width: '10%' }}>GST Amount (Rs.)</th>
                       <th style={{ border: '1px solid #000', padding: '4px', width: '15%' }}>Total Cost (Rs.)</th>
-                      <th style={{ border: '1px solid #000', padding: '4px' }}>Action</th>
                     </tr>
                   </thead>
                   <tbody>
