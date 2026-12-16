@@ -1104,11 +1104,6 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
                       )}
                     </tbody>
                   </table>
-                  {showDirectorNominee && (
-                    <p style={{ fontSize: '12px', color: '#000', marginTop: '10px', fontStyle: 'italic', borderTop: '1px solid #ccc', paddingTop: '8px', lineHeight: '1.6' }}>
-                      <strong>Note:</strong> The onus of freezing the specification / technical parameters and evaluation of technical parameters shall lie with the <strong>technical sub-committee (TSC)</strong>. PI shall be the convener for such meetings.
-                    </p>
-                  )}
                   {cost === 0 && (
                     <p style={{ fontSize: '11px', color: '#888', marginTop: '6px', fontStyle: 'italic' }}>
                       Enter item costs above to see the applicable committee composition.
