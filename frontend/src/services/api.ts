@@ -165,7 +165,8 @@ export const budgetApi = {
   updateDepartmentCommittee: (data: object) => api.post('/budget/department-committee', data),
   directorGetCommittees: () => api.get('/budget/director/committees'),
   directorUpdateCommittee: (data: object) => api.post('/budget/director/committees', data),
-  allFaculties: () => api.get('/budget/all-faculties'),
+  allFaculties: (params?: { search?: string; department_id?: number; page?: number; page_size?: number }) =>
+    api.get('/budget/all-faculties', { params }),
   assignCommittee: (
     budgetId: number,
     data: { expert1_id: number | null; expert2_id: number | null; allocated_initiator_id?: number | null; nominee_ids?: number[] }

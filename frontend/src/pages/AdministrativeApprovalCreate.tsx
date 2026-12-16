@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
@@ -89,6 +89,10 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
   
   // Files
   const [basisOfEstimationFile, setBasisOfEstimationFile] = useState<File | null>(null);
+  const [basisError, setBasisError] = useState<string>('');
+  const [basisFileError, setBasisFileError] = useState<string>('');
+  const basisSelectRef = useRef<HTMLSelectElement | null>(null);
+  const basisFileRef = useRef<HTMLInputElement | null>(null);
   const [existingDocuments, setExistingDocuments] = useState<Record<string, boolean>>({});
   const [gemNonAvailabilityFile, setGemNonAvailabilityFile] = useState<File | null>(null);
   const [authorityApprovalFile, setAuthorityApprovalFile] = useState<File | null>(null);
@@ -193,12 +197,6 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
   }, [basisOfEstimation, calculatedValues.totalCost, estimatedAmount]);
 
   // Validate preconditions
-  const nomineeSelectionCompleted = useMemo(() => {
-    if (!selectedBudget) return true; // not selected yet
-    // HOD nominees are expert1 and expert2
-    return !!selectedBudget.expert1_id && !!selectedBudget.expert2_id;
-  }, [selectedBudget]);
-
   const budgetIsSufficient = useMemo(() => {
     if (!selectedBudget) return true;
     return calculatedValues.totalCost <= selectedBudget.available_amount;
@@ -209,10 +207,20 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
   const needsSubMethod = SUB_METHOD_MODES.includes(modeOfProcurement);
   const isPureGem = modeOfProcurement === 'GeM';
   const basisFields: Record<string, string[]> = {
-    'Budgetary Quote': ['Quotation Reference Number', 'Supplier Name', 'Quoted Amount Including GST'],
+    'Budgetary Quote': [],
     'Previous Purchase': ['Previous File Number / Purchase Order Reference', 'Supplier Name', 'Previous Purchase Amount', 'Current Estimated Amount Including GST'],
     'Market Survey': ['Market Survey Reference', 'Estimated Amount Including GST'],
     Others: ['Specify Basis of Estimation', 'Reference Details', 'Estimated Amount Including GST'],
+  };
+
+  const sanitizeFormDetails = (details: Record<string, any>, basis: string) => {
+    const cleaned = { ...details };
+    if (basis === 'Budgetary Quote') {
+      delete cleaned.basis_quotation_reference_number;
+      delete cleaned.basis_supplier_name;
+      delete cleaned.basis_quoted_amount_including_gst;
+    }
+    return cleaned;
   };
 
   // Document requirement flags derived from (mode × sub_method)
@@ -242,7 +250,7 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
         estimated_amount: Number(estimatedAmount || 0),
         bog_resolution_number: calculatedValues.totalCost > 6000000 ? (bogResolutionNumber || null) : null,
         fc_resolution_number: calculatedValues.totalCost > 6000000 ? (fcResolutionNumber || null) : null,
-        form_details: { ...formDetails, laboratory_office: laboratoryOffice, stock_entry_details: stockEntryDetails },
+        form_details: { ...sanitizeFormDetails(formDetails, basisOfEstimation), laboratory_office: laboratoryOffice, stock_entry_details: stockEntryDetails },
         mode_of_procurement: modeOfProcurement,
         sub_procurement_method: needsSubMethod ? subProcurementMethod : null,
         justification,
@@ -338,9 +346,30 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
       return;
     }
 
-    // Attachment validation
+    // Basis of Estimation validation (separate inline errors + focus)
+    setBasisError('');
+    setBasisFileError('');
+    if (!basisOfEstimation) {
+      const msg = 'Estimation basis is required.';
+      setBasisError(msg);
+      toast.error(msg);
+      basisSelectRef.current?.focus();
+      return;
+    }
+    const requiredBasisLabels = basisFields[basisOfEstimation] || [];
+    for (const label of requiredBasisLabels) {
+      const key = `basis_${label.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
+      const val = label.includes('Estimated Amount Including GST') ? estimatedAmount : formDetails[key];
+      if (!String(val || '').trim()) {
+        toast.error(`Please enter ${label}.`);
+        return;
+      }
+    }
     if (!basisOfEstimationFile && !existingDocuments.basis_of_estimation) {
-      toast.error('Basis of estimation file must be attached.');
+      const msg = 'Supporting document for Basis of Estimation must be attached.';
+      setBasisFileError(msg);
+      toast.error(msg);
+      basisFileRef.current?.focus();
       return;
     }
     if (showGemNonAvail && !gemNonAvailabilityFile && !existingDocuments.gem_non_availability) {
@@ -361,11 +390,6 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
     // Declarations validation
     if (!declEligibility || !declDemandDivision) {
       toast.error('You must certify both compliance declarations before submitting.');
-      return;
-    }
-
-    if (!nomineeSelectionCompleted) {
-      toast.error('HOD Nominee selection is not completed. Please contact your HOD.');
       return;
     }
 
@@ -391,7 +415,7 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
         nature_of_requirement: formDetails.nature_of_requirement || '',
         bog_resolution_number: bogResolutionNumber || null,
         fc_resolution_number: fcResolutionNumber || null,
-        form_details: { ...formDetails, laboratory_office: laboratoryOffice, stock_entry_details: stockAvailable === 'Yes' ? stockEntryDetails : '' },
+        form_details: { ...sanitizeFormDetails(formDetails, basisOfEstimation), laboratory_office: laboratoryOffice, stock_entry_details: stockAvailable === 'Yes' ? stockEntryDetails : '' },
         mode_of_procurement: modeOfProcurement,
         sub_procurement_method: needsSubMethod ? subProcurementMethod : null,
         justification,
@@ -442,7 +466,7 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
         </div>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-6">
+      <form onSubmit={handleSubmit} noValidate className="space-y-6">
         {/* Budget Allocation Selector */}
         <div className="card p-6 bg-white shadow rounded-lg border border-slate-200">
           <label className="block text-sm font-bold text-slate-700 mb-2">Select Budget Allocation</label>
@@ -470,19 +494,6 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
         {selectedBudget && (
           <>
             {/* Warnings/Checks */}
-            {!nomineeSelectionCompleted && (
-              <div className="flex items-start gap-3 bg-amber-50 border border-amber-300 rounded-lg p-4 text-sm text-amber-800">
-                <Info size={18} className="text-amber-500 shrink-0 mt-0.5" />
-                <div>
-                  <p className="font-bold">HOD Nominee Selection Incomplete</p>
-                  <p className="text-xs text-amber-700 mt-1">
-                    Your Head of Department has not selected committee nominees (Expert 1 and Expert 2) for this budget allocation file yet.
-                    You cannot submit this request until HOD selection is completed.
-                  </p>
-                </div>
-              </div>
-            )}
-
             {!budgetIsSufficient && (
               <div className="flex items-start gap-3 bg-rose-50 border border-rose-300 rounded-lg p-4 text-sm text-rose-800">
                 <Info size={18} className="text-rose-500 shrink-0 mt-0.5" />
@@ -904,21 +915,102 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
                 Section 4 – Compliance Documents Upload
               </h2>
               <div className="space-y-4">
-                {/* Basis of Estimation */}
-                <div className="border border-slate-100 rounded-lg p-3 bg-slate-50/50 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                {/* Basis of Estimation: two distinct fields (Estimation Basis + Supporting Document) */}
+                <div className="border border-slate-200 rounded-lg p-4 bg-slate-50/50 space-y-3">
                   <div>
-                    <label className="block text-sm font-semibold text-slate-800">Basis of Estimation <span className="text-rose-500">*</span></label>
-                    <p className="text-xs text-slate-500">Please attach a budgetary quote, previous purchase reference, or market survey.</p>
+                    <label htmlFor="basis-of-estimation-select" className="block text-sm font-semibold text-slate-800">
+                      Estimation Basis <span className="text-rose-500">*</span>
+                    </label>
+                    <select
+                      id="basis-of-estimation-select"
+                      ref={basisSelectRef}
+                      value={basisOfEstimation}
+                      onChange={(e) => {
+                        const nextBasis = e.target.value;
+                        setBasisOfEstimation(nextBasis);
+                        if (nextBasis === 'Budgetary Quote') {
+                          setFormDetails((prev) => sanitizeFormDetails(prev, nextBasis));
+                        }
+                        if (nextBasis) setBasisError('');
+                      }}
+                      className={`mt-1 w-full border rounded-lg py-2 px-3 text-sm bg-white ${basisError ? 'border-rose-500 ring-1 ring-rose-500' : 'border-slate-300'}`}
+                      required
+                    >
+                      <option value="">Select basis</option>
+                      <option value="Budgetary Quote">Budgetary Quote</option>
+                      <option value="Previous Purchase">Previous Purchase</option>
+                      <option value="Market Survey">Market Survey</option>
+                      <option value="Others">Others</option>
+                    </select>
+                    {basisError && <p className="mt-1 text-xs font-medium text-rose-600">{basisError}</p>}
                   </div>
-                  <input
-                    type="file"
-                    accept=".pdf,.png,.jpg,.jpeg"
-                    onChange={(e) => setBasisOfEstimationFile(e.target.files?.[0] || null)}
-                    className="text-xs text-slate-600"
-                    required={!existingDocuments.basis_of_estimation}
-                  />
-                  {existingDocuments.basis_of_estimation && draftId && <div className="flex items-center gap-3 text-xs"><a className="text-blue-700 underline" href={`/api/administrative-approvals/${draftId}/attachments/basis_of_estimation`} target="_blank" rel="noreferrer">{draftData?.form_details?.document_metadata?.basis_of_estimation?.filename || 'View current supporting document'}</a><span className="text-emerald-700">{draftData?.form_details?.document_metadata?.basis_of_estimation?.status || 'Uploaded'}</span>{draftData?.form_details?.document_metadata?.basis_of_estimation?.size_bytes && <span>{(draftData.form_details.document_metadata.basis_of_estimation.size_bytes / 1024).toFixed(1)} KB</span>}<button type="button" onClick={() => removeAttachment('basis_of_estimation')} className="text-rose-700 underline">Remove</button></div>}
-                  {basisOfEstimationFile && <span className="text-xs text-slate-600">{basisOfEstimationFile.name} · {(basisOfEstimationFile.size / 1024).toFixed(1)} KB ready</span>}
+
+                  {basisOfEstimation && (basisFields[basisOfEstimation]?.length || 0) > 0 && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+                      {basisFields[basisOfEstimation]?.map((label) => {
+                        const key = `basis_${label.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
+                        const isEstimatedTotal = label.includes('Estimated Amount Including GST');
+                        return (
+                          <label key={key} className="block text-xs font-semibold text-slate-700">
+                            {label} <span className="text-rose-500">*</span>
+                            <input
+                              type={label.toLowerCase().includes('amount') ? 'number' : 'text'}
+                              min="0"
+                              step="0.01"
+                              value={isEstimatedTotal ? estimatedAmount : (formDetails[key] || '')}
+                              onChange={(e) =>
+                                isEstimatedTotal
+                                  ? (setEstimatedAmount(e.target.value), setFormDetails({ ...formDetails, [key]: e.target.value }))
+                                  : setFormDetails({ ...formDetails, [key]: e.target.value })
+                              }
+                              className="mt-1 w-full border border-slate-300 rounded-lg py-2 px-3 text-sm bg-white"
+                              required
+                            />
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <div className="pt-2 border-t border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                    <div>
+                      <label htmlFor="basis-of-estimation-file" className="block text-sm font-semibold text-slate-800">
+                        Supporting Document <span className="text-rose-500">*</span>
+                      </label>
+                      <p className="text-xs text-slate-500">Attach budgetary quote, previous purchase reference, or market survey (PDF/Image).</p>
+                      {basisFileError && <p className="mt-1 text-xs font-medium text-rose-600">{basisFileError}</p>}
+                    </div>
+                    <div className="flex flex-col items-start md:items-end gap-1.5">
+                      <input
+                        id="basis-of-estimation-file"
+                        ref={basisFileRef}
+                        type="file"
+                        accept=".pdf,.png,.jpg,.jpeg"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0] || null;
+                          setBasisOfEstimationFile(file);
+                          if (file) setBasisFileError('');
+                        }}
+                        className={`text-xs text-slate-600 ${basisFileError ? 'ring-1 ring-rose-500 rounded p-1' : ''}`}
+                        required={!existingDocuments.basis_of_estimation}
+                      />
+                      {existingDocuments.basis_of_estimation && draftId && (
+                        <div className="flex items-center gap-3 text-xs">
+                          <a className="text-blue-700 underline" href={`/api/administrative-approvals/${draftId}/attachments/basis_of_estimation`} target="_blank" rel="noreferrer">
+                            {draftData?.form_details?.document_metadata?.basis_of_estimation?.filename || 'View current supporting document'}
+                          </a>
+                          <span className="text-emerald-700">{draftData?.form_details?.document_metadata?.basis_of_estimation?.status || 'Uploaded'}</span>
+                          {draftData?.form_details?.document_metadata?.basis_of_estimation?.size_bytes && (
+                            <span>{(draftData.form_details.document_metadata.basis_of_estimation.size_bytes / 1024).toFixed(1)} KB</span>
+                          )}
+                          <button type="button" onClick={() => removeAttachment('basis_of_estimation')} className="text-rose-700 underline">Remove</button>
+                        </div>
+                      )}
+                      {basisOfEstimationFile && (
+                        <span className="text-xs text-slate-600">{basisOfEstimationFile.name} · {(basisOfEstimationFile.size / 1024).toFixed(1)} KB ready</span>
+                      )}
+                    </div>
+                  </div>
                 </div>
 
                 {/* GeM Non-Availability (required when outside_gem sub-method, or non-GeM standalone modes) */}
@@ -1057,20 +1149,23 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
               </div>
             </div>
 
-            {/* Committee Note – dynamic based on estimated total cost */}
+            {/* Committee Note – dynamic based on saved AA nominations or selected budget's saved experts */}
             {(() => {
               const cost = calculatedValues.totalCost;
-              // Committee composition thresholds (as per NIT institutional norms):
-              // ≤ 2L       : HOD + PI
-              // 2L – 10L   : HOD + PI + Expert 1 + AR/DR
-              // 10L – 30L  : HOD + PI + Expert 1 + Expert 2 + AR/DR + IA
-              // > 30L      : HOD + PI + Expert 1 + Expert 2 + Director Nominee + AR/DR + IA
               const L = 100000;
-              const show1Expert = cost > 2 * L;
-              const show2Expert = cost > 10 * L;
-              const showDirectorNominee = cost > 30 * L;
+              const savedAaHodNominees = (draftData?.nominees || []).filter((n: any) => n.status !== 'Director Nominated');
+              const budgetSavedExperts: string[] = Array.isArray(selectedBudget?.saved_experts)
+                ? selectedBudget.saved_experts.map((e: any) => e?.name).filter(Boolean)
+                : [selectedBudget?.saved_expert1_name, selectedBudget?.saved_expert2_name].filter(Boolean);
+              const expertNames: string[] =
+                savedAaHodNominees.length > 0
+                  ? savedAaHodNominees.map((n: any) => n.nominee_name).filter(Boolean)
+                  : budgetSavedExperts;
+              const show1Expert = expertNames.length >= 1;
+              const show2Expert = expertNames.length >= 2;
               const showArDr = cost > 2 * L;
               const showIA = cost > 10 * L;
+              const showTscNote = cost > 30 * L;
 
               const cellB = { border: '1px solid #000', padding: '4px 8px', fontWeight: 'bold' as const, width: '38%', background: '#f7f7f7' } as React.CSSProperties;
               const cellV = { border: '1px solid #000', padding: '4px 8px' } as React.CSSProperties;
@@ -1097,19 +1192,13 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
                       {show1Expert && (
                         <tr>
                           <td style={cellB}>Technical Expert 1 (Nominated by HOD)</td>
-                          <td style={cellV}>{selectedBudget?.expert1_name || '(To be nominated by HOD)'}</td>
+                          <td style={cellV}>{expertNames[0]}</td>
                         </tr>
                       )}
                       {show2Expert && (
                         <tr>
                           <td style={cellB}>Technical Expert 2 (Nominated by HOD)</td>
-                          <td style={cellV}>{selectedBudget?.expert2_name || '(To be nominated by HOD)'}</td>
-                        </tr>
-                      )}
-                      {showDirectorNominee && (
-                        <tr>
-                          <td style={cellB}>Director Nominee (Faculty)</td>
-                          <td style={cellV}>{selectedBudget?.director_faculty_name || '(To be nominated by Director)'}</td>
+                          <td style={cellV}>{expertNames[1]}</td>
                         </tr>
                       )}
                       {showArDr && (
@@ -1126,7 +1215,7 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
                       )}
                     </tbody>
                   </table>
-                  {showDirectorNominee && (
+                  {showTscNote && (
                     <p style={{ fontSize: '12px', color: '#000', marginTop: '10px', fontStyle: 'italic', borderTop: '1px solid #ccc', paddingTop: '8px', lineHeight: '1.6' }}>
                       <strong>Note:</strong> The onus of freezing the specification / technical parameters and evaluation of technical parameters shall lie with the <strong>technical sub-committee (TSC)</strong>. PI shall be the convener for such meetings.
                     </p>
@@ -1152,7 +1241,7 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
               </button>
               <button
                 type="submit"
-                disabled={submitting || !nomineeSelectionCompleted || !budgetIsSufficient || !declEligibility || !declDemandDivision}
+                disabled={submitting || !budgetIsSufficient || !declEligibility || !declDemandDivision}
                 className="btn-primary py-2 px-6 flex items-center justify-center gap-2 bg-[#1a3a6b] hover:bg-[#1a3a6b]/90 text-white font-semibold text-sm rounded shadow transition-all disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {submitting ? (

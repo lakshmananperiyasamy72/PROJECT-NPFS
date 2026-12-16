@@ -193,7 +193,7 @@ async def test_administrative_approval_workflow(db_session):
     # Verify state in DB
     aa_res = await db_session.execute(select(AdministrativeApproval).where(AdministrativeApproval.id == aa_id))
     aa = aa_res.scalar_one()
-    assert aa.status == "Submitted to HOD"
+    assert aa.status == "Pending with HOD"
     assert aa.pending_with == "HOD"
     assert aa.total_cost == 47200.0
     assert abs(aa.gst_amount - (40000.0 * 18.0 / 100.0)) < 0.01

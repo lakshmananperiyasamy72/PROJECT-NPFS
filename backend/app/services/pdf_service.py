@@ -137,44 +137,26 @@ def _safe_loaded_attr(obj, attr: str):
 
 
 def resolve_aa_committee_members(aa, calculated_grand_total: float, hod_user) -> Tuple[list[dict], bool]:
-    """Build AA report purchase committee rows according to GeM/Non-GeM value thresholds."""
+    """Build AA report purchase committee rows strictly from saved nominations on this AA request."""
     mode_lower = (aa.mode_of_procurement or "").lower()
     sub_lower = (aa.sub_procurement_method or "").lower()
     is_gem = ("gem" in mode_lower and "non-gem" not in mode_lower) or sub_lower == "gem"
     base_cutoff = 200000.0 if is_gem else 100000.0
 
-    nom_names = [
+    all_noms = sorted(getattr(aa, "nominees", None) or [], key=lambda x: x.step_order)
+    hod_nom_names = [
         nom.nominee.name
-        for nom in sorted(getattr(aa, "nominees", None) or [], key=lambda x: x.step_order)
-        if getattr(nom, "nominee", None)
+        for nom in all_noms
+        if getattr(nom, "nominee", None) and getattr(nom, "status", None) != "Director Nominated"
     ]
+    dir_nom_meta = (getattr(aa, "form_details", None) or {}).get("_director_nomination") or {}
+    dir_nom_row = next(
+        (nom for nom in all_noms if getattr(nom, "status", None) == "Director Nominated" and getattr(nom, "nominee", None)),
+        None,
+    )
+    dir_fac_name = dir_nom_meta.get("nominee_name") or (dir_nom_row.nominee.name if dir_nom_row else None)
+
     bf = _safe_loaded_attr(aa, "budget_file")
-    pi_obj = _safe_loaded_attr(aa, "pi")
-    dept = _safe_loaded_attr(pi_obj, "department")
-
-    bf_e1 = _safe_loaded_attr(bf, "expert1")
-    bf_e2 = _safe_loaded_attr(bf, "expert2")
-    bf_dir = _safe_loaded_attr(bf, "director_faculty")
-    dept_e1 = _safe_loaded_attr(dept, "expert1")
-    dept_e2 = _safe_loaded_attr(dept, "expert2")
-    dept_dir = _safe_loaded_attr(dept, "director_faculty")
-
-    expert1_name = (
-        bf_e1.name
-        if bf_e1
-        else (nom_names[0] if len(nom_names) >= 1 else (dept_e1.name if dept_e1 else "___________"))
-    )
-    expert2_name = (
-        bf_e2.name
-        if bf_e2
-        else (nom_names[1] if len(nom_names) >= 2 else (dept_e2.name if dept_e2 else "___________"))
-    )
-    dir_fac_name = (
-        bf_dir.name
-        if bf_dir
-        else (nom_names[2] if len(nom_names) >= 3 else (dept_dir.name if dept_dir else "___________"))
-    )
-
     sof_upper = (bf.source_of_fund or "").upper() if bf else ""
     is_student = any(k in sof_upper for k in ("SW", "STUDENT"))
     mid_cutoff = 500000.0 if is_student else 1000000.0
@@ -183,14 +165,16 @@ def resolve_aa_committee_members(aa, calculated_grand_total: float, hod_user) ->
         {"slot": "Chairperson / HoD", "name": hod_user.name if hod_user else "___________"},
         {"slot": "Purchase Indentor (PI)", "name": aa.pi.name if aa.pi else "___________"},
     ]
+    if len(hod_nom_names) >= 1:
+        committee_members.append({"slot": "Technical Expert 1 (HOD Nominee)", "name": hod_nom_names[0]})
+    if len(hod_nom_names) >= 2:
+        committee_members.append({"slot": "Technical Expert 2 (HOD Nominee)", "name": hod_nom_names[1]})
+    if dir_fac_name:
+        committee_members.append({"slot": "Director Nominee (Faculty)", "name": dir_fac_name})
     if calculated_grand_total > base_cutoff:
-        committee_members.append({"slot": "Technical Expert 1 (HOD Nominee)", "name": expert1_name})
         committee_members.append({"slot": "AR/DR (Stores & Purchase)", "name": "(As per institutional roster)"})
     if calculated_grand_total > mid_cutoff:
-        committee_members.append({"slot": "Technical Expert 2 (HOD Nominee)", "name": expert2_name})
         committee_members.append({"slot": "Internal Auditor (IA)", "name": "(As per institutional roster)"})
-    if calculated_grand_total > 3000000.0:
-        committee_members.append({"slot": "Director Nominee (Faculty)", "name": dir_fac_name})
     show_tsc_note = calculated_grand_total > 3000000.0
     return committee_members, show_tsc_note
 

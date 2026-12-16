@@ -8,6 +8,7 @@ import { aaApi, budgetApi } from '../services/api';
 import { formatCurrency } from '../utils/format';
 import { useAuth } from '../context/AuthContext';
 import { AASummaryTable } from '../components/aa/detail/AASummaryTable';
+import { DirectorNomineeModal, FacultyNomineeOption } from '../components/aa/DirectorNomineeModal';
 import { SearchableSelect } from '../components/common/SearchableSelect';
 import { RemarksCell } from '../components/common/RemarksCell';
 import { documentUrl } from '../services/api';
@@ -20,6 +21,8 @@ export const AdministrativeApprovalDetailPage: React.FC = () => {
 
   const [remarks, setRemarks] = useState('');
   const [actionLoading, setActionLoading] = useState(false);
+  const [selectedDirectorNominee, setSelectedDirectorNominee] = useState<FacultyNomineeOption | null>(null);
+  const [isNomineeModalOpen, setIsNomineeModalOpen] = useState(false);
 
   // Editing states if returned to PI
   const [isEditing, setIsEditing] = useState(false);
@@ -130,6 +133,10 @@ export const AdministrativeApprovalDetailPage: React.FC = () => {
   }, [aa, quantity, gstRate]);
 
   const handleAction = async (action: 'Approve' | 'Send Back' | 'Reject') => {
+    if (action === 'Approve' && aa?.requires_director_nominee && !selectedDirectorNominee) {
+      toast.error('Please select a Director nominee before approving this request.');
+      return;
+    }
     if (!remarks.trim()) {
       toast.error('Remarks are mandatory to perform an action.');
       return;
@@ -137,7 +144,11 @@ export const AdministrativeApprovalDetailPage: React.FC = () => {
 
     setActionLoading(true);
     try {
-      await aaApi.action(aaId, action, remarks);
+      const extraData =
+        action === 'Approve' && aa?.requires_director_nominee && selectedDirectorNominee
+          ? { director_nominee_id: selectedDirectorNominee.id }
+          : undefined;
+      await aaApi.action(aaId, action, remarks, extraData);
       toast.success(`Request ${action === 'Approve' ? 'approved' : action === 'Send Back' ? 'returned' : 'rejected'} successfully.`);
       setRemarks('');
       refetch();
@@ -491,6 +502,56 @@ export const AdministrativeApprovalDetailPage: React.FC = () => {
                 Awaiting Your Decision
               </h2>
               <div className="space-y-4">
+                {aa.requires_director_nominee && (
+                  <div className="bg-white border border-amber-200 rounded-lg p-4 space-y-2">
+                    <div className="flex items-center justify-between gap-3">
+                      <div>
+                        <label className="block text-xs font-bold text-slate-800">
+                          Director Nominee <span className="text-rose-500">*</span>
+                        </label>
+                        <p className="text-[11px] text-slate-500">
+                          Required for purchases above ₹30,00,000 before approval.
+                        </p>
+                      </div>
+                      {!selectedDirectorNominee && (
+                        <button
+                          type="button"
+                          onClick={() => setIsNomineeModalOpen(true)}
+                          className="px-3 py-1.5 rounded bg-[#1a3a6b] text-white text-xs font-semibold hover:bg-[#1a3a6b]/95"
+                        >
+                          + Add Nominee
+                        </button>
+                      )}
+                    </div>
+                    {selectedDirectorNominee && (
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs">
+                        <div>
+                          <div className="font-semibold text-slate-800">{selectedDirectorNominee.name}</div>
+                          <div className="text-slate-500">
+                            {selectedDirectorNominee.designation || 'Faculty'} · {selectedDirectorNominee.department_name || '-'} · {selectedDirectorNominee.email}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setIsNomineeModalOpen(true)}
+                            className="px-2.5 py-1 rounded border border-slate-300 bg-white text-slate-700 font-semibold hover:bg-slate-100"
+                          >
+                            Change
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedDirectorNominee(null)}
+                            className="px-2.5 py-1 rounded border border-rose-300 bg-rose-50 text-rose-700 font-semibold hover:bg-rose-100"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Remarks / Comments <span className="text-rose-500">*</span></label>
                   <textarea
@@ -544,6 +605,15 @@ export const AdministrativeApprovalDetailPage: React.FC = () => {
             </div>
           )}
       </div>
+      <DirectorNomineeModal
+        isOpen={isNomineeModalOpen}
+        initialSelectedId={selectedDirectorNominee?.id}
+        onClose={() => setIsNomineeModalOpen(false)}
+        onConfirm={(faculty) => {
+          setSelectedDirectorNominee(faculty);
+          setIsNomineeModalOpen(false);
+        }}
+      />
     </div>
   );
 };

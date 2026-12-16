@@ -65,18 +65,21 @@ export const AASummaryTable: React.FC<AASummaryTableProps> = ({ aa, formatCurren
   const prevFileNo = aa.prev_file_no;
   const justificationProcurement = aa.justification_procurement;
 
-  // Committee names
+  // Committee names (strictly from saved nominations for this AA request — no roster fallbacks)
   const hodName = aa.budget_info?.hod_name || aa.history?.find((h: any) => h.approver_role.toLowerCase().includes('hod'))?.approver_name || '—';
   const piName = aa.budget_info?.pi_name || '—';
-  const expert1Name = aa.nominees?.[0]?.nominee_name || '—';
-  const expert2Name = aa.nominees?.[1]?.nominee_name || '—';
-  const directorNomineeName = aa.budget_info?.director_faculty_name || '—';
+  const hodNominees = (aa.nominees || []).filter((n: any) => n.status !== 'Director Nominated');
+  const dirNomRow = (aa.nominees || []).find((n: any) => n.status === 'Director Nominated');
+  const expert1Name = hodNominees[0]?.nominee_name || null;
+  const expert2Name = hodNominees[1]?.nominee_name || null;
+  const directorNomineeName = aa.director_nominee?.nominee_name || dirNomRow?.nominee_name || null;
 
-  // Committee composition thresholds
+  // Committee composition visibility
   const L = 100000;
-  const show1Expert = totalCost > 2 * L;
-  const show2Expert = totalCost > 10 * L;
-  const showDirectorNominee = totalCost > 30 * L;
+  const show1Expert = Boolean(expert1Name);
+  const show2Expert = Boolean(expert2Name);
+  const showDirectorNominee = Boolean(directorNomineeName);
+  const showTscNote = totalCost > 30 * L;
   const showArDr = totalCost > 2 * L;
   const showIA = totalCost > 10 * L;
 
@@ -344,7 +347,7 @@ export const AASummaryTable: React.FC<AASummaryTableProps> = ({ aa, formatCurren
             )}
           </tbody>
         </table>
-        {showDirectorNominee && (
+        {showTscNote && (
           <p style={{ fontSize: '12px', color: '#000', marginTop: '10px', fontStyle: 'italic', borderTop: '1px solid #ccc', paddingTop: '8px', lineHeight: '1.6' }}>
             <strong>Note:</strong> The onus of freezing the specification / technical parameters and evaluation of technical parameters shall lie with the <strong>technical sub-committee (TSC)</strong>. PI shall be the convener for such meetings.
           </p>

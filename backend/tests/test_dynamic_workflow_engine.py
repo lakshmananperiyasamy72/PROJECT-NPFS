@@ -307,3 +307,506 @@ async def test_module_workflow_resolution_and_audit(db_session: AsyncSession):
         await db_session.delete(s1)
         await db_session.delete(s2)
         await db_session.commit()
+
+
+@pytest.mark.asyncio
+async def test_pi_to_hod_handoff_disabled_faculty_zero_nominees(db_session: AsyncSession):
+    """Test PI -> HOD handoff with disabled Step 1 (Faculty), enabled Step 2 (HOD), and zero nominees."""
+    from app.core.deps import get_current_user
+    from app.models.administrative_approval import AdministrativeApprovalHistory, AdministrativeApprovalNominee
+    from sqlalchemy.orm import selectinload
+
+    db = db_session
+    # Find an active PI and their department HOD
+    faculty_role = await _get_role(db, "faculty")
+    hod_role = await _get_role(db, "hod")
+    dir_role = await _get_role(db, "director")
+
+    pi_user = (
+        await db.execute(
+            select(User).options(selectinload(User.role)).where(
+                User.role_id == faculty_role.id,
+                User.is_active == True,
+                User.is_approved == True,
+                User.department_id.isnot(None),
+            ).order_by(User.id).limit(1)
+        )
+    ).scalar_one_or_none()
+    assert pi_user is not None, "No active PI user in test DB"
+
+    dept_hod = (
+        await db.execute(
+            select(User).options(selectinload(User.role)).where(
+                User.role_id == hod_role.id,
+                User.department_id == pi_user.department_id,
+                User.is_active == True,
+                User.is_approved == True,
+            ).order_by(User.id).limit(1)
+        )
+    ).scalar_one_or_none()
+    assert dept_hod is not None, "No active HOD for PI department"
+
+    bm = (
+        await db.execute(
+            select(BudgetMaster).where(
+                BudgetMaster.department_id == pi_user.department_id,
+                ~BudgetMaster.file_no.ilike("TEMP%"),
+            ).order_by(BudgetMaster.id).limit(1)
+        )
+    ).scalar_one_or_none()
+    assert bm is not None, "No non-TEMP budget file for PI department"
+
+    mop = (await db.execute(select(ProcurementManager).where(ProcurementManager.name == "GeM"))).scalar_one()
+    cat = (
+        await db.execute(
+            select(PurchaseCategory).where(
+                PurchaseCategory.procurement_id == mop.id,
+                PurchaseCategory.is_active == True,
+            ).order_by(PurchaseCategory.min_amount).limit(1)
+        )
+    ).scalar_one()
+
+    sof = SourceOfFund(name="TEST_PI_HOD_SOF", is_active=True)
+    db.add(sof)
+    await db.flush()
+
+    # Step 1: Faculty (disabled!), Step 2: HOD (enabled!), Step 3: Director (enabled!)
+    w1 = AdministrativeApprovalWorkflow(
+        procurement_id=mop.id, category_id=cat.id, purchase_type="others",
+        source_of_fund_id=sof.id, step_order=1, role_id=faculty_role.id, user_group="Faculty", is_enabled=False,
+    )
+    w2 = AdministrativeApprovalWorkflow(
+        procurement_id=mop.id, category_id=cat.id, purchase_type="others",
+        source_of_fund_id=sof.id, step_order=2, role_id=hod_role.id, user_group="HOD", is_enabled=True,
+    )
+    w3 = AdministrativeApprovalWorkflow(
+        procurement_id=mop.id, category_id=cat.id, purchase_type="others",
+        source_of_fund_id=sof.id, step_order=3, role_id=dir_role.id, user_group="Director", is_enabled=True,
+    )
+    db.add_all([w1, w2, w3])
+
+    # Clear nominees on budget_file temporarily and set SoF to TEST_PI_HOD_SOF
+    orig_vals = (bm.source_of_fund, bm.expert1_id, bm.expert2_id, bm.director_faculty_id, bm.nominee_ids)
+    bm.source_of_fund = sof.name
+    bm.expert1_id = None
+    bm.expert2_id = None
+    bm.director_faculty_id = None
+    bm.nominee_ids = []
+    await db.commit()
+
+    current_actor = pi_user
+
+    async def _override_get_db():
+        yield db
+
+    async def _override_user():
+        return current_actor
+
+    app.dependency_overrides[get_db] = _override_get_db
+    app.dependency_overrides[get_current_user] = _override_user
+    created_aa_id = None
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            # Submit fresh AA as PI with zero nominees
+            resp = await client.post("/api/administrative-approvals", json={
+                "budget_file_id": bm.id,
+                "quantity": 1,
+                "item_description": "Isolated PI-to-HOD Handoff Test Item",
+                "gst_rate": 0.0,
+                "total_cost": bm.unit_cost,
+                "mode_of_procurement": "GeM",
+                "justification": "Testing PI-to-HOD handoff with disabled Faculty step and zero nominees",
+                "item_category": "Assets",
+                "stock_availability": "No",
+                "generic_specification_declaration": True,
+            })
+            assert resp.status_code == 200, f"AA creation failed: {resp.text}"
+            created_aa_id = resp.json()["id"]
+
+            aa = (await db.execute(select(AdministrativeApproval).where(AdministrativeApproval.id == created_aa_id))).scalar_one()
+            assert aa.status == "Pending with HOD"
+            assert aa.pending_with == "HOD"
+            assert aa.assigned_authority_id == dept_hod.id
+
+            # Verify audit history has PI - Submitted
+            hist = (
+                await db.execute(
+                    select(AdministrativeApprovalHistory).where(AdministrativeApprovalHistory.approval_id == created_aa_id)
+                )
+            ).scalars().all()
+            assert any(h.approver_role == "PI" and h.status == "Submitted" and h.approver_id == pi_user.id for h in hist)
+
+            # Verify zero nominees
+            noms = (
+                await db.execute(
+                    select(AdministrativeApprovalNominee).where(AdministrativeApprovalNominee.approval_id == created_aa_id)
+                )
+            ).scalars().all()
+            assert len(noms) == 0
+
+            # Verify HOD inbox lists the request with can_act=True
+            current_actor = dept_hod
+            inbox_resp = await client.get("/api/administrative-approvals")
+            assert inbox_resp.status_code == 200
+            matched = [row for row in inbox_resp.json() if row["id"] == created_aa_id]
+            assert len(matched) == 1
+            assert matched[0]["status"] == "Pending with HOD"
+            assert matched[0]["pending_with"] == "HOD"
+            assert matched[0]["assigned_authority_id"] == dept_hod.id
+            assert matched[0]["can_act"] is True
+
+            print(
+                f"PI_HOD_HANDOFF_OK request_id={created_aa_id} "
+                f"assigned_hod={dept_hod.id}:{dept_hod.name}({dept_hod.email}) "
+                f"status={matched[0]['status']} can_act={matched[0]['can_act']} nominees=0"
+            )
+    finally:
+        app.dependency_overrides.clear()
+        if created_aa_id is not None:
+            aa_del = await db.get(AdministrativeApproval, created_aa_id)
+            if aa_del:
+                await db.delete(aa_del)
+        bm.source_of_fund, bm.expert1_id, bm.expert2_id, bm.director_faculty_id, bm.nominee_ids = orig_vals
+        for obj in [w1, w2, w3, sof]:
+            await db.delete(obj)
+        await db.commit()
+
+
+@pytest.mark.asyncio
+async def test_director_nominee_thresholds_and_actions(db_session: AsyncSession):
+    """Verify Director nominee rule across <=30L, >30L, Send Back, Reject, cross-dept nominee, and no-Director workflow."""
+    from app.core.deps import get_current_user
+    from app.models.administrative_approval import AdministrativeApprovalHistory, AdministrativeApprovalNominee
+    from app.models.budget import FinancialYear
+    from sqlalchemy.orm import selectinload
+
+    db = db_session
+    faculty_role = await _get_role(db, "faculty")
+    hod_role = await _get_role(db, "hod")
+    dir_role = await _get_role(db, "director")
+    dean_role = await _get_role(db, "dean_pd")
+
+    pi_user = (
+        await db.execute(
+            select(User).options(selectinload(User.role)).where(
+                User.role_id == faculty_role.id, User.is_active == True, User.is_approved == True, User.department_id.isnot(None)
+            ).order_by(User.id).limit(1)
+        )
+    ).scalar_one()
+    other_faculty = (
+        await db.execute(
+            select(User).options(selectinload(User.role)).where(
+                User.role_id == faculty_role.id,
+                User.is_active == True,
+                User.is_approved == True,
+                User.department_id != pi_user.department_id,
+            ).order_by(User.id).limit(1)
+        )
+    ).scalar_one_or_none() or pi_user
+    director_user = (
+        await db.execute(
+            select(User).options(selectinload(User.role)).where(
+                User.role_id == dir_role.id, User.is_active == True, User.is_approved == True
+            ).order_by(User.id).limit(1)
+        )
+    ).scalar_one()
+    hod_user = (
+        await db.execute(
+            select(User).options(selectinload(User.role)).where(
+                User.role_id == hod_role.id, User.department_id == pi_user.department_id, User.is_active == True, User.is_approved == True
+            ).order_by(User.id).limit(1)
+        )
+    ).scalar_one()
+    dean_user = await _get_user_by_email(db, "dean.pd@nitt.edu")
+    fy = (await db.execute(select(FinancialYear).limit(1))).scalar_one()
+    mop = (await db.execute(select(ProcurementManager).where(ProcurementManager.name == "GeM"))).scalar_one()
+    cat_high = (
+        await db.execute(
+            select(PurchaseCategory).where(
+                PurchaseCategory.procurement_id == mop.id, PurchaseCategory.is_active == True, PurchaseCategory.max_amount >= 3186000
+            ).order_by(PurchaseCategory.min_amount.desc()).limit(1)
+        )
+    ).scalar_one()
+
+    sof_dir = SourceOfFund(name="TEST_DIR_NOM_SOF", is_active=True)
+    sof_nodir = SourceOfFund(name="TEST_NODIR_SOF", is_active=True)
+    db.add_all([sof_dir, sof_nodir])
+    await db.flush()
+
+    # Workflow with Director step (HOD -> Director)
+    w_d1 = AdministrativeApprovalWorkflow(
+        procurement_id=mop.id, category_id=cat_high.id, purchase_type="others",
+        source_of_fund_id=sof_dir.id, step_order=1, role_id=hod_role.id, user_group="HOD", is_enabled=True,
+    )
+    w_d2 = AdministrativeApprovalWorkflow(
+        procurement_id=mop.id, category_id=cat_high.id, purchase_type="others",
+        source_of_fund_id=sof_dir.id, step_order=2, role_id=dir_role.id, user_group="Director", is_enabled=True,
+    )
+    # Workflow WITHOUT Director step (HOD -> Dean P&D)
+    w_nd1 = AdministrativeApprovalWorkflow(
+        procurement_id=mop.id, category_id=cat_high.id, purchase_type="others",
+        source_of_fund_id=sof_nodir.id, step_order=1, role_id=hod_role.id, user_group="HOD", is_enabled=True,
+    )
+    w_nd2 = AdministrativeApprovalWorkflow(
+        procurement_id=mop.id, category_id=cat_high.id, purchase_type="others",
+        source_of_fund_id=sof_nodir.id, step_order=2, role_id=dean_role.id, user_group="Dean P&D", is_enabled=True,
+    )
+    bm_dir = BudgetMaster(
+        file_no="NITT/TEST/DIR-NOM/01", department_id=pi_user.department_id, financial_year_id=fy.id,
+        allocated_initiator_id=pi_user.id,
+        source_of_fund=sof_dir.name, item_name="Server Cluster", category="Equipment", course_code="CS101", quantity=1, unit_cost=5000000, total_allocation=20000000,
+    )
+    bm_nodir = BudgetMaster(
+        file_no="NITT/TEST/NODIR/01", department_id=pi_user.department_id, financial_year_id=fy.id,
+        allocated_initiator_id=pi_user.id,
+        source_of_fund=sof_nodir.name, item_name="Lab Equipment", category="Equipment", course_code="CS102", quantity=1, unit_cost=3186000, total_allocation=10000000,
+    )
+    db.add_all([w_d1, w_d2, w_nd1, w_nd2, bm_dir, bm_nodir])
+    await db.commit()
+
+    current_actor = pi_user
+    created_ids: list[int] = []
+
+    async def _override_get_db():
+        yield db
+
+    async def _override_user():
+        return current_actor
+
+    app.dependency_overrides[get_db] = _override_get_db
+    app.dependency_overrides[get_current_user] = _override_user
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            async def _create_at_director(bm_obj: BudgetMaster, cost: float) -> int:
+                nonlocal current_actor
+                bm_obj.unit_cost = cost
+                await db.commit()
+                current_actor = pi_user
+                r = await client.post("/api/administrative-approvals", json={
+                    "budget_file_id": bm_obj.id, "quantity": 1, "item_description": f"Test {cost}",
+                    "gst_rate": 0.0, "total_cost": cost, "mode_of_procurement": "GeM",
+                    "justification": "Boundary test", "item_category": "Assets", "stock_availability": "No",
+                    "generic_specification_declaration": True,
+                })
+                assert r.status_code == 200, r.text
+                aa_id = r.json()["id"]
+                created_ids.append(aa_id)
+                current_actor = hod_user
+                r2 = await client.post(f"/api/administrative-approvals/{aa_id}/action", json={"action": "Approve", "remarks": "HOD ok"})
+                assert r2.status_code == 200, r2.text
+                return aa_id
+
+            # 1. Exactly 29,99,999 and 30,00,000 -> approve without nominee
+            for amt in (2999999.0, 3000000.0):
+                aa_id = await _create_at_director(bm_dir, amt)
+                current_actor = director_user
+                det = await client.get(f"/api/administrative-approvals/{aa_id}")
+                assert det.json()["requires_director_nominee"] is False
+                app_r = await client.post(f"/api/administrative-approvals/{aa_id}/action", json={"action": "Approve", "remarks": "Approved <=30L"})
+                assert app_r.status_code == 200, app_r.text
+                assert app_r.json()["status"] == "Administrative Approval Granted"
+
+            # 2. 30,00,001 -> requires exactly 1 nominee; 0 or 2 fail with 422; 1 cross-dept succeeds
+            aa_30_1 = await _create_at_director(bm_dir, 3000001.0)
+            current_actor = director_user
+            det_30_1 = await client.get(f"/api/administrative-approvals/{aa_30_1}")
+            assert det_30_1.json()["requires_director_nominee"] is True
+
+            fail_none = await client.post(f"/api/administrative-approvals/{aa_30_1}/action", json={"action": "Approve", "remarks": "Missing nominee"})
+            assert fail_none.status_code == 422
+            fail_two = await client.post(f"/api/administrative-approvals/{aa_30_1}/action", json={"action": "Approve", "remarks": "Two nominees", "director_nominee_ids": [pi_user.id, other_faculty.id]})
+            assert fail_two.status_code == 422
+
+            ok_one = await client.post(f"/api/administrative-approvals/{aa_30_1}/action", json={"action": "Approve", "remarks": "Approved with nominee", "director_nominee_id": other_faculty.id})
+            assert ok_one.status_code == 200, ok_one.text
+            assert ok_one.json()["status"] == "Administrative Approval Granted"
+
+            det_after = await client.get(f"/api/administrative-approvals/{aa_30_1}")
+            assert det_after.json()["director_nominee"]["nominee_id"] == other_faculty.id
+
+            # 3. 31,86,000 -> Send Back and Reject work without nominee
+            aa_sb = await _create_at_director(bm_dir, 3186000.0)
+            current_actor = director_user
+            sb_r = await client.post(f"/api/administrative-approvals/{aa_sb}/action", json={"action": "Send Back", "remarks": "Send back without nominee"})
+            assert sb_r.status_code == 200
+
+            aa_rej = await _create_at_director(bm_dir, 3186000.0)
+            current_actor = director_user
+            rej_r = await client.post(f"/api/administrative-approvals/{aa_rej}/action", json={"action": "Reject", "remarks": "Reject without nominee"})
+            assert rej_r.status_code == 200
+
+            # 4. Workflow without Director step at 31,86,000 routes HOD -> Dean P&D -> Granted
+            if dean_user:
+                aa_nd = await _create_at_director(bm_nodir, 3186000.0)
+                current_actor = dean_user
+                nd_r = await client.post(f"/api/administrative-approvals/{aa_nd}/action", json={"action": "Approve", "remarks": "Dean final approval"})
+                assert nd_r.status_code == 200, nd_r.text
+                assert nd_r.json()["status"] == "Administrative Approval Granted"
+
+            print(f"DIRECTOR_NOMINEE_MATRIX_OK ids={created_ids}")
+    finally:
+        app.dependency_overrides.clear()
+        for aid in created_ids:
+            aa_obj = await db.get(AdministrativeApproval, aid)
+            if aa_obj:
+                await db.delete(aa_obj)
+        for obj in [w_d1, w_d2, w_nd1, w_nd2, bm_dir, bm_nodir, sof_dir, sof_nodir]:
+            await db.delete(obj)
+        await db.commit()
+
+
+@pytest.mark.asyncio
+async def test_budgetary_quote_without_removed_fields_and_other_bases(db_session: AsyncSession):
+    """Verify Budgetary Quote submits without the 3 removed fields, missing attachment blocks, and Previous Purchase/Market Survey work."""
+    from app.core.deps import get_current_user
+    from sqlalchemy.orm import selectinload
+
+    db = db_session
+    faculty_role = await _get_role(db, "faculty")
+    pi_user = (
+        await db.execute(
+            select(User).options(selectinload(User.role)).where(
+                User.role_id == faculty_role.id, User.is_active == True, User.is_approved == True, User.department_id.isnot(None)
+            ).order_by(User.id).limit(1)
+        )
+    ).scalar_one()
+    bm = (
+        await db.execute(
+            select(BudgetMaster).where(
+                BudgetMaster.department_id == pi_user.department_id,
+                ~BudgetMaster.file_no.ilike("TEMP%"),
+                BudgetMaster.total_allocation >= 50000,
+            ).order_by(BudgetMaster.id).limit(1)
+        )
+    ).scalar_one()
+
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[get_current_user] = lambda: pi_user
+    created_ids: list[int] = []
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            base_payload = {
+                "budget_file_id": bm.id,
+                "quantity": 1,
+                "item_description": "Budgetary Quote Test Item (Qty: 1, Cost: 10000, GST: 18%)",
+                "gst_rate": 18.0,
+                "total_cost": 11800.0,
+                "gst_amount": 1800.0,
+                "items": [{"description": "Budgetary Quote Test Item", "quantity": 1, "unit_cost": 10000, "gst_rate": 18}],
+                "laboratory_office": "CSE Lab",
+                "nature_of_item": "Goods",
+                "basis_of_estimation": "Budgetary Quote",
+                "nature_of_requirement": "Teaching & Laboratory",
+                "estimated_amount": 11800.0,
+                "form_details": {"laboratory_office": "CSE Lab", "nature_of_requirement": "Teaching & Laboratory"},
+                "mode_of_procurement": "GeM",
+                "justification": "Testing Budgetary Quote without removed fields",
+                "item_category": "Assets",
+                "stock_availability": "No",
+                "generic_specification_declaration": True,
+            }
+            # 1. Save draft without the 3 removed fields
+            dr = await client.post("/api/administrative-approvals/draft", json=base_payload)
+            assert dr.status_code == 200, dr.text
+            draft_id = dr.json()["id"]
+            created_ids.append(draft_id)
+
+            # 2. Missing quote attachment must still block submission
+            no_file_sub = await client.post("/api/administrative-approvals", json={**base_payload, "draft_id": draft_id})
+            assert no_file_sub.status_code in (400, 422)
+            assert "basis of estimation" in no_file_sub.text.lower() or "item_description" in no_file_sub.text.lower()
+
+            # 3. Upload quote PDF, reopen draft, verify basis + attachment retained, then submit
+            up = await client.post(
+                f"/api/administrative-approvals/{draft_id}/attachment?doc_type=basis_of_estimation",
+                files={"file": ("quote.pdf", b"%PDF-1.4\n%%EOF\n", "application/pdf")},
+            )
+            assert up.status_code == 200, up.text
+            reopened = await client.get(f"/api/administrative-approvals/{draft_id}")
+            assert reopened.status_code == 200
+            assert reopened.json()["basis_of_estimation"] == "Budgetary Quote"
+            assert reopened.json()["basis_of_estimation_path"]
+
+            sub = await client.post("/api/administrative-approvals", json={**base_payload, "draft_id": draft_id})
+            assert sub.status_code == 200, sub.text
+            aa_after = await client.get(f"/api/administrative-approvals/{draft_id}")
+            assert aa_after.json()["status"] == "Pending with HOD"
+            print(f"BUDGETARY_QUOTE_OK request_id={draft_id} status={aa_after.json()['status']}")
+
+            # 4. Previous Purchase and Market Survey still require their reference fields
+            pp_dr = await client.post("/api/administrative-approvals/draft", json={**base_payload, "basis_of_estimation": "Previous Purchase"})
+            pp_id = pp_dr.json()["id"]
+            created_ids.append(pp_id)
+            await client.post(f"/api/administrative-approvals/{pp_id}/attachment?doc_type=basis_of_estimation", files={"file": ("pp.pdf", b"%PDF-1.4\n%%EOF\n", "application/pdf")})
+            pp_fail = await client.post("/api/administrative-approvals", json={**base_payload, "basis_of_estimation": "Previous Purchase", "draft_id": pp_id})
+            assert pp_fail.status_code == 422
+
+            ms_payload = {
+                **base_payload,
+                "basis_of_estimation": "Market Survey",
+                "form_details": {
+                    **base_payload["form_details"],
+                    "basis_market_survey_reference": "MS-2026-01",
+                    "basis_estimated_amount_including_gst": "11800.00",
+                },
+            }
+            ms_dr = await client.post("/api/administrative-approvals/draft", json=ms_payload)
+            ms_id = ms_dr.json()["id"]
+            created_ids.append(ms_id)
+            await client.post(f"/api/administrative-approvals/{ms_id}/attachment?doc_type=basis_of_estimation", files={"file": ("ms.pdf", b"%PDF-1.4\n%%EOF\n", "application/pdf")})
+            ms_ok = await client.post("/api/administrative-approvals", json={**ms_payload, "draft_id": ms_id})
+            assert ms_ok.status_code == 200, ms_ok.text
+    finally:
+        app.dependency_overrides.clear()
+        for aid in created_ids:
+            aa_obj = await db.get(AdministrativeApproval, aid)
+            if aa_obj:
+                await db.delete(aa_obj)
+        await db.commit()
+
+
+@pytest.mark.asyncio
+async def test_purchase_committee_renders_only_saved_nominations(db_session: AsyncSession):
+    """Verify 0/1/2 HOD experts show 0/1/2 rows and Director Nominee appears only after saving."""
+    from types import SimpleNamespace
+    from app.services.pdf_service import resolve_aa_committee_members
+
+    hod_u = SimpleNamespace(name="HOD User")
+    pi_u = SimpleNamespace(name="PI User", department=None)
+    bf = SimpleNamespace(source_of_fund="CAPEX (OH-35)", expert1=SimpleNamespace(name="Roster E1"), expert2=SimpleNamespace(name="Roster E2"), director_faculty=SimpleNamespace(name="Roster Dir"))
+    exp1 = SimpleNamespace(name="Saved Expert 1")
+    exp2 = SimpleNamespace(name="Saved Expert 2")
+    dir_nom = SimpleNamespace(name="Saved Director Nominee")
+
+    # 0 saved HOD nominees, no Director nominee -> 0 expert rows, no Director Nominee row
+    aa0 = SimpleNamespace(mode_of_procurement="GeM", sub_procurement_method=None, budget_file=bf, pi=pi_u, nominees=[], form_details={})
+    rows0, _ = resolve_aa_committee_members(aa0, 3186000.0, hod_u)
+    slots0 = [r["slot"] for r in rows0]
+    assert not any("Technical Expert" in s for s in slots0), slots0
+    assert "Director Nominee (Faculty)" not in slots0, slots0
+
+    # 1 saved HOD nominee -> exactly 1 expert row
+    aa1 = SimpleNamespace(
+        mode_of_procurement="GeM", sub_procurement_method=None, budget_file=bf, pi=pi_u,
+        nominees=[SimpleNamespace(step_order=1, status="Notified", nominee=exp1)],
+        form_details={},
+    )
+    rows1, _ = resolve_aa_committee_members(aa1, 3186000.0, hod_u)
+    exp_rows1 = [r for r in rows1 if "Technical Expert" in r["slot"]]
+    assert len(exp_rows1) == 1 and exp_rows1[0]["name"] == "Saved Expert 1"
+
+    # 2 saved HOD nominees + saved Director nominee -> 2 expert rows + Director Nominee row
+    aa2 = SimpleNamespace(
+        mode_of_procurement="GeM", sub_procurement_method=None, budget_file=bf, pi=pi_u,
+        nominees=[
+            SimpleNamespace(step_order=1, status="Notified", nominee=exp1),
+            SimpleNamespace(step_order=2, status="Notified", nominee=exp2),
+            SimpleNamespace(step_order=3, status="Director Nominated", nominee=dir_nom),
+        ],
+        form_details={"_director_nomination": {"nominee_name": "Saved Director Nominee"}},
+    )
+    rows2, _ = resolve_aa_committee_members(aa2, 3186000.0, hod_u)
+    exp_rows2 = [r for r in rows2 if "Technical Expert" in r["slot"]]
+    assert [r["name"] for r in exp_rows2] == ["Saved Expert 1", "Saved Expert 2"]
+    dir_rows2 = [r for r in rows2 if r["slot"] == "Director Nominee (Faculty)"]
+    assert len(dir_rows2) == 1 and dir_rows2[0]["name"] == "Saved Director Nominee"

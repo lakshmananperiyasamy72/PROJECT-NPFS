@@ -138,6 +138,33 @@ async def get_budget_files(db: AsyncSession = Depends(get_db), user: User = Depe
             if hod_user.department_id not in hod_map:
                 hod_map[hod_user.department_id] = hod_user.name
 
+    # Resolve saved nominee_ids users (without department-roster fallback)
+    all_nominee_ids = {
+        int(nid)
+        for b in entries
+        for nid in (b.nominee_ids or [])
+        if nid is not None
+    }
+    nominee_user_map: dict[int, str] = {}
+    if all_nominee_ids:
+        nom_users_res = await db.execute(select(User.id, User.name).where(User.id.in_(all_nominee_ids)))
+        nominee_user_map = {uid: uname for uid, uname in nom_users_res.all()}
+
+    def _saved_experts_for(b: BudgetMaster) -> list[dict]:
+        experts: list[dict] = []
+        if b.nominee_ids:
+            for nid in b.nominee_ids:
+                if nid is not None and (b.director_faculty_id is None or int(nid) != int(b.director_faculty_id)):
+                    uname = nominee_user_map.get(int(nid))
+                    if uname:
+                        experts.append({"id": int(nid), "name": uname})
+        if not experts:
+            if b.expert1_id and b.expert1:
+                experts.append({"id": b.expert1_id, "name": b.expert1.name})
+            if b.expert2_id and b.expert2:
+                experts.append({"id": b.expert2_id, "name": b.expert2.name})
+        return experts[:2]
+
     return [
         {
             "id": b.id, "item_name": b.item_name, "category": b.category,
@@ -165,6 +192,9 @@ async def get_budget_files(db: AsyncSession = Depends(get_db), user: User = Depe
             "expert1_name": b.expert1.name if b.expert1 else (b.department.expert1.name if b.department and b.department.expert1 else None),
             "expert2_id": b.expert2_id or (b.department.expert2_id if b.department else None),
             "expert2_name": b.expert2.name if b.expert2 else (b.department.expert2.name if b.department and b.department.expert2 else None),
+            "saved_expert1_name": b.expert1.name if b.expert1 else None,
+            "saved_expert2_name": b.expert2.name if b.expert2 else None,
+            "saved_experts": _saved_experts_for(b),
             "director_faculty_id": b.director_faculty_id or (b.department.director_faculty_id if b.department else None),
             "director_faculty_name": b.director_faculty.name if b.director_faculty else (b.department.director_faculty.name if b.department and b.department.director_faculty else None),
             "department": b.department.name if b.department else None,
@@ -392,25 +422,58 @@ async def director_update_committee(body: dict, db: AsyncSession = Depends(get_d
 
 
 @router.get("/all-faculties")
-async def get_all_faculties(db: AsyncSession = Depends(get_db), user: User = Depends(get_current_user)):
-    result = await db.execute(
+async def get_all_faculties(
+    search: Optional[str] = None,
+    department_id: Optional[int] = None,
+    page: Optional[int] = None,
+    page_size: int = 10,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    stmt = (
         select(User)
         .join(RoleManager, User.role_id == RoleManager.id)
         .options(selectinload(User.department))
-        .where(and_(RoleManager.group_key == "faculty", User.is_approved == True))
-        .order_by(User.name)
+        .where(
+            and_(
+                RoleManager.group_key == "faculty",
+                User.is_approved == True,
+                User.is_active == True,
+            )
+        )
     )
-    return [
+    if department_id is not None:
+        stmt = stmt.where(User.department_id == department_id)
+    if search and search.strip():
+        q = f"%{search.strip()}%"
+        stmt = stmt.where(or_(User.name.ilike(q), User.email.ilike(q), User.designation.ilike(q)))
+    stmt = stmt.order_by(User.name)
+
+    rows = (await db.execute(stmt)).scalars().all()
+    serialized = [
         {
             "id": u.id,
             "name": u.name,
             "email": u.email,
+            "employee_id": getattr(u, "employee_id", None),
+            "designation": u.designation,
             "department_id": u.department_id,
             "department_name": u.department.name if u.department else "-",
-            "department_code": u.department.short_code if u.department else "-"
+            "department_code": u.department.short_code if u.department else "-",
         }
-        for u in result.scalars().all()
+        for u in rows
     ]
+    if page is not None:
+        safe_page = max(1, page)
+        safe_size = max(1, min(page_size, 100))
+        start = (safe_page - 1) * safe_size
+        return {
+            "items": serialized[start : start + safe_size],
+            "total": len(serialized),
+            "page": safe_page,
+            "page_size": safe_size,
+        }
+    return serialized
 
 
 @router.post("/files/{budget_id}/committee")

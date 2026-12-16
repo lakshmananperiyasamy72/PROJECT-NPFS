@@ -698,16 +698,6 @@ async def create_aa(
     if budget_file.file_no.upper().startswith("TEMP"):
         raise HTTPException(status_code=400, detail="Budget allocation is temporary and must be finalized by Dean Budget.")
         
-    # Precondition 2 check: HOD Nominee selection must be completed (with department fallback).
-    expert1 = budget_file.expert1_id or (budget_file.department.expert1_id if budget_file.department else None)
-    expert2 = budget_file.expert2_id or (budget_file.department.expert2_id if budget_file.department else None)
-    has_nominees = budget_file.nominee_ids and len(budget_file.nominee_ids) > 0
-    if not expert1 and not expert2 and not has_nominees:
-        raise HTTPException(
-            status_code=400,
-            detail="HOD Nominee selection is not completed for this budget. Please contact HOD to configure nominees."
-        )
-        
     # Recalculate structured item totals on the server using decimal arithmetic.
     # Legacy clients remain supported; structured requests never trust client totals.
     calculated_items = None
@@ -765,7 +755,7 @@ async def create_aa(
         if form_details.get("nature_of_requirement") not in ("Research", "Teaching & Laboratory", "Academic", "Office"):
             raise HTTPException(status_code=422, detail="Select a valid nature of requirement.")
         basis_required_fields = {
-            "Budgetary Quote": ["quotation_reference_number", "supplier_name", "quoted_amount_including_gst"],
+            "Budgetary Quote": [],
             "Previous Purchase": ["previous_file_number_purchase_order_reference", "supplier_name", "previous_purchase_amount", "current_estimated_amount_including_gst"],
             "Market Survey": ["market_survey_reference", "estimated_amount_including_gst"],
             "Others": ["specify_basis_of_estimation", "reference_details", "estimated_amount_including_gst"],
@@ -992,20 +982,16 @@ async def create_aa(
         db.add(aa)
     await db.flush()
 
-    # Pre-populate nominees from budget allocation
-    # Priority: nominee_ids list → expert1/expert2 fallback.
-    # director_faculty_id is always appended last (Director's nominee on the committee).
-    nominee_ids = list(budget_file.nominee_ids or [])
+    # Pre-populate HOD technical experts from budget allocation (do not pre-populate Director nominee)
+    nominee_ids = [
+        nid for nid in (budget_file.nominee_ids or [])
+        if nid is not None and (budget_file.director_faculty_id is None or int(nid) != int(budget_file.director_faculty_id))
+    ]
     if not nominee_ids:
-        # Fallback to expert1_id, expert2_id for compatibility
         if budget_file.expert1_id:
             nominee_ids.append(budget_file.expert1_id)
         if budget_file.expert2_id:
             nominee_ids.append(budget_file.expert2_id)
-
-    # Always include director_faculty if configured and not already in the list
-    if budget_file.director_faculty_id and budget_file.director_faculty_id not in nominee_ids:
-        nominee_ids.append(budget_file.director_faculty_id)
 
     for order, nid in enumerate(nominee_ids, start=1):
         nom = AdministrativeApprovalNominee(
@@ -1021,7 +1007,7 @@ async def create_aa(
     if next_step_data:
         first_step = next_step_data["step"]
         first_role = first_step.display_label() if hasattr(first_step, "display_label") else first_step.user_group
-        aa.status = f"Submitted to {first_role}"
+        aa.status = f"Pending with {first_role}"
         aa.pending_with = first_role
         assigned_id = getattr(first_step, "assigned_authority_id", None)
         if not assigned_id:
@@ -1391,13 +1377,38 @@ async def get_aa_detail(
     except Exception:
         workflow_steps_out = []
 
+    dir_nom_meta = (aa.form_details or {}).get("_director_nomination")
+    if not dir_nom_meta:
+        dir_nom_row = next((n for n in (aa.nominees or []) if n.status == "Director Nominated" and n.nominee), None)
+        if dir_nom_row:
+            dir_nom_meta = {
+                "nominee_id": dir_nom_row.nominee_id,
+                "nominee_name": dir_nom_row.nominee.name,
+                "nominee_email": dir_nom_row.nominee.email,
+                "nominee_designation": dir_nom_row.nominee.designation,
+                "nominee_dept": dir_nom_row.nominee.department.name if dir_nom_row.nominee.department else None,
+                "nominated_at": dir_nom_row.acted_at.isoformat() + "Z" if dir_nom_row.acted_at else None,
+            }
+
+    requires_director_nominee = bool(
+        aa.total_cost is not None
+        and aa.total_cost > 3_000_000
+        and aa.status not in ("Administrative Approval Granted", "Rejected", "Draft", "Returned to PI")
+        and (aa.pending_with or "").strip().lower() == "director"
+    )
+
     return {
         "id": aa.id,
         "aa_number": aa.aa_number or "-",
+        "budget_file_id": aa.budget_file_id,
+        "mode_of_procurement": aa.mode_of_procurement,
+        "justification": aa.justification,
         "status": aa.status,
         "pending_with": _resolve_pending_with(aa),
         "assigned_authority_id": aa.assigned_authority_id,
         "can_act": _can_user_act_on_aa(user, aa),
+        "requires_director_nominee": requires_director_nominee,
+        "director_nominee": dir_nom_meta,
         "workflow_steps": workflow_steps_out,
         "pi_id": aa.pi_id,
         "created_at": aa.created_at.isoformat() + "Z" if aa.created_at else None,
@@ -1998,6 +2009,99 @@ async def action_aa(
                         f"/administrative-approvals/{aa.id}"
                     )
             else:
+                # Director nominee rule: strictly > Rs. 30,00,000 requires exactly one eligible faculty nominee on Approve
+                is_director_step = (
+                    getattr(current_step, "role_value", None) == "director"
+                    or (approver_role or "").strip().lower() == "director"
+                )
+                if is_director_step and (aa.total_cost or 0) > 3_000_000:
+                    raw_ids = body.get("director_nominee_ids")
+                    if isinstance(raw_ids, list):
+                        if len(raw_ids) != 1:
+                            raise HTTPException(
+                                status_code=422,
+                                detail="Exactly one Director nominee must be selected for purchases above Rs. 30,00,000.",
+                            )
+                        director_nominee_id = raw_ids[0]
+                    else:
+                        director_nominee_id = body.get("director_nominee_id") or body.get("nominee_id")
+
+                    if not director_nominee_id:
+                        raise HTTPException(
+                            status_code=422,
+                            detail="Director nominee is required for purchases above Rs. 30,00,000.",
+                        )
+                    try:
+                        director_nominee_id = int(director_nominee_id)
+                    except (TypeError, ValueError):
+                        raise HTTPException(status_code=422, detail="Invalid Director nominee ID.")
+
+                    nom_user = (
+                        await db.execute(
+                            select(User)
+                            .options(selectinload(User.role), selectinload(User.department))
+                            .where(User.id == director_nominee_id)
+                        )
+                    ).scalar_one_or_none()
+                    if (
+                        not nom_user
+                        or not nom_user.is_active
+                        or not nom_user.is_approved
+                        or not nom_user.role
+                        or nom_user.role.group_key != "faculty"
+                    ):
+                        raise HTTPException(
+                            status_code=422,
+                            detail="Selected Director nominee must be an active, approved faculty member.",
+                        )
+
+                    # Reuse AdministrativeApprovalNominee and prevent duplicate records on retry
+                    existing_noms = (
+                        await db.execute(
+                            select(AdministrativeApprovalNominee).where(
+                                AdministrativeApprovalNominee.approval_id == aa.id
+                            )
+                        )
+                    ).scalars().all()
+                    existing_dir_nom = next((n for n in existing_noms if n.status == "Director Nominated"), None)
+                    existing_same_nom = next((n for n in existing_noms if n.nominee_id == nom_user.id), None)
+                    now_utc = datetime.now(timezone.utc)
+                    nom_remark = f"Nominated by Director ({user.name}) at {now_utc.isoformat()}"
+                    if existing_dir_nom:
+                        existing_dir_nom.nominee_id = nom_user.id
+                        existing_dir_nom.acted_at = datetime.now()
+                        existing_dir_nom.remarks = nom_remark
+                    elif existing_same_nom:
+                        existing_same_nom.status = "Director Nominated"
+                        existing_same_nom.acted_at = datetime.now()
+                        existing_same_nom.remarks = nom_remark
+                    else:
+                        max_step_order = max((n.step_order for n in existing_noms), default=0)
+                        db.add(
+                            AdministrativeApprovalNominee(
+                                approval_id=aa.id,
+                                nominee_id=nom_user.id,
+                                step_order=max_step_order + 1,
+                                status="Director Nominated",
+                                acted_at=datetime.now(),
+                                remarks=nom_remark,
+                            )
+                        )
+
+                    fd_copy = dict(aa.form_details or {})
+                    fd_copy["_director_nomination"] = {
+                        "nominee_id": nom_user.id,
+                        "nominee_name": nom_user.name,
+                        "nominee_email": nom_user.email,
+                        "nominee_designation": nom_user.designation,
+                        "nominee_dept": nom_user.department.name if nom_user.department else None,
+                        "nominated_by_id": user.id,
+                        "nominated_by_name": user.name,
+                        "nominated_at": now_utc.isoformat(),
+                    }
+                    aa.form_details = fd_copy
+                    remarks = f"{remarks} [Director Nominee: {nom_user.name} ({nom_user.email}) nominated by {user.name}]"
+
                 # Resolve next standard step using resolve_aa_pending_step with simulated history
                 simulated_history = list(aa_history)
                 new_hist_entry = AdministrativeApprovalHistory(

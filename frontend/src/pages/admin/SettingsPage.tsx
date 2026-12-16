@@ -16,7 +16,7 @@ export const SettingsPage: React.FC = () => {
   // Workflows states
   const [selectedCat, setSelectedCat] = useState<number | null>(null);
   const [selectedProc, setSelectedProc] = useState<number | null>(null);
-  const [selectedPurchaseType, setSelectedPurchaseType] = useState<'research' | 'others'>('research');
+  const [selectedPurchaseType, setSelectedPurchaseType] = useState<'research' | 'others' | 'all'>('research');
   const [isWfModalOpen, setIsWfModalOpen] = useState(false);
   const [wfAssigneeType, setWfAssigneeType] = useState<'role' | 'tag' | 'group'>('role');
 
@@ -105,7 +105,7 @@ export const SettingsPage: React.FC = () => {
     return (
       w.category_id === selectedCat &&
       w.procurement_id === selectedProc &&
-      w.purchase_type === selectedPurchaseType &&
+      w.purchase_type === (selectedPurchaseType === 'all' ? null : selectedPurchaseType) &&
       w.source_of_fund_id === selectedSofId
     );
   }).sort((a: any, b: any) => a.step_order - b.step_order);
@@ -162,7 +162,7 @@ export const SettingsPage: React.FC = () => {
   });
 
   const resetWfMutation = useMutation({
-    mutationFn: () => adminApi.resetWorkflow({ category_id: selectedCat, procurement_id: selectedProc, purchase_type: selectedPurchaseType, source_of_fund_id: selectedSofId }),
+    mutationFn: () => adminApi.resetWorkflow({ category_id: selectedCat, procurement_id: selectedProc, purchase_type: selectedPurchaseType === 'all' ? 'others' : selectedPurchaseType, source_of_fund_id: selectedSofId }),
     onSuccess: () => {
       toast.success('Workflows reset to default');
       queryClient.invalidateQueries({ queryKey: queryKeys.admin.workflows });
@@ -219,7 +219,7 @@ export const SettingsPage: React.FC = () => {
       return adminApi.resetAaWorkflow(
         aaViewGlobal
           ? { category_id: null, procurement_id: null, purchase_type: null, source_of_fund_id: null }
-          : { category_id: selectedCat, procurement_id: selectedProc, purchase_type: selectedPurchaseType, source_of_fund_id: selectedSofId }
+          : { category_id: selectedCat, procurement_id: selectedProc, purchase_type: selectedPurchaseType === 'all' ? null : selectedPurchaseType, source_of_fund_id: selectedSofId }
       );
     },
     onSuccess: (res: any) => {
@@ -622,7 +622,7 @@ export const SettingsPage: React.FC = () => {
         skip_condition: skipCondition,
         category_id: aaViewGlobal ? null : selectedCat,
         procurement_id: aaViewGlobal ? null : selectedProc,
-        purchase_type: aaViewGlobal ? null : selectedPurchaseType,
+        purchase_type: aaViewGlobal || selectedPurchaseType === 'all' ? null : selectedPurchaseType,
         source_of_fund_id: aaViewGlobal ? null : selectedSofId
       });
     }
@@ -779,9 +779,10 @@ export const SettingsPage: React.FC = () => {
               </div>
               <div>
                 <label htmlFor="filter-purchase-type" className="block text-sm font-medium text-slate-700 mb-2">Purchase Type</label>
-                <select id="filter-purchase-type" value={selectedPurchaseType} onChange={(e) => setSelectedPurchaseType(e.target.value as 'research' | 'others')} className="input-field w-full">
+                <select id="filter-purchase-type" value={selectedPurchaseType} onChange={(e) => setSelectedPurchaseType(e.target.value as 'research' | 'others' | 'all')} className="input-field w-full">
                   <option value="research">Research</option>
                   <option value="others">Others</option>
+                  <option value="all">Any Purchase Type (AA Default)</option>
                 </select>
               </div>
               <div>
