@@ -101,23 +101,44 @@ _ACTIVE_PR_STATUSES = {
 }
 
 
+async def next_global_budget_serial(db: AsyncSession, department_id: Optional[int] = None, financial_year_id: Optional[int] = None) -> int:
+    """Atomically generate the next global sequential file number across all departments and financial years."""
+    await db.execute(text("CREATE SEQUENCE IF NOT EXISTS budget_global_file_seq START 1"))
+    seq_val = (await db.execute(text("SELECT nextval('budget_global_file_seq')"))).scalar_one()
+    return int(seq_val)
+
+
+async def next_reallocation_code(db: AsyncSession, department_id: Optional[int] = None, financial_year_id: Optional[int] = None) -> str:
+    """Generate the next sequential reallocation number (R0001, R0002, ...)."""
+    seq_val = await next_global_budget_serial(db, department_id=department_id, financial_year_id=financial_year_id)
+    return f"R{seq_val:04d}"
+
+
 def derive_revised_file_no(
     old_file_no: str,
     source_fy_label: str,
     target_fy_label: str,
     existing_upper: Optional[set[str]] = None,
+    reallocation_code: Optional[str] = None,
 ) -> str:
-    """Derive a revised budget file number matching the institutional NITT/Rxxxx/FUND/FY/DEPT convention."""
+    """Derive a revised budget file number matching the institutional NITT/Rxxx/FUND/FY/DEPT convention."""
+    code = reallocation_code or "R001"
     base = (old_file_no or "").strip()
     if not base:
-        base = f"NITT/R0001/GEN/{target_fy_label}/GEN"
+        base = f"NITT/{code}/GEN/{target_fy_label}/GEN"
     else:
         # Convert TEMP/ requests into permanent NITT/ allocations upon Dean Budget reallocation
         if base.upper().startswith("TEMP/"):
             base = "NITT/" + base[5:]
         if source_fy_label:
             base = re.sub(re.escape(source_fy_label), target_fy_label, base, flags=re.IGNORECASE)
-        base = re.sub(r"F\.No\.?", "R", base, flags=re.IGNORECASE)
+        if reallocation_code:
+            if re.search(r"/(?:F\.No\.?|R)\d+/", base, flags=re.IGNORECASE):
+                base = re.sub(r"/(?:F\.No\.?|R)\d+/", f"/{code}/", base, count=1, flags=re.IGNORECASE)
+            else:
+                base = re.sub(r"F\.No\.?", "R", base, flags=re.IGNORECASE)
+        else:
+            base = re.sub(r"F\.No\.?", "R", base, flags=re.IGNORECASE)
         if target_fy_label and target_fy_label.upper() not in base.upper():
             base = f"{base}/{target_fy_label}"
 
@@ -1211,11 +1232,13 @@ async def preview_reallocation(
             if revised_file_no in existing_upper or revised_file_no in batch_revised_upper:
                 raise HTTPException(status_code=409, detail=f"Revised file number '{revised_file_no}' already exists or is duplicated in selection.")
         else:
+            r_code = await next_reallocation_code(db, department_id=bm.department_id, financial_year_id=target_fy.id)
             revised_file_no = derive_revised_file_no(
                 row["original_file_no"],
                 fy_label,
                 target_fy.label,
                 existing_upper | batch_revised_upper,
+                reallocation_code=r_code,
             )
 
         batch_revised_upper.add(revised_file_no.upper())
@@ -1731,11 +1754,13 @@ async def execute_reallocation(
             if len(revised_file_no) > 64:
                 raise HTTPException(status_code=400, detail=f"Revised file number '{revised_file_no}' exceeds 64 characters.")
         else:
+            r_code = await next_reallocation_code(db, department_id=bm.department_id, financial_year_id=target_fy.id)
             revised_file_no = derive_revised_file_no(
                 bm.file_no,
                 row["financial_year"],
                 target_fy.label,
                 existing_upper | batch_revised_upper,
+                reallocation_code=r_code,
             )
 
         rev_upper = revised_file_no.upper()

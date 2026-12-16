@@ -187,7 +187,30 @@ export const BudgetPage: React.FC = () => {
 
 
 
-  const activeBudgets = budgets.filter((b: any) => !b.file_no.toUpperCase().startsWith('TEMP/'));
+  const extractSerial = (fileNo: string) => {
+    const m = String(fileNo || '').match(/\/(?:F\.NO\.|R)(\d+)\//i);
+    return m ? parseInt(m[1], 10) : 999999;
+  };
+  const rawActiveBudgets = budgets
+    .filter((b: any) => !b.file_no.toUpperCase().startsWith('TEMP/'))
+    .slice()
+    .sort((a: any, b: any) => extractSerial(a.file_no) - extractSerial(b.file_no));
+  const childrenByParent = new Map<number, any[]>();
+  const activeIds = new Set(rawActiveBudgets.map((b: any) => b.id));
+  rawActiveBudgets.forEach((b: any) => {
+    if (b.parent_budget_id && activeIds.has(b.parent_budget_id)) {
+      const list = childrenByParent.get(b.parent_budget_id) || [];
+      list.push(b);
+      childrenByParent.set(b.parent_budget_id, list);
+    }
+  });
+  const activeBudgets: any[] = [];
+  rawActiveBudgets.forEach((b: any) => {
+    if (b.parent_budget_id && activeIds.has(b.parent_budget_id)) return;
+    activeBudgets.push(b);
+    const children = childrenByParent.get(b.id);
+    if (children) activeBudgets.push(...children);
+  });
   const tempBudgets = budgets.filter((b: any) => b.file_no.toUpperCase().startsWith('TEMP/'));
   const currentTabBudgets = activeTab === 'active' ? activeBudgets : tempBudgets;
   const total = currentTabBudgets.length;
@@ -416,12 +439,20 @@ export const BudgetPage: React.FC = () => {
               ) : displayBudgets.length === 0 ? (
                 <tr><td colSpan={showActionsColumn ? 6 : 5} className="text-center py-8 text-slate-500">No active budget records found.</td></tr>
               ) : (
-                displayBudgets.map((b: any) => {
+                displayBudgets.map((b: any, idx: number) => {
+                  const displayNo = deptFilter
+                    ? String(b.file_no || '').replace(
+                        /\/(F\.NO\.|R)\d+\//i,
+                        `/${b.is_revision ? 'R' : 'F.NO.'}${String((page - 1) * limit + idx + 1).padStart(4, '0')}/`
+                      )
+                    : b.file_no;
                   const matchesDept = Number(b.department_id) === Number(user?.department_id || user?.department?.id);
                   const budgetFy = fys.find((f: any) => f.id === b.financial_year_id);
                   const isFyClosed = budgetFy ? budgetFy.is_closed : false;
                   const fyLabel = budgetFy ? budgetFy.label : '';
-                  const createdAt = b.created_at ? new Date(b.created_at) : null;
+                  const createdAt = b.created_at
+                    ? new Date(/[Z+-]\d{2}:?\d{2}$|Z$/i.test(String(b.created_at)) ? b.created_at : `${b.created_at}Z`)
+                    : null;
                   const isNew = createdAt ? (Date.now() - createdAt.getTime()) < 24 * 60 * 60 * 1000 : false;
                   const createdLabel = createdAt
                     ? createdAt.toLocaleString('en-IN', { day: '2-digit', month: 'short', year: '2-digit', hour: '2-digit', minute: '2-digit' })
@@ -431,7 +462,7 @@ export const BudgetPage: React.FC = () => {
                       <td className="px-3 py-3 font-medium text-slate-900">
                         <div className="flex flex-col gap-1">
                           <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="font-mono text-xs font-semibold uppercase tracking-wider">{formatFileNo(b.file_no, user?.role?.group_key)}</span>
+                            <span className="font-mono text-xs font-semibold uppercase tracking-wider">{formatFileNo(displayNo, user?.role?.group_key)}</span>
                             {isNew && (
                               <span className="px-1.5 py-0.5 bg-emerald-100 border border-emerald-300 text-emerald-700 text-[9px] rounded-full font-bold uppercase tracking-wide">
                                 NEW
@@ -618,7 +649,9 @@ export const BudgetPage: React.FC = () => {
                   const budgetFy = fys.find((f: any) => f.id === b.financial_year_id);
                   const isFyClosed = budgetFy ? budgetFy.is_closed : false;
                   const fyLabel = budgetFy ? budgetFy.label : '—';
-                  const createdAt = b.created_at ? new Date(b.created_at) : null;
+                  const createdAt = b.created_at
+                    ? new Date(/[Z+-]\d{2}:?\d{2}$|Z$/i.test(String(b.created_at)) ? b.created_at : `${b.created_at}Z`)
+                    : null;
                   const isNew = createdAt ? (Date.now() - createdAt.getTime()) < 24 * 60 * 60 * 1000 : false;
                   const createdLabel = createdAt
                     ? createdAt.toLocaleString('en-IN', { day: '2-digit', month: 'short', year: '2-digit', hour: '2-digit', minute: '2-digit' })

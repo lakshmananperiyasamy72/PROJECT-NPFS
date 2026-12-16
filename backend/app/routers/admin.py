@@ -853,7 +853,10 @@ async def list_budget(
     base_query = select(BudgetMaster)
     
     group_key = user.role.group_key if user.role else None
-    filters = []
+    from app.models.budget import BudgetReallocation
+    filters = [
+        ~BudgetMaster.id.in_(select(BudgetReallocation.original_budget_id))
+    ]
     
     is_temp = is_temporary if isinstance(is_temporary, bool) else None
     if is_temp is not None:
@@ -1414,7 +1417,11 @@ async def _next_budget_file_no(
         if m:
             parsed_nums.append(int(m.group(1)))
 
-    next_num = max([len(existing_nos)] + parsed_nums, default=0) + 1
+    if not is_temp:
+        from app.services.reallocation_service import next_global_budget_serial
+        next_num = await next_global_budget_serial(db, department_id=dept.id, financial_year_id=fy.id)
+    else:
+        next_num = max([len(existing_nos)] + parsed_nums, default=0) + 1
     dept_code = dept.short_code.upper()
     source_code = source_of_fund.upper()
     fy_label = fy.label.upper()
