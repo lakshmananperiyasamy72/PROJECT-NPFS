@@ -1232,13 +1232,11 @@ async def preview_reallocation(
             if revised_file_no in existing_upper or revised_file_no in batch_revised_upper:
                 raise HTTPException(status_code=409, detail=f"Revised file number '{revised_file_no}' already exists or is duplicated in selection.")
         else:
-            r_code = await next_reallocation_code(db, department_id=bm.department_id, financial_year_id=target_fy.id)
             revised_file_no = derive_revised_file_no(
                 row["original_file_no"],
                 fy_label,
                 target_fy.label,
                 existing_upper | batch_revised_upper,
-                reallocation_code=r_code,
             )
 
         batch_revised_upper.add(revised_file_no.upper())
