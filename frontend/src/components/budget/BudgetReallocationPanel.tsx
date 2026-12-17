@@ -335,63 +335,21 @@ export const BudgetReallocationPanel: React.FC = () => {
     if (!confirmChecked || previewItems.length === 0) return;
     executeMutation.mutate({
       target_financial_year_id: previewTargetFy?.id || targetFyId || targetFy?.id,
-      items: previewItems.map((it) => ({
-        budget_file_id: it.id,
-        proposed_amount: Number(it.proposedAmountInput),
-        revised_file_no: it.revisedFileNoInput.trim().toUpperCase(),
-        remarks: it.remarksInput.trim(),
-      })),
+      items: previewItems.map((it) => {
+        const entered = it.revisedFileNoInput.trim().toUpperCase();
+        const estimated = (it.proposed_revised_file_no || '').trim().toUpperCase();
+        return {
+          budget_file_id: it.id,
+          proposed_amount: Number(it.proposedAmountInput),
+          revised_file_no: entered && entered !== estimated ? entered : undefined,
+          remarks: it.remarksInput.trim(),
+        };
+      }),
     });
   };
 
   return (
     <div className="space-y-5">
-      {/* Top Info & Policy Banner */}
-      <div className="bg-blue-50/80 border border-blue-200 rounded-xl p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-        <div className="flex items-start gap-3">
-          <div className="p-2 rounded-lg bg-[#1a3a6b] text-white mt-0.5 shrink-0">
-            <ShieldCheck size={18} />
-          </div>
-          <div className="text-xs text-slate-700 space-y-1">
-            <div className="font-bold text-slate-900 text-sm flex flex-wrap items-center gap-2">
-              <span>Previous Financial Year Budget Re-allocation</span>
-              {targetFy && (
-                <span className="px-2 py-0.5 rounded-full bg-emerald-100 border border-emerald-300 text-emerald-800 text-[11px] font-semibold">
-                  Target FY: {targetFy.label}
-                </span>
-              )}
-            </div>
-            <p>
-              Carry-forward policy: Eligible unspent balances, pending AA/PR workflows, and unbilled PO commitments are
-              transferred into <strong>{targetFy?.label || 'the active FY'}</strong> with unique{' '}
-              <code className="px-1 py-0.5 bg-white border border-blue-200 rounded text-[11px]">R</code> revised file numbers.
-              Original approval signatures, documents, AA/PR references, and pending workflow steps remain preserved.
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          <label className="text-xs font-semibold text-slate-700 whitespace-nowrap">Target FY:</label>
-          <select
-            value={targetFyId ?? targetFy?.id ?? ''}
-            onChange={(e) => {
-              const val = e.target.value ? Number(e.target.value) : undefined;
-              setTargetFyId(val);
-              setStep('select');
-              setIsConfirmStage(false);
-            }}
-            disabled={step !== 'select'}
-            className="input-field py-1.5 px-2.5 text-xs bg-white min-w-[130px]"
-          >
-            {targetFyOptions.map((fy: any) => (
-              <option key={fy.id} value={fy.id}>
-                {fy.label} {fy.is_active ? '(Active)' : '(Open)'}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-
       {/* COMPLETED RECONCILIATION VIEW */}
       {step === 'completed' && executionResult && (
         <div className="card bg-white border border-emerald-300 shadow-sm p-6 space-y-5">

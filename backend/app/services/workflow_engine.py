@@ -791,7 +791,7 @@ async def audit_pending_workflows(db: AsyncSession) -> List[Dict[str, Any]]:
                 form_details=aa.form_details,
                 department_id=dept_id,
                 department_name=dept_name,
-                aa_obj=aa,
+                aa_obj=None,
             )
             active_steps = [s for s in configured_steps if not s.is_skipped]
             configured_str = " -> ".join(s.display_label() for s in active_steps)

@@ -1418,8 +1418,10 @@ async def _next_budget_file_no(
             parsed_nums.append(int(m.group(1)))
 
     if not is_temp:
-        from app.services.reallocation_service import next_global_budget_serial
-        next_num = await next_global_budget_serial(db, department_id=dept.id, financial_year_id=fy.id)
+        from app.services.reallocation_service import allocate_next_permanent_budget_serial
+        next_num = await allocate_next_permanent_budget_serial(
+            db, department_id=dept.id, source_of_fund=source_of_fund, financial_year_id=fy.id, lock=False
+        )
     else:
         next_num = max([len(existing_nos)] + parsed_nums, default=0) + 1
     dept_code = dept.short_code.upper()
@@ -1805,6 +1807,7 @@ async def update_budget(b_id: int, body: dict, db: AsyncSession = Depends(get_db
             new_file_no = await generate_permanent_file_number(
                 db, b.department_id, b.source_of_fund, b.financial_year_id
             )
+            b.file_no = new_file_no
         elif new_file_no != old_file_no.upper():
             if db.bind and db.bind.dialect.name == "postgresql":
                 await db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": f"budget_dup:{new_file_no}"})
@@ -1815,7 +1818,7 @@ async def update_budget(b_id: int, body: dict, db: AsyncSession = Depends(get_db
             )
             if dup_res.scalar_one_or_none() is not None:
                 raise HTTPException(status_code=409, detail=f"Budget file number '{new_file_no}' already exists")
-        b.file_no = new_file_no
+            b.file_no = new_file_no
     if "unit_cost" in body and "quantity" in body:
         b.unit_cost = float(body["unit_cost"])
         b.quantity = int(body["quantity"])
@@ -3033,7 +3036,7 @@ async def reconcile_pending_workflows(body: dict, db: AsyncSession = Depends(get
                 budget_file=aa.budget_file,
                 form_details=aa.form_details,
                 department_id=dept_id,
-                aa_obj=aa,
+                aa_obj=None,
             )
             active = [s for s in steps if not s.is_skipped]
             hist = (
@@ -3316,6 +3319,345 @@ async def list_workflow_config_audits(limit: int = 100, db: AsyncSession = Depen
         }
         for r in rows
     ]
+
+
+async def _resolve_preview_assignees(
+    db: AsyncSession,
+    *,
+    role_id: Optional[int],
+    user_group: Optional[str],
+    department_id: Optional[int],
+    budget_file: Optional[BudgetMaster],
+    step_type: Optional[str] = None,
+) -> tuple[list[dict], Optional[str]]:
+    """Resolve candidate assignees for a workflow step preview and flag missing actors."""
+    ug = (user_group or "").strip()
+    ug_lower = ug.lower()
+    st_lower = (step_type or "").strip().lower()
+
+    if st_lower == "tech_evaluation":
+        if budget_file:
+            ids = [int(nid) for nid in (budget_file.nominee_ids or []) if nid is not None]
+            if not ids:
+                if budget_file.expert1_id:
+                    ids.append(budget_file.expert1_id)
+                if budget_file.expert2_id:
+                    ids.append(budget_file.expert2_id)
+            if ids:
+                u_res = await db.execute(select(User).where(User.id.in_(ids)))
+                users = u_res.scalars().all()
+                return [{"id": u.id, "name": u.name, "email": u.email} for u in users], None
+        return [], "Technical committee experts not yet nominated on sample budget file"
+
+    if st_lower == "purchase_initiator" or ug_lower in ("pi", "purchase_initiator"):
+        if budget_file and budget_file.allocated_initiator_id:
+            pi_u = await db.get(User, budget_file.allocated_initiator_id)
+            if pi_u:
+                return [{"id": pi_u.id, "name": pi_u.name, "email": pi_u.email}], None
+        return [], "Purchase Initiator (PI) not yet assigned on sample budget file"
+
+    if "hod" in ug_lower:
+        if not department_id:
+            return [], "Select a department to resolve HoD"
+        hod_res = await db.execute(
+            select(User)
+            .join(RoleManager, User.role_id == RoleManager.id)
+            .where(and_(User.department_id == department_id, RoleManager.group_key == "hod", User.is_approved == True))
+        )
+        hods = hod_res.scalars().all()
+        if not hods:
+            return [], f"No approved HoD found for department ID {department_id}"
+        return [{"id": u.id, "name": u.name, "email": u.email} for u in hods], None
+
+    if role_id:
+        u_res = await db.execute(select(User).where(and_(User.role_id == role_id, User.is_approved == True)))
+        users = u_res.scalars().all()
+        if not users:
+            return [], f"No approved user found for role ID {role_id}"
+        return [{"id": u.id, "name": u.name, "email": u.email} for u in users], None
+
+    # Match by user_group / role value / role name
+    group_aliases = {
+        "adpd": ("verifier_general", "adpd"),
+        "associate dean p&d": ("verifier_general", "adpd"),
+        "dean": ("dean_approver", "dean_pd"),
+        "dean p&d": ("dean_approver", "dean_pd"),
+        "ia": ("internal_audit", "ia"),
+        "internal auditor": ("internal_audit", "ia"),
+        "director": ("apex_approver", "director"),
+        "registrar": ("apex_approver", "registrar"),
+    }
+    alias = group_aliases.get(ug_lower)
+    stmt = select(User).join(RoleManager, User.role_id == RoleManager.id).where(User.is_approved == True)
+    if alias:
+        gkey, rval = alias
+        stmt = stmt.where(or_(RoleManager.value == rval, RoleManager.group_key == gkey))
+    elif ug_lower:
+        stmt = stmt.where(or_(func.lower(RoleManager.group_key) == ug_lower, func.lower(RoleManager.value) == ug_lower, func.lower(RoleManager.name) == ug_lower))
+    users = (await db.execute(stmt)).scalars().all()
+    if not users:
+        return [], f"No approved user found for '{ug or 'step'}'"
+    return [{"id": u.id, "name": u.name, "email": u.email} for u in users], None
+
+
+@router.post("/workflows/preview")
+async def preview_workflow_rule(
+    body: dict,
+    db: AsyncSession = Depends(get_db),
+    _=AdminDep,
+):
+    """Preview matching rule, ordered steps, and resolved assignees for a sample file before publishing."""
+    from app.models.administrative_approval import AdministrativeApprovalWorkflow
+    from app.services.workflow_engine import (
+        WorkflowConfigurationError,
+        resolve_aa_workflow_from_db,
+        resolve_purchase_category,
+    )
+
+    module = (body.get("module") or "aa").strip().lower()
+    procurement_id = body.get("procurement_id")
+    category_id = body.get("category_id")
+    purchase_type = body.get("purchase_type") or "others"
+    source_of_fund_id = body.get("source_of_fund_id")
+    department_id = body.get("department_id")
+    amount = float(body.get("amount") or 300000.0)
+    budget_file_id = body.get("budget_file_id")
+    draft_steps = body.get("draft_steps")
+
+    budget_file = await db.get(BudgetMaster, int(budget_file_id)) if budget_file_id else None
+    if budget_file and not department_id:
+        department_id = budget_file.department_id
+
+    proc = await db.get(ProcurementManager, int(procurement_id)) if procurement_id else None
+    if not category_id and proc:
+        cat = await resolve_purchase_category(db, proc.id, amount)
+        category_id = cat.id if cat else None
+
+    warnings: list[str] = []
+    steps_out: list[dict] = []
+    matched_scope: dict = {
+        "module": module,
+        "procurement_id": procurement_id,
+        "procurement_name": proc.name if proc else None,
+        "category_id": category_id,
+        "purchase_type": purchase_type,
+        "source_of_fund_id": source_of_fund_id,
+        "amount": amount,
+        "department_id": department_id,
+        "source": "draft" if isinstance(draft_steps, list) else "published",
+    }
+
+    if isinstance(draft_steps, list):
+        ordered = sorted(draft_steps, key=lambda s: int(s.get("step_order") or 0))
+        for idx, s in enumerate(ordered, start=1):
+            enabled = bool(s.get("is_enabled", True))
+            r_id = s.get("role_id")
+            u_group = s.get("user_group")
+            st_type = s.get("step_type") or s.get("user_type")
+            assignees, warn = ([], None)
+            if enabled:
+                assignees, warn = await _resolve_preview_assignees(
+                    db, role_id=r_id, user_group=u_group, department_id=department_id, budget_file=budget_file, step_type=st_type
+                )
+                if warn:
+                    warnings.append(f"Step {idx} ({u_group or st_type}): {warn}")
+            steps_out.append({
+                "step_order": idx,
+                "phase_name": s.get("phase_name") or ("Administrative Approval" if module == "aa" else "Purchase Request"),
+                "role_id": r_id,
+                "user_group": u_group,
+                "step_type": st_type,
+                "is_enabled": enabled,
+                "skip_condition": s.get("skip_condition"),
+                "assignees": assignees,
+                "warning": warn,
+            })
+        if not any(s["is_enabled"] for s in steps_out):
+            warnings.append("No enabled steps in this draft rule.")
+    elif module == "aa":
+        try:
+            all_steps, meta = await resolve_aa_workflow_from_db(
+                db,
+                total_cost=amount,
+                mode_of_procurement=proc.name if proc else "GeM",
+                budget_file=budget_file,
+                form_details={"purchase_type": purchase_type},
+                department_id=department_id,
+            )
+            matched_scope["winning_key"] = meta.get("winning_key")
+            for idx, s in enumerate(all_steps, start=1):
+                if not s.is_enabled:
+                    continue
+                assignees, warn = await _resolve_preview_assignees(
+                    db, role_id=s.role_id, user_group=s.user_group, department_id=department_id, budget_file=budget_file
+                )
+                if warn:
+                    warnings.append(f"Step {idx} ({s.user_group}): {warn}")
+                steps_out.append({
+                    "step_order": s.step_order,
+                    "phase_name": "Administrative Approval",
+                    "role_id": s.role_id,
+                    "user_group": s.user_group,
+                    "is_enabled": s.is_enabled,
+                    "skip_condition": s.skip_condition,
+                    "assignees": assignees,
+                    "warning": warn,
+                })
+        except WorkflowConfigurationError as exc:
+            warnings.append(str(exc))
+    else:
+        stmt = (
+            select(WorkFlowHierarchy)
+            .options(selectinload(WorkFlowHierarchy.phase), selectinload(WorkFlowHierarchy.role))
+            .where(
+                and_(
+                    WorkFlowHierarchy.procurement_id == procurement_id,
+                    WorkFlowHierarchy.category_id == category_id,
+                    WorkFlowHierarchy.purchase_type == purchase_type,
+                    WorkFlowHierarchy.source_of_fund_id == source_of_fund_id,
+                )
+            )
+            .order_by(WorkFlowHierarchy.phase_id, WorkFlowHierarchy.step_order)
+        )
+        rows = (await db.execute(stmt)).scalars().all()
+        if not rows:
+            warnings.append("No matching PR workflow steps found for the selected scope.")
+        for r in rows:
+            if not r.is_enabled:
+                continue
+            ug = r.user_group or (r.role.name if r.role else r.user_type)
+            assignees, warn = await _resolve_preview_assignees(
+                db, role_id=r.role_id, user_group=ug, department_id=department_id, budget_file=budget_file, step_type=r.user_type
+            )
+            if warn:
+                warnings.append(f"{r.phase.phase_name if r.phase else ''} Step {r.step_order} ({ug}): {warn}")
+            steps_out.append({
+                "step_order": r.step_order,
+                "phase_name": r.phase.phase_name if r.phase else None,
+                "role_id": r.role_id,
+                "user_group": ug,
+                "step_type": r.user_type,
+                "is_enabled": r.is_enabled,
+                "assignees": assignees,
+                "warning": warn,
+            })
+
+    return {
+        "valid": len(steps_out) > 0 and len(warnings) == 0,
+        "matched_scope": matched_scope,
+        "steps": steps_out,
+        "warnings": warnings,
+    }
+
+
+@router.post("/aa-workflows/publish")
+async def publish_aa_workflow_rule(
+    body: dict,
+    db: AsyncSession = Depends(get_db),
+    admin_user: User = AdminDep,
+):
+    """Publish a draft AA workflow rule for a scope, preserving in-flight AAs and recording audit history."""
+    from app.models.administrative_approval import AdministrativeApprovalWorkflow, AdministrativeApproval
+    from app.services.workflow_engine import record_workflow_config_audit
+
+    category_id = body.get("category_id")
+    procurement_id = body.get("procurement_id")
+    purchase_type = body.get("purchase_type")
+    source_of_fund_id = body.get("source_of_fund_id")
+    steps_in = body.get("steps")
+    if not isinstance(steps_in, list) or not any(bool(s.get("is_enabled", True)) for s in steps_in):
+        raise HTTPException(status_code=400, detail="At least one enabled step is required to publish an AA workflow rule.")
+
+    existing_res = await db.execute(
+        select(AdministrativeApprovalWorkflow).where(
+            and_(
+                AdministrativeApprovalWorkflow.category_id == category_id,
+                AdministrativeApprovalWorkflow.procurement_id == procurement_id,
+                AdministrativeApprovalWorkflow.purchase_type == purchase_type,
+                AdministrativeApprovalWorkflow.source_of_fund_id == source_of_fund_id,
+            )
+        ).order_by(AdministrativeApprovalWorkflow.step_order)
+    )
+    existing_rows = existing_res.scalars().all()
+    for old_row in existing_rows:
+        active_count = await db.scalar(
+            select(func.count(AdministrativeApproval.id)).where(
+                and_(
+                    AdministrativeApproval.pending_with == old_row.user_group,
+                    AdministrativeApproval.status.notin_(["Administrative Approval Granted", "Rejected", "Cancelled", "Draft"]),
+                )
+            )
+        ) or 0
+        if active_count:
+            old_row.is_enabled = False
+        else:
+            await db.delete(old_row)
+    await db.flush()
+
+    created_ids: list[int] = []
+    for idx, s in enumerate(steps_in, start=1):
+        new_step = AdministrativeApprovalWorkflow(
+            category_id=category_id,
+            procurement_id=procurement_id,
+            purchase_type=purchase_type,
+            source_of_fund_id=source_of_fund_id,
+            step_order=idx,
+            role_id=s.get("role_id"),
+            user_group=s.get("user_group") or "Role",
+            is_enabled=bool(s.get("is_enabled", True)),
+            skip_condition=(s.get("skip_condition") or "").strip() or None,
+        )
+        db.add(new_step)
+        await db.flush()
+        created_ids.append(new_step.id)
+
+    audit = await record_workflow_config_audit(
+        db,
+        workflow_type="aa",
+        module_key="administrative_approval",
+        action="publish",
+        changed_by_id=admin_user.id,
+        details={
+            "category_id": category_id,
+            "procurement_id": procurement_id,
+            "purchase_type": purchase_type,
+            "source_of_fund_id": source_of_fund_id,
+            "step_count": len(created_ids),
+            "steps": [
+                {"step_order": i + 1, "user_group": s.get("user_group"), "role_id": s.get("role_id"), "is_enabled": bool(s.get("is_enabled", True))}
+                for i, s in enumerate(steps_in)
+            ],
+        },
+    )
+    await db.commit()
+    return {
+        "message": "Administrative Approval workflow published",
+        "version": audit.version,
+        "published_by": admin_user.name,
+        "step_ids": created_ids,
+    }
+
+
+@router.post("/workflows/publish")
+async def publish_pr_workflow_rule(
+    body: dict,
+    db: AsyncSession = Depends(get_db),
+    admin_user: User = AdminDep,
+):
+    """Record a published PR workflow snapshot in audit history."""
+    from app.services.workflow_engine import record_workflow_config_audit
+
+    audit = await record_workflow_config_audit(
+        db,
+        workflow_type="pr",
+        module_key="purchase_request",
+        action="publish",
+        changed_by_id=admin_user.id,
+        details=body,
+    )
+    await db.commit()
+    return {"message": "Purchase Request workflow published", "version": audit.version, "published_by": admin_user.name}
+
 
 
 

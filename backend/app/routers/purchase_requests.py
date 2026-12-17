@@ -1018,7 +1018,7 @@ async def list_prs(
         selectinload(PurchaseRequest.history),
         selectinload(PurchaseRequest.assignments).selectinload(PurchaseRequestAssignment.assigned_by),
         selectinload(PurchaseRequest.assignments).selectinload(PurchaseRequestAssignment.assigned_da)
-    ).order_by(PurchaseRequest.created_at.desc()).offset(skip).limit(limit)
+    ).order_by(PurchaseRequest.created_at.desc(), PurchaseRequest.id.desc()).offset(skip).limit(limit)
 
     result = await db.execute(query)
     prs = result.scalars().all()
@@ -1077,6 +1077,7 @@ async def list_prs(
                     expected_group = "faculty"
                     expected_role_name = "Purchase Initiator"
                     
+                pending_committee_member_ids = None
                 if step.user_type == "tech_evaluation":
                     from app.services.tech_committee import get_tech_committee_member_ids
                     committee_ids = await get_tech_committee_member_ids(db, pr, step.committee_size)
@@ -1097,8 +1098,10 @@ async def list_prs(
                         expected_role_name = "Purchase Initiator"
                         expected_user_id = pr.initiator_id
                         expected_user_name = pr.initiator.name if pr.initiator else None
+                        pending_committee_member_ids = []
                     else:
                         expected_role_name = "Technical Committee"
+                        pending_committee_member_ids = [cid for cid in committee_ids if cid not in approved_ids]
 
                 flow_data = {
                     "phase_id": pr.flow.phase_id,
@@ -1112,6 +1115,7 @@ async def list_prs(
                     "expected_user_name": expected_user_name,
                     "step_type": step.user_type,
                     "committee_size": step.committee_size if step.user_type == "tech_evaluation" else None,
+                    "pending_committee_member_ids": pending_committee_member_ids,
                 }
 
         referrals_data = []

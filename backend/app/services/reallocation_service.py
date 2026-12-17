@@ -101,8 +101,67 @@ _ACTIVE_PR_STATUSES = {
 }
 
 
+async def allocate_next_permanent_budget_serial(
+    db: AsyncSession,
+    department_id: int,
+    source_of_fund: str,
+    financial_year_id: int,
+    *,
+    lock: bool = True,
+    extra_existing_upper: Optional[set[str]] = None,
+) -> int:
+    """Compute the next permanent budget serial within (financial_year_id, department_id, source_of_fund).
+
+    Uses the exact same PostgreSQL transaction advisory lock key as regular budget creation
+    (`budget_fno:{fy}:{dept}:{fund}:P`) and counts existing permanent numbers in BOTH
+    `NITT/F.NO.{serial}/...` and `NITT/R{serial}/...` formats (excluding `TEMP/`).
+    """
+    if lock and db.bind and db.bind.dialect.name == "postgresql":
+        lock_key = f"budget_fno:{financial_year_id}:{department_id}:{source_of_fund.upper()}:P"
+        await db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": lock_key})
+
+    bm_rows = (
+        await db.execute(
+            select(BudgetMaster.file_no).where(
+                and_(
+                    BudgetMaster.department_id == department_id,
+                    func.upper(BudgetMaster.source_of_fund) == source_of_fund.upper(),
+                    BudgetMaster.financial_year_id == financial_year_id,
+                    ~BudgetMaster.file_no.ilike("TEMP/%"),
+                )
+            )
+        )
+    ).scalars().all()
+
+    re_rows = (
+        await db.execute(
+            select(BudgetReallocation.revised_file_no)
+            .join(BudgetMaster, BudgetReallocation.original_budget_id == BudgetMaster.id)
+            .where(
+                and_(
+                    BudgetMaster.department_id == department_id,
+                    func.upper(BudgetMaster.source_of_fund) == source_of_fund.upper(),
+                    BudgetReallocation.target_financial_year_id == financial_year_id,
+                    ~BudgetReallocation.revised_file_no.ilike("TEMP/%"),
+                )
+            )
+        )
+    ).scalars().all()
+
+    parsed_nums: list[int] = []
+    all_candidates = list(bm_rows) + list(re_rows) + list(extra_existing_upper or [])
+    for fno in all_candidates:
+        if not fno or str(fno).upper().startswith("TEMP/"):
+            continue
+        m = re.search(r"^NITT/(?:F\.No\.?|R)(\d+)/", str(fno).strip(), re.IGNORECASE)
+        if m:
+            parsed_nums.append(int(m.group(1)))
+
+    return max(parsed_nums, default=0) + 1
+
+
 async def next_global_budget_serial(db: AsyncSession, department_id: Optional[int] = None, financial_year_id: Optional[int] = None) -> int:
-    """Atomically generate the next sequential file number per department & financial year."""
+    """Backward-compatible wrapper; prefers allocate_next_permanent_budget_serial when fund is known."""
     if department_id and financial_year_id:
         seq_name = f"budget_dept_{int(department_id)}_fy_{int(financial_year_id)}_seq"
         await db.execute(text(f"CREATE SEQUENCE IF NOT EXISTS {seq_name} START 1"))
@@ -113,8 +172,26 @@ async def next_global_budget_serial(db: AsyncSession, department_id: Optional[in
     return int(seq_val)
 
 
-async def next_reallocation_code(db: AsyncSession, department_id: Optional[int] = None, financial_year_id: Optional[int] = None) -> str:
-    """Generate the next sequential reallocation number (R0001, R0002, ...)."""
+async def next_reallocation_code(
+    db: AsyncSession,
+    department_id: Optional[int] = None,
+    financial_year_id: Optional[int] = None,
+    source_of_fund: Optional[str] = None,
+    *,
+    lock: bool = True,
+    extra_existing_upper: Optional[set[str]] = None,
+) -> str:
+    """Generate the next sequential reallocation number (R0001, R0002, ...) sharing the permanent F.NO. sequence."""
+    if department_id and financial_year_id and source_of_fund:
+        seq_val = await allocate_next_permanent_budget_serial(
+            db,
+            department_id=department_id,
+            source_of_fund=source_of_fund,
+            financial_year_id=financial_year_id,
+            lock=lock,
+            extra_existing_upper=extra_existing_upper,
+        )
+        return f"R{seq_val:04d}"
     seq_val = await next_global_budget_serial(db, department_id=department_id, financial_year_id=financial_year_id)
     return f"R{seq_val:04d}"
 
@@ -1237,11 +1314,20 @@ async def preview_reallocation(
             if revised_file_no in existing_upper or revised_file_no in batch_revised_upper:
                 raise HTTPException(status_code=409, detail=f"Revised file number '{revised_file_no}' already exists or is duplicated in selection.")
         else:
+            est_r_code = await next_reallocation_code(
+                db,
+                department_id=row.get("department_id"),
+                financial_year_id=target_fy.id,
+                source_of_fund=row.get("source_of_fund"),
+                lock=False,
+                extra_existing_upper=batch_revised_upper,
+            )
             revised_file_no = derive_revised_file_no(
                 row["original_file_no"],
                 fy_label,
                 target_fy.label,
                 existing_upper | batch_revised_upper,
+                reallocation_code=est_r_code,
             )
 
         batch_revised_upper.add(revised_file_no.upper())
@@ -1710,6 +1796,7 @@ async def execute_reallocation(
 
     # Validate amounts, file numbers, and multi-budget PR spanning constraints before mutating
     planned: list[dict[str, Any]] = []
+    retried_records: list[dict[str, Any]] = []
     batch_revised_upper: set[str] = set()
     existing_target_by_orig: dict[int, BudgetMaster] = {}
 
@@ -1717,6 +1804,54 @@ async def execute_reallocation(
         bm = budgets_by_id[bid]
         row = row_by_id[bid]
         ovr = overrides[bid]
+
+        # Idempotent retry check: if this exact completed reallocation was already executed,
+        # return its existing target ID and file number without transferring funds again.
+        if not row["is_eligible"] and "reallocated" in (row["exclusion_reason"] or "").lower():
+            existing_re = (
+                await db.execute(
+                    select(BudgetReallocation)
+                    .options(selectinload(BudgetReallocation.reallocated_budget))
+                    .where(
+                        and_(
+                            BudgetReallocation.original_budget_id == bid,
+                            BudgetReallocation.target_financial_year_id == target_fy.id,
+                        )
+                    )
+                    .order_by(BudgetReallocation.id.desc())
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+            if existing_re and existing_re.reallocated_budget:
+                req_amt = ovr.get("proposed_amount")
+                amt_matches = req_amt is None or abs(float(req_amt) - float(existing_re.reallocated_amount)) < 0.01
+                if amt_matches and (existing_re.remarks or "").strip() == ovr["remarks"]:
+                    target_bm = existing_re.reallocated_budget
+                    retried_records.append(
+                        {
+                            "original_budget_id": bm.id,
+                            "reallocated_budget_id": target_bm.id,
+                            "original_file_no": bm.file_no,
+                            "revised_file_no": target_bm.file_no,
+                            "previous_financial_year": row["financial_year"],
+                            "target_financial_year": target_fy.label,
+                            "original_allocation": row["original_allocated_amount"],
+                            "amount_already_utilized": row["utilized_amount"],
+                            "outstanding_commitments": row["committed_amount"],
+                            "eligible_reallocation_amount": row["eligible_reallocation_amount"],
+                            "reallocated_amount": round(float(existing_re.reallocated_amount), 2),
+                            "new_committed_amount": round(float(target_bm.committed_amount or 0.0), 2),
+                            "new_utilized_amount": round(float(target_bm.utilized_amount or 0.0), 2),
+                            "new_available_balance": round(target_bm.available_balance, 2),
+                            "workflow_stage": row["workflow_stage"],
+                            "file_status": row["file_status"],
+                            "carried_aa_ids": [],
+                            "carried_prs": [],
+                            "remarks": existing_re.remarks,
+                            "idempotent_retry": True,
+                        }
+                    )
+                    continue
 
         if not row["is_eligible"]:
             raise HTTPException(
@@ -1757,7 +1892,14 @@ async def execute_reallocation(
             if len(revised_file_no) > 64:
                 raise HTTPException(status_code=400, detail=f"Revised file number '{revised_file_no}' exceeds 64 characters.")
         else:
-            r_code = await next_reallocation_code(db, department_id=bm.department_id, financial_year_id=target_fy.id)
+            r_code = await next_reallocation_code(
+                db,
+                department_id=bm.department_id,
+                financial_year_id=target_fy.id,
+                source_of_fund=bm.source_of_fund,
+                lock=True,
+                extra_existing_upper=batch_revised_upper,
+            )
             revised_file_no = derive_revised_file_no(
                 bm.file_no,
                 row["financial_year"],
@@ -2036,15 +2178,17 @@ async def execute_reallocation(
             }
         )
 
-    await db.commit()
+    all_records = retried_records + created_records
+    if created_records:
+        await db.commit()
 
     return {
-        "message": f"Successfully reallocated {len(created_records)} budget file(s) to FY {target_fy.label}.",
+        "message": f"Successfully reallocated {len(all_records)} budget file(s) to FY {target_fy.label}.",
         "target_financial_year": {
             "id": target_fy.id,
             "label": target_fy.label,
         },
-        "reallocated_count": len(created_records),
-        "total_reallocated_amount": round(sum(r["reallocated_amount"] for r in created_records), 2),
-        "reallocated_files": created_records,
+        "reallocated_count": len(all_records),
+        "total_reallocated_amount": round(sum(r["reallocated_amount"] for r in all_records), 2),
+        "reallocated_files": all_records,
     }

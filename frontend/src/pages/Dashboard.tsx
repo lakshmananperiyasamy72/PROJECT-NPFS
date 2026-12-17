@@ -617,6 +617,16 @@ export const DashboardPage: React.FC = () => {
     const flow = pr.flow;
     if (!flow || !user) return false;
 
+    if (flow.step_type === 'tech_evaluation') {
+      if (flow.expected_user_id != null) {
+        return Number(flow.expected_user_id) === Number(user.id);
+      }
+      const pendingIds = (flow as any).pending_committee_member_ids;
+      if (Array.isArray(pendingIds)) {
+        return pendingIds.some((id: any) => Number(id) === Number(user.id));
+      }
+      return false;
+    }
     if (flow.expected_user_id != null) {
       return Number(flow.expected_user_id) === Number(user.id);
     }
@@ -685,16 +695,20 @@ export const DashboardPage: React.FC = () => {
         return;
       }
 
-      const isPendingHOD = (aa.pending_with === 'HOD' && isRole('hod') && aa.pi_department_id === user?.department_id) || (aa.pending_with === 'HOD' && isRole('admin'));
+      const aaDeptId = aa.budget_department_id ?? aa.budget_info?.department_id ?? aa.pi_department_id;
+      const isPendingHOD = (aa.pending_with === 'HOD' && isRole('hod') && aaDeptId === user?.department_id) || (aa.pending_with === 'HOD' && isRole('admin'));
       const isPendingADPD = aa.pending_with === 'ADPD' && (isRole('verifier_general') || user?.role?.value === 'adpd' || isRole('admin'));
       const isPendingDean = aa.pending_with === 'Dean' && (isRole('dean_approver') || user?.role?.value === 'dean_pd' || isRole('admin'));
       const isPendingIA = (aa.pending_with === 'IA' || aa.pending_with?.toLowerCase().includes('audit')) && (user?.role?.value === 'ia' || user?.role?.value === 'internal_auditor' || user?.role?.group_key === 'internal_audit' || user?.role?.group_key === 'auditor' || isRole('admin'));
       const isPendingDirector = aa.pending_with === 'Director' && (isRole('apex_approver') || user?.role?.value === 'director' || isRole('admin'));
       const isPendingPI = (aa.pending_with === 'PI' || aa.status === 'Returned' || aa.status?.toLowerCase().includes('returned')) && aa.pi_id === user?.id;
 
-      // Also check if user is a nominee with pending status
-      const isNomineePending = aa.nominees && Array.isArray(aa.nominees) && aa.nominees.some(
-        (nom: any) => nom.nominee_id === user?.id && nom.status === 'Pending'
+      // Only match nominee when AA is explicitly routed to that nominee step
+      const isNomineePending = Boolean(
+        aa.pending_with?.toLowerCase().startsWith('nominee') &&
+        aa.nominees &&
+        Array.isArray(aa.nominees) &&
+        aa.nominees.some((nom: any) => nom.nominee_id === user?.id && nom.status === 'Pending')
       );
 
       if (isPendingHOD || isPendingADPD || isPendingDean || isPendingIA || isPendingDirector || isPendingPI || isNomineePending) {

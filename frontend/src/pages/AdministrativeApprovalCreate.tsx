@@ -203,10 +203,15 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
   }, [basisOfEstimation, calculatedValues.totalCost, estimatedAmount]);
 
   // Validate preconditions
+  const availableBalance = useMemo(() => {
+    if (!selectedBudget) return 0;
+    return Number(selectedBudget.available_balance ?? selectedBudget.available_amount ?? 0);
+  }, [selectedBudget]);
+
   const budgetIsSufficient = useMemo(() => {
     if (!selectedBudget) return true;
-    return calculatedValues.totalCost <= selectedBudget.available_amount;
-  }, [selectedBudget, calculatedValues]);
+    return Math.round(calculatedValues.totalCost * 100) <= Math.round(availableBalance * 100);
+  }, [selectedBudget, calculatedValues.totalCost, availableBalance]);
 
   // Modes that need a sub-method question (GeM / Outside GeM / CPPP)
   const SUB_METHOD_MODES = ['PAC', 'Limited Tender Enquiry', 'Nomination', 'Global Tender Enquiry', 'Direct Purchase (GFR 154)', 'Committee purchase (GFR 155)'];
@@ -400,7 +405,7 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
     }
 
     if (!budgetIsSufficient) {
-      toast.error('Total Cost exceeds the Available Budget Balance.');
+      toast.error(`Estimated Total ${formatCurrency(calculatedValues.totalCost)} exceeds Available Budget Balance ${formatCurrency(availableBalance)}.`);
       return;
     }
 
@@ -488,7 +493,7 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
                 <div>
                   <p className="font-bold">Insufficient Budget Balance</p>
                   <p className="text-xs text-rose-700 mt-1">
-                    The requested Total Cost exceeds the Available Budget Balance. Please review your budget allocations.
+                    Estimated Total {formatCurrency(calculatedValues.totalCost)} exceeds the Available Budget Balance {formatCurrency(availableBalance)}. Please review your budget allocations.
                   </p>
                 </div>
               </div>
@@ -533,9 +538,15 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
                     <td style={{ border: '1px solid #000', padding: '5px 8px' }}>{formatCurrency(selectedBudget.total_allocation)}</td>
                   </tr>
                   <tr>
+                    <td style={{ border: '1px solid #000', padding: '5px 8px', fontWeight: 'bold', background: '#f7f7f7' }}>Available Balance</td>
+                    <td style={{ border: '1px solid #000', padding: '5px 8px', fontWeight: 'bold', color: !budgetIsSufficient ? '#c00' : '#000' }}>
+                      {formatCurrency(availableBalance)}
+                    </td>
+                  </tr>
+                  <tr>
                     <td style={{ border: '1px solid #000', padding: '5px 8px', fontWeight: 'bold', background: '#f7f7f7' }}>Estimated amount (incl.GST)</td>
-                    <td style={{ border: '1px solid #000', padding: '5px 8px', fontWeight: 'bold', color: calculatedValues.totalCost > selectedBudget.available_amount ? '#c00' : '#000' }}>
-                      Rs. {formatCurrency(calculatedValues.totalCost)}
+                    <td style={{ border: '1px solid #000', padding: '5px 8px', fontWeight: 'bold', color: !budgetIsSufficient ? '#c00' : '#000' }}>
+                      {formatCurrency(calculatedValues.totalCost)}
                     </td>
                   </tr>
                   {calculatedValues.totalCost > 6000000 && (

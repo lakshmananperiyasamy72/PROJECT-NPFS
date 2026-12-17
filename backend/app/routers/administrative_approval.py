@@ -148,7 +148,11 @@ def _can_user_act_on_aa(user: User, aa: AdministrativeApproval) -> bool:
             return any(n.step_order == step_order and n.nominee_id == user.id for n in (aa.nominees or []))
         except (ValueError, IndexError):
             return False
-    dept_id = aa.pi.department_id if aa.pi else None
+    dept_id = (
+        aa.budget_file.department_id
+        if aa.budget_file and aa.budget_file.department_id
+        else (aa.pi.department_id if aa.pi else None)
+    )
     return assigned_user_may_act(user, aa.assigned_authority_id, aa.pending_with, dept_id)
 
 
@@ -802,7 +806,7 @@ async def create_aa(
         total_cost = base_cost + gst_amount
     
     # Validation Rule 2: Total Cost shall not exceed the Available Budget Balance.
-    if total_cost > budget_file.available_balance:
+    if round(total_cost, 2) > round(budget_file.available_balance, 2):
         raise HTTPException(
             status_code=422,
             detail=f"Total Cost ₹{total_cost:,.2f} exceeds Available Budget Balance ₹{budget_file.available_balance:,.2f}."
@@ -1002,8 +1006,17 @@ async def create_aa(
         )
         db.add(nom)
 
-    # Determine first step based on skip condition
-    next_step_data = await resolve_next_step(db, aa, steps, -1)
+    # Determine first approver step (skip any misconfigured initiator-only step)
+    start_idx = -1
+    next_step_data = await resolve_next_step(db, aa, steps, start_idx)
+    while next_step_data:
+        cand = next_step_data["step"]
+        ug_l = (cand.user_group or "").strip().lower()
+        rv_l = (cand.role_value or "").strip().lower() if cand.role_value else ""
+        if ug_l in ("faculty", "pi", "purchase_initiator") or rv_l == "faculty":
+            next_step_data = await resolve_next_step(db, aa, steps, next_step_data["idx"])
+        else:
+            break
     if next_step_data:
         first_step = next_step_data["step"]
         first_role = first_step.display_label() if hasattr(first_step, "display_label") else first_step.user_group
@@ -1107,7 +1120,8 @@ async def list_aas(
         )
         query = query.where(
             or_(
-                User.department_id == user.department_id,
+                BudgetMaster.department_id == user.department_id,
+                and_(BudgetMaster.department_id.is_(None), User.department_id == user.department_id),
                 nom_exists
             )
         )
@@ -1146,9 +1160,9 @@ async def list_aas(
     else:
         # Default: created_at
         if sort_order == "asc":
-            query = query.order_by(AdministrativeApproval.created_at.asc())
+            query = query.order_by(AdministrativeApproval.created_at.asc(), AdministrativeApproval.id.asc())
         else:
-            query = query.order_by(AdministrativeApproval.created_at.desc())
+            query = query.order_by(AdministrativeApproval.created_at.desc(), AdministrativeApproval.id.desc())
             
     result = await db.execute(query)
     aas = result.scalars().all()
@@ -1161,6 +1175,7 @@ async def list_aas(
           'pi_id': aa.pi_id,
           'pi_name': aa.pi.name,
           'pi_department_id': aa.pi.department_id,
+          'budget_department_id': aa.budget_file.department_id if aa.budget_file else aa.pi.department_id,
           'department': aa.pi.department.name if aa.pi.department else '-',
           'source_of_fund': aa.budget_file.source_of_fund,
           'project_code': aa.budget_file.project_code or '-',
@@ -1271,9 +1286,14 @@ async def get_aa_detail(
             is_active_nominee = True
             break
 
+    aa_dept_id = (
+        aa.budget_file.department_id
+        if aa.budget_file and aa.budget_file.department_id
+        else (aa.pi.department_id if aa.pi else None)
+    )
     if group_key == "faculty" and aa.pi_id != user.id and not is_active_nominee:
         raise HTTPException(status_code=403, detail="Access denied.")
-    elif group_key == "hod" and aa.pi.department_id != user.department_id:
+    elif group_key == "hod" and aa_dept_id != user.department_id:
         raise HTTPException(status_code=403, detail="Access denied.")
         
     history_trail = []
@@ -1573,13 +1593,19 @@ async def action_aa(
     next_step_data = await resolve_aa_pending_step(db, aa, steps, aa_history)
     resolved_idx = next_step_data["idx"] if next_step_data else -1
     
-    if resolved_idx != -1 and aa.pending_with and steps[resolved_idx].user_group.lower() == aa.pending_with.lower():
+    def _step_matches_pending(step, pending_val: str) -> bool:
+        p = pending_val.lower()
+        ug = (step.user_group or "").lower()
+        dl = (step.display_label() if hasattr(step, "display_label") else ug).lower()
+        return p == ug or p == dl
+
+    if resolved_idx != -1 and aa.pending_with and _step_matches_pending(steps[resolved_idx], aa.pending_with):
         current_idx = resolved_idx
     else:
         # Fallback to string matching
         if aa.pending_with:
             for idx, s in enumerate(steps):
-                if s.user_group.lower() == aa.pending_with.lower():
+                if _step_matches_pending(s, aa.pending_with):
                     current_idx = idx
                     break
 
@@ -1897,10 +1923,15 @@ async def action_aa(
         current_step = steps[current_idx]
         req_group = (current_step.display_label() if hasattr(current_step, "display_label") else current_step.user_group).lower()
         
+        aa_dept_id = (
+            aa.budget_file.department_id
+            if aa.budget_file and aa.budget_file.department_id
+            else (aa.pi.department_id if aa.pi else None)
+        )
         if "hod" in req_group:
-            if not _role_matches(user.role, "hod") or aa.pi.department_id != user.department_id:
+            if not _role_matches(user.role, "hod") or aa_dept_id != user.department_id:
                 raise HTTPException(status_code=403, detail="Only the HOD of the department can act on this request.")
-        elif not assigned_user_may_act(user, aa.assigned_authority_id, aa.pending_with or req_group, aa.pi.department_id if aa.pi else None):
+        elif not assigned_user_may_act(user, aa.assigned_authority_id, aa.pending_with or req_group, aa_dept_id):
             raise HTTPException(status_code=403, detail=f"Only the assigned authority ({req_group.upper()}) can act on this request.")
                 
         approver_role = current_step.display_label() if hasattr(current_step, "display_label") else current_step.user_group

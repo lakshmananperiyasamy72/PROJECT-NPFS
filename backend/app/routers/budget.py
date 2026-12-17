@@ -113,6 +113,7 @@ async def get_budget_files(db: AsyncSession = Depends(get_db), user: User = Depe
             selectinload(BudgetMaster.financial_year)
         )
         .where(and_(*filters))
+        .order_by(BudgetMaster.created_at.desc(), BudgetMaster.id.desc())
     )
     result = await db.execute(query)
     entries = result.scalars().all()
@@ -541,16 +542,7 @@ async def assign_budget_committee(budget_id: int, body: dict, db: AsyncSession =
             link=f"/administrative-approvals/create?budget_id={b.id}"
         )
         db.add(notif_init)
-        
-    if nominee_ids:
-        for nid in nominee_ids:
-            notif_nom = Notification(
-                user_id=nid,
-                title="Nominated to Technical Committee",
-                message=f"You have been nominated as a Technical Committee member for budget file {b.file_no} ({b.item_name}).",
-                link="/budget"
-            )
-            db.add(notif_nom)
+    # Technical committee nominee assignment is saved without advancing workflow or sending pending approval tasks.
 
     # Sync committee to active PRs still in AA, Tendering, or TE step 1
     from app.models.purchase_request import PurchaseRequest, PurchaseRequestItem, PurchaseRequestFlow

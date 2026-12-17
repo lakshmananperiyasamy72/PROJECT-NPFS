@@ -810,3 +810,138 @@ async def test_purchase_committee_renders_only_saved_nominations(db_session: Asy
     assert [r["name"] for r in exp_rows2] == ["Saved Expert 1", "Saved Expert 2"]
     dir_rows2 = [r for r in rows2 if r["slot"] == "Director Nominee (Faculty)"]
     assert len(dir_rows2) == 1 and dir_rows2[0]["name"] == "Saved Director Nominee"
+
+
+@pytest.mark.asyncio
+async def test_target_fy_unified_reallocation_numbering(db_session: AsyncSession):
+    """Verify unified (FY, dept, fund) F.NO./R sequence, concurrency lock, retry idempotency, and TEMP isolation."""
+    import asyncio
+    from app.core.database import AsyncSessionLocal
+    from app.models.budget import BudgetReallocation, FinancialYear
+    from app.models.user import Department
+    from app.routers.admin import _next_budget_file_no
+    from app.services.reallocation_service import execute_reallocation, preview_reallocation
+    from sqlalchemy.orm import selectinload
+
+    db = db_session
+    dept = (await db.execute(select(Department).where(Department.short_code == "CSE"))).scalar_one()
+    dean_budget = await _get_user_by_email(db, "dean.budget@nitt.edu") or await _get_user_by_email(db, "admin@nitt.edu")
+    assert dean_budget is not None
+
+    # Ensure distinct previous FY (2025-26) and target FY (2026-27) exist
+    fy_25 = (await db.execute(select(FinancialYear).where(FinancialYear.label == "2025-26"))).scalar_one_or_none()
+    if not fy_25:
+        fy_25 = FinancialYear(label="2025-26", is_active=False, is_closed=False)
+        db.add(fy_25)
+    fy_26 = (await db.execute(select(FinancialYear).where(FinancialYear.label == "2026-27"))).scalar_one_or_none()
+    if not fy_26:
+        fy_26 = FinancialYear(label="2026-27", is_active=True, is_closed=False)
+        db.add(fy_26)
+    await db.flush()
+
+    fund_name = "CAPEX (OH-35)"
+    # Seed FY 2026-27 with historical reallocation target stored as F.NO.0014 and an isolated TEMP/F.NO.0099
+    bm_hist_14 = BudgetMaster(
+        file_no=f"NITT/F.NO.0014/{fund_name}/2026-27/CSE",
+        department_id=dept.id, financial_year_id=fy_26.id, source_of_fund=fund_name,
+        item_name="Hist14", category="Equipment", course_code="CS01", unit_cost=1000, quantity=1, total_allocation=1000,
+    )
+    bm_temp_99 = BudgetMaster(
+        file_no=f"TEMP/F.NO.0099/{fund_name}/2026-27/CSE",
+        department_id=dept.id, financial_year_id=fy_26.id, source_of_fund=fund_name,
+        item_name="Temp99", category="Equipment", course_code="CS02", unit_cost=1000, quantity=1, total_allocation=1000,
+    )
+    src1 = BudgetMaster(
+        file_no=f"NITT/F.NO.0012/{fund_name}/2025-26/CSE",
+        department_id=dept.id, financial_year_id=fy_25.id, source_of_fund=fund_name,
+        item_name="Source1", category="Equipment", course_code="CS03", unit_cost=50000, quantity=1, total_allocation=50000,
+    )
+    src2 = BudgetMaster(
+        file_no=f"NITT/F.NO.0013/{fund_name}/2025-26/CSE",
+        department_id=dept.id, financial_year_id=fy_25.id, source_of_fund=fund_name,
+        item_name="Source2", category="Equipment", course_code="CS04", unit_cost=60000, quantity=1, total_allocation=60000,
+    )
+    src3 = BudgetMaster(
+        file_no=f"NITT/F.NO.0014/{fund_name}/2025-26/CSE",
+        department_id=dept.id, financial_year_id=fy_25.id, source_of_fund=fund_name,
+        item_name="Source3", category="Equipment", course_code="CS05", unit_cost=70000, quantity=1, total_allocation=70000,
+    )
+    db.add_all([bm_hist_14, bm_temp_99, src1, src2, src3])
+    await db.commit()
+
+    actor = dean_budget
+
+    # 1. Reallocate src1 -> NITT/R0015/...
+    res1 = await execute_reallocation(
+        db,
+        items=[{"budget_file_id": src1.id, "proposed_amount": 50000.0, "remarks": "Reallocate src1"}],
+        target_financial_year_id=fy_26.id,
+        actor=actor,
+    )
+    r15_no = res1["reallocated_files"][0]["revised_file_no"]
+    r15_id = res1["reallocated_files"][0]["reallocated_budget_id"]
+    assert "/R0015/" in r15_no.upper(), f"Expected R0015, got {r15_no}"
+
+    # 2. Regular budget file creation -> NITT/F.No.0016/...
+    fno_16, _, _ = await _next_budget_file_no(db, dept.id, fund_name, fy_26.id, is_temp=False, lock=True)
+    assert "/F.NO.0016/" in fno_16.upper(), f"Expected F.No.0016, got {fno_16}"
+    bm_16 = BudgetMaster(
+        file_no=fno_16, department_id=dept.id, financial_year_id=fy_26.id, source_of_fund=fund_name,
+        item_name="Reg16", category="Equipment", course_code="CS06", unit_cost=1000, quantity=1, total_allocation=1000,
+    )
+    db.add(bm_16)
+    await db.commit()
+
+    # 3. Reallocate src2 -> NITT/R0017/...
+    res2 = await execute_reallocation(
+        db,
+        items=[{"budget_file_id": src2.id, "proposed_amount": 60000.0, "remarks": "Reallocate src2"}],
+        target_financial_year_id=fy_26.id,
+        actor=actor,
+    )
+    r17_no = res2["reallocated_files"][0]["revised_file_no"]
+    assert "/R0017/" in r17_no.upper(), f"Expected R0017, got {r17_no}"
+
+    # 4. Concurrent regular + reallocation saves -> distinct serials (0018 and 0019)
+    async def _concurrent_regular():
+        async with AsyncSessionLocal() as s1:
+            fno, _, _ = await _next_budget_file_no(s1, dept.id, fund_name, fy_26.id, is_temp=False, lock=True)
+            b = BudgetMaster(
+                file_no=fno, department_id=dept.id, financial_year_id=fy_26.id, source_of_fund=fund_name,
+                item_name="ConcReg", category="Equipment", course_code="CS07", unit_cost=1000, quantity=1, total_allocation=1000,
+            )
+            s1.add(b)
+            await s1.commit()
+            return fno
+
+    async def _concurrent_realloc():
+        async with AsyncSessionLocal() as s2:
+            act2 = (await s2.execute(select(User).options(selectinload(User.role)).where(User.id == actor.id))).scalar_one()
+            r = await execute_reallocation(
+                s2,
+                items=[{"budget_file_id": src3.id, "proposed_amount": 70000.0, "remarks": "Concurrent realloc"}],
+                target_financial_year_id=fy_26.id,
+                actor=act2,
+            )
+            return r["reallocated_files"][0]["revised_file_no"]
+
+    c_reg_no, c_realloc_no = await asyncio.gather(_concurrent_regular(), _concurrent_realloc())
+    assert c_reg_no != c_realloc_no
+    serials = sorted([
+        int(c_reg_no.split("/")[1].replace("F.No.", "").replace("F.NO.", "").replace("R", "")),
+        int(c_realloc_no.split("/")[1].replace("F.No.", "").replace("F.NO.", "").replace("R", "")),
+    ])
+    assert serials == [18, 19], f"Expected [18, 19], got {serials} ({c_reg_no}, {c_realloc_no})"
+
+    # 5. Retry completed reallocation of src1 -> returns same target ID & R0015 without duplicating funds
+    retry_res = await execute_reallocation(
+        db,
+        items=[{"budget_file_id": src1.id, "proposed_amount": 50000.0, "remarks": "Reallocate src1"}],
+        target_financial_year_id=fy_26.id,
+        actor=actor,
+    )
+    assert retry_res["reallocated_files"][0]["reallocated_budget_id"] == r15_id
+    assert retry_res["reallocated_files"][0]["revised_file_no"] == r15_no
+    assert retry_res["reallocated_files"][0].get("idempotent_retry") is True
+
+    print(f"UNIFIED_REALLOC_SEQ_OK r15={r15_no} f16={fno_16} r17={r17_no} conc=({c_reg_no}, {c_realloc_no})")

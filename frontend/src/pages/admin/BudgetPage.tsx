@@ -116,6 +116,7 @@ export const BudgetPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.budgets.admin() });
       queryClient.invalidateQueries({ queryKey: queryKeys.budgets.files() });
       queryClient.invalidateQueries({ queryKey: queryKeys.budgets.overview() });
+      queryClient.invalidateQueries({ queryKey: ['pi-budget-files'] });
     },
     onError: (err: any) => {
       toast.error(err.response?.data?.detail || 'Failed to update technical committee');
@@ -131,6 +132,7 @@ export const BudgetPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.budgets.admin() });
       queryClient.invalidateQueries({ queryKey: queryKeys.budgets.files() });
       queryClient.invalidateQueries({ queryKey: queryKeys.budgets.overview() });
+      queryClient.invalidateQueries({ queryKey: ['pi-budget-files'] });
     },
     onError: (err: any) => {
       toast.error(err.response?.data?.detail || 'Failed to update director nominee');
@@ -145,6 +147,7 @@ export const BudgetPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.budgets.admin() });
       queryClient.invalidateQueries({ queryKey: queryKeys.budgets.files() });
       queryClient.invalidateQueries({ queryKey: queryKeys.budgets.overview() });
+      queryClient.invalidateQueries({ queryKey: ['pi-budget-files'] });
     },
     onError: (err: any) => {
       toast.error(err.response?.data?.detail || 'CSV upload failed');
@@ -162,6 +165,7 @@ export const BudgetPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.budgets.admin() });
       queryClient.invalidateQueries({ queryKey: queryKeys.budgets.files() });
       queryClient.invalidateQueries({ queryKey: queryKeys.budgets.overview() });
+      queryClient.invalidateQueries({ queryKey: ['pi-budget-files'] });
     },
     onError: (err: any) => {
       toast.error(err.response?.data?.detail || 'Failed to assign permanent file number');
@@ -176,6 +180,7 @@ export const BudgetPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.budgets.admin() });
       queryClient.invalidateQueries({ queryKey: queryKeys.budgets.files() });
       queryClient.invalidateQueries({ queryKey: queryKeys.budgets.overview() });
+      queryClient.invalidateQueries({ queryKey: ['pi-budget-files'] });
       queryClient.invalidateQueries({ queryKey: queryKeys.admin.financialYears });
       queryClient.invalidateQueries({ queryKey: queryKeys.budgets.financialYears });
       queryClient.invalidateQueries({ queryKey: queryKeys.users.rolloverCandidates });
@@ -187,31 +192,24 @@ export const BudgetPage: React.FC = () => {
 
 
 
-  const extractSerial = (fileNo: string) => {
-    const m = String(fileNo || '').match(/\/(?:F\.NO\.|R)(\d+)\//i);
-    return m ? parseInt(m[1], 10) : 999999;
+  const parseCreatedMs = (val?: string | null) => {
+    if (!val) return 0;
+    const normalized = /[Z+-]\d{2}:?\d{2}$|Z$/i.test(String(val)) ? val : `${val}Z`;
+    const ms = new Date(normalized).getTime();
+    return Number.isFinite(ms) ? ms : 0;
   };
-  const rawActiveBudgets = budgets
+  const sortNewestFirst = (a: any, b: any) => {
+    const diff = parseCreatedMs(b.created_at) - parseCreatedMs(a.created_at);
+    return diff !== 0 ? diff : Number(b.id || 0) - Number(a.id || 0);
+  };
+  const activeBudgets = budgets
     .filter((b: any) => !b.file_no.toUpperCase().startsWith('TEMP/'))
     .slice()
-    .sort((a: any, b: any) => extractSerial(a.file_no) - extractSerial(b.file_no));
-  const childrenByParent = new Map<number, any[]>();
-  const activeIds = new Set(rawActiveBudgets.map((b: any) => b.id));
-  rawActiveBudgets.forEach((b: any) => {
-    if (b.parent_budget_id && activeIds.has(b.parent_budget_id)) {
-      const list = childrenByParent.get(b.parent_budget_id) || [];
-      list.push(b);
-      childrenByParent.set(b.parent_budget_id, list);
-    }
-  });
-  const activeBudgets: any[] = [];
-  rawActiveBudgets.forEach((b: any) => {
-    if (b.parent_budget_id && activeIds.has(b.parent_budget_id)) return;
-    activeBudgets.push(b);
-    const children = childrenByParent.get(b.id);
-    if (children) activeBudgets.push(...children);
-  });
-  const tempBudgets = budgets.filter((b: any) => b.file_no.toUpperCase().startsWith('TEMP/'));
+    .sort(sortNewestFirst);
+  const tempBudgets = budgets
+    .filter((b: any) => b.file_no.toUpperCase().startsWith('TEMP/'))
+    .slice()
+    .sort(sortNewestFirst);
   const currentTabBudgets = activeTab === 'active' ? activeBudgets : tempBudgets;
   const total = currentTabBudgets.length;
   const totalPages = Math.ceil(total / limit) || 1;
@@ -439,13 +437,8 @@ export const BudgetPage: React.FC = () => {
               ) : displayBudgets.length === 0 ? (
                 <tr><td colSpan={showActionsColumn ? 6 : 5} className="text-center py-8 text-slate-500">No active budget records found.</td></tr>
               ) : (
-                displayBudgets.map((b: any, idx: number) => {
-                  const displayNo = deptFilter
-                    ? String(b.file_no || '').replace(
-                        /\/(F\.NO\.|R)\d+\//i,
-                        `/${b.is_revision ? 'R' : 'F.NO.'}${String((page - 1) * limit + idx + 1).padStart(4, '0')}/`
-                      )
-                    : b.file_no;
+                displayBudgets.map((b: any) => {
+                  const displayNo = b.file_no;
                   const matchesDept = Number(b.department_id) === Number(user?.department_id || user?.department?.id);
                   const budgetFy = fys.find((f: any) => f.id === b.financial_year_id);
                   const isFyClosed = budgetFy ? budgetFy.is_closed : false;

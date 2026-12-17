@@ -307,6 +307,9 @@ export const adminApi = {
   workflowAudit: () => api.get('/admin/workflow-audit'),
   reconcileWorkflows: (data: { apply: boolean; file_ids?: string[] }) => api.post('/admin/workflow-reconcile', data),
   workflowConfigAudits: () => api.get('/admin/workflow-config-audits'),
+  previewWorkflow: (data: object) => api.post('/admin/workflows/preview', data),
+  publishAaWorkflow: (data: object) => api.post('/admin/aa-workflows/publish', data),
+  publishPrWorkflow: (data: object) => api.post('/admin/workflows/publish', data),
 };
 
 // Administrative Approvals

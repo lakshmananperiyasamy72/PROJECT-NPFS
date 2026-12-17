@@ -68,6 +68,14 @@ export const SettingsPage: React.FC = () => {
   // Financial Year states
   const [isFyModalOpen, setIsFyModalOpen] = useState(false);
 
+  // Workflow Draft / Preview / Publish states
+  const [aaDraftSteps, setAaDraftSteps] = useState<any[] | null>(null);
+  const [previewModule, setPreviewModule] = useState<'aa' | 'pr'>('aa');
+  const [previewDeptId, setPreviewDeptId] = useState<number | ''>('');
+  const [previewAmount, setPreviewAmount] = useState<string>('300000');
+  const [previewResult, setPreviewResult] = useState<any>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+
   // Queries
   const { data: workflows = [] } = useQuery({ queryKey: queryKeys.admin.workflows, queryFn: () => adminApi.workflows().then(res => res.data) });
   const { data: aaWorkflows = [] } = useQuery({ queryKey: queryKeys.admin.aaWorkflows, queryFn: () => adminApi.aaWorkflows().then(res => res.data) });
@@ -89,6 +97,10 @@ export const SettingsPage: React.FC = () => {
   const { data: designations = [] } = useQuery({
     queryKey: queryKeys.auth.designations,
     queryFn: () => authApi.designations().then(res => res.data)
+  });
+  const { data: workflowAudits = [], refetch: refetchAudits } = useQuery({
+    queryKey: ['admin', 'workflowConfigAudits'],
+    queryFn: () => adminApi.workflowConfigAudits().then(res => res.data),
   });
 
   const filteredWfs = workflows.filter((w: any) => 
@@ -813,7 +825,120 @@ export const SettingsPage: React.FC = () => {
                     : 'Editing override for selected combination. Leave empty to use Global Default steps.'}
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setPreviewModule('aa');
+                    setPreviewLoading(true);
+                    try {
+                      const activeList = aaDraftSteps ?? filteredAaWfs;
+                      const res = await adminApi.previewWorkflow({
+                        module: 'aa',
+                        procurement_id: selectedProc,
+                        category_id: selectedCat,
+                        purchase_type: selectedPurchaseType === 'all' ? 'others' : selectedPurchaseType,
+                        source_of_fund_id: selectedSofId,
+                        department_id: previewDeptId || (depts[0]?.id ?? null),
+                        amount: Number(previewAmount) || 300000,
+                        draft_steps: aaDraftSteps ? activeList : undefined,
+                      });
+                      setPreviewResult(res.data);
+                    } catch (err: any) {
+                      toast.error(err?.response?.data?.detail || 'Preview failed');
+                    } finally {
+                      setPreviewLoading(false);
+                    }
+                  }}
+                  className="btn-secondary flex items-center gap-1 text-xs py-1.5 px-3 font-semibold"
+                >
+                  {previewLoading ? 'Previewing...' : 'Preview Sample File'}
+                </button>
+                {!aaViewGlobal && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const globals = aaWorkflows
+                        .filter((w: any) => w.category_id === null && w.procurement_id === null && w.purchase_type === null && w.source_of_fund_id === null)
+                        .sort((a: any, b: any) => a.step_order - b.step_order)
+                        .map((w: any, i: number) => ({ ...w, step_order: i + 1 }));
+                      if (globals.length === 0) return toast.error('No global default steps to copy');
+                      setAaDraftSteps(globals);
+                      toast.success('Copied Global Default into draft. Review/Preview and click Publish Rule.');
+                    }}
+                    className="btn-secondary flex items-center gap-1 text-xs py-1.5 px-3 font-semibold"
+                  >
+                    Copy Global Rule
+                  </button>
+                )}
+                {aaDraftSteps ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          const res = await adminApi.publishAaWorkflow({
+                            category_id: aaViewGlobal ? null : selectedCat,
+                            procurement_id: aaViewGlobal ? null : selectedProc,
+                            purchase_type: aaViewGlobal ? null : (selectedPurchaseType === 'all' ? null : selectedPurchaseType),
+                            source_of_fund_id: aaViewGlobal ? null : selectedSofId,
+                            steps: aaDraftSteps.map((s: any) => ({
+                              role_id: s.role_id || null,
+                              user_group: s.user_group,
+                              is_enabled: s.is_enabled !== false,
+                              skip_condition: s.skip_condition || null,
+                            })),
+                          });
+                          setAaDraftSteps(null);
+                          queryClient.invalidateQueries({ queryKey: queryKeys.admin.aaWorkflows });
+                          refetchAudits();
+                          toast.success(`Published AA rule v${res.data?.version || ''} by ${res.data?.published_by || 'Admin'}`);
+                        } catch (err: any) {
+                          toast.error(err?.response?.data?.detail || 'Publish failed');
+                        }
+                      }}
+                      className="btn-primary flex items-center gap-1 text-xs py-1.5 px-3 font-semibold bg-emerald-600 hover:bg-emerald-700"
+                    >
+                      Publish Rule
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAaDraftSteps(null)}
+                      className="btn-secondary text-xs py-1.5 px-3 font-semibold text-rose-600"
+                    >
+                      Discard Draft
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        const res = await adminApi.publishAaWorkflow({
+                          category_id: aaViewGlobal ? null : selectedCat,
+                          procurement_id: aaViewGlobal ? null : selectedProc,
+                          purchase_type: aaViewGlobal ? null : (selectedPurchaseType === 'all' ? null : selectedPurchaseType),
+                          source_of_fund_id: aaViewGlobal ? null : selectedSofId,
+                          steps: [...filteredAaWfs]
+                            .sort((a: any, b: any) => a.step_order - b.step_order)
+                            .map((s: any) => ({
+                              role_id: s.role_id || null,
+                              user_group: s.user_group,
+                              is_enabled: s.is_enabled !== false,
+                              skip_condition: s.skip_condition || null,
+                            })),
+                        });
+                        refetchAudits();
+                        toast.success(`Published AA rule v${res.data?.version || ''}`);
+                      } catch (err: any) {
+                        toast.error(err?.response?.data?.detail || 'Publish failed');
+                      }
+                    }}
+                    className="btn-secondary flex items-center gap-1 text-xs py-1.5 px-3 font-semibold text-emerald-700 border-emerald-300 bg-emerald-50 hover:bg-emerald-100"
+                  >
+                    Publish Snapshot
+                  </button>
+                )}
                 <button
                   onClick={() => setAaViewGlobal(v => !v)}
                   className={`flex items-center gap-1 text-xs py-1.5 px-3 font-semibold rounded border transition-colors ${aaViewGlobal ? 'bg-amber-50 border-amber-400 text-amber-700' : 'bg-slate-50 border-slate-300 text-slate-600 hover:bg-slate-100'}`}
@@ -1252,6 +1377,136 @@ export const SettingsPage: React.FC = () => {
               sourceOfFunds={sourceOfFunds}
               departments={depts}
             />
+
+            {/* Sample File Preview & Publish History */}
+            <div className="card p-6 bg-white border border-slate-200 shadow-sm rounded-xl space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h3 className="text-lg font-bold text-slate-800">Sample File Workflow Preview</h3>
+                  <p className="text-xs text-slate-500">Test the matching rule, ordered steps, and resolved assignees before or after publishing.</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    aria-label="Preview module"
+                    value={previewModule}
+                    onChange={(e) => setPreviewModule(e.target.value as 'aa' | 'pr')}
+                    className="input-field text-xs py-1.5"
+                  >
+                    <option value="aa">Administrative Approval</option>
+                    <option value="pr">Purchase Request</option>
+                  </select>
+                  <select
+                    aria-label="Preview department"
+                    value={previewDeptId}
+                    onChange={(e) => setPreviewDeptId(e.target.value ? Number(e.target.value) : '')}
+                    className="input-field text-xs py-1.5"
+                  >
+                    <option value="">Select Department...</option>
+                    {depts.map((d: any) => (
+                      <option key={d.id} value={d.id}>{d.short_code} — {d.name}</option>
+                    ))}
+                  </select>
+                  <input
+                    type="number"
+                    aria-label="Preview amount"
+                    value={previewAmount}
+                    onChange={(e) => setPreviewAmount(e.target.value)}
+                    className="input-field text-xs py-1.5 w-28"
+                    placeholder="Amount"
+                  />
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setPreviewLoading(true);
+                      try {
+                        const res = await adminApi.previewWorkflow({
+                          module: previewModule,
+                          procurement_id: selectedProc,
+                          category_id: selectedCat,
+                          purchase_type: selectedPurchaseType === 'all' ? 'others' : selectedPurchaseType,
+                          source_of_fund_id: selectedSofId,
+                          department_id: previewDeptId || (depts[0]?.id ?? null),
+                          amount: Number(previewAmount) || 300000,
+                        });
+                        setPreviewResult(res.data);
+                      } catch (err: any) {
+                        toast.error(err?.response?.data?.detail || 'Preview failed');
+                      } finally {
+                        setPreviewLoading(false);
+                      }
+                    }}
+                    className="btn-primary text-xs py-1.5 px-3"
+                  >
+                    {previewLoading ? 'Running...' : 'Run Preview'}
+                  </button>
+                </div>
+              </div>
+
+              {previewResult && (
+                <div className="bg-slate-50 border border-slate-200 rounded-lg p-4 space-y-3 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-slate-700">
+                      Matched Scope: {previewResult.matched_scope?.module?.toUpperCase()} · {previewResult.matched_scope?.procurement_name || 'Proc'} · ₹{Number(previewResult.matched_scope?.amount || 0).toLocaleString('en-IN')} ({previewResult.matched_scope?.source})
+                    </span>
+                    <span className={`px-2 py-0.5 rounded-full font-bold ${previewResult.valid ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}`}>
+                      {previewResult.valid ? 'Valid & Resolvable' : 'Warnings Found'}
+                    </span>
+                  </div>
+                  {previewResult.warnings?.length > 0 && (
+                    <div className="bg-amber-50 border border-amber-200 text-amber-800 p-2.5 rounded space-y-1">
+                      {previewResult.warnings.map((w: string, i: number) => <div key={i}>• {w}</div>)}
+                    </div>
+                  )}
+                  <div className="space-y-1.5">
+                    {(previewResult.steps || []).map((s: any, i: number) => (
+                      <div key={i} className="flex items-center justify-between bg-white border border-slate-200 rounded px-3 py-2">
+                        <div>
+                          <span className="font-bold text-[#1a3a6b] mr-2">{s.phase_name} #{s.step_order}</span>
+                          <span className="font-semibold text-slate-800">{s.user_group}</span>
+                        </div>
+                        <div className="text-slate-600">
+                          {s.assignees?.length > 0
+                            ? s.assignees.map((a: any) => `${a.name} (${a.email})`).join(', ')
+                            : <span className="text-amber-700">{s.warning || 'Unresolved'}</span>}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="card p-6 bg-white border border-slate-200 shadow-sm rounded-xl space-y-3">
+              <h3 className="text-base font-bold text-slate-800">Workflow Publish &amp; Configuration Audit Log</h3>
+              {workflowAudits.length === 0 ? (
+                <p className="text-xs text-slate-500">No workflow configuration changes recorded yet.</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs text-left">
+                    <thead className="bg-slate-50 text-slate-600 uppercase">
+                      <tr>
+                        <th className="px-3 py-2">Version</th>
+                        <th className="px-3 py-2">Type</th>
+                        <th className="px-3 py-2">Action</th>
+                        <th className="px-3 py-2">Published By</th>
+                        <th className="px-3 py-2">When</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {workflowAudits.slice(0, 15).map((a: any) => (
+                        <tr key={a.id} className="border-t border-slate-100">
+                          <td className="px-3 py-2 font-mono">v{a.version}</td>
+                          <td className="px-3 py-2 uppercase">{a.workflow_type}</td>
+                          <td className="px-3 py-2 font-semibold">{a.action}</td>
+                          <td className="px-3 py-2">{a.changed_by_name}</td>
+                          <td className="px-3 py-2 text-slate-500">{a.created_at ? new Date(a.created_at).toLocaleString('en-IN') : '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
           </div>
       )}
 

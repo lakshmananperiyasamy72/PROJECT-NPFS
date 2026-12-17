@@ -249,6 +249,7 @@ export const BudgetFormPage: React.FC = () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.budgets.admin() });
       queryClient.invalidateQueries({ queryKey: queryKeys.budgets.files() });
       queryClient.invalidateQueries({ queryKey: queryKeys.budgets.overview() });
+      queryClient.invalidateQueries({ queryKey: ['pi-budget-files'] });
       if (redirectUrl) {
         navigate(redirectUrl);
       } else {
