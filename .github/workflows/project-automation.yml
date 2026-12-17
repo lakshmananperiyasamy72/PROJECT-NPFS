@@ -1,0 +1,49 @@
+name: NPFS Project Status & Notifications
+
+on:
+  issues:
+    types: [opened, assigned, labeled]
+  pull_request:
+    types: [opened, reopened, ready_for_review, synchronize, closed]
+  pull_request_review:
+    types: [submitted, dismissed]
+  workflow_run:
+    workflows: ["NPFS CI"]
+    types: [requested, in_progress, completed]
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: "Issue number to sync to GitHub Projects v2"
+        required: true
+        type: string
+      status_label:
+        description: "Target status label (e.g. status:todo, status:in-progress, status:code-review, status:testing)"
+        required: false
+        default: "status:testing"
+        type: string
+
+permissions:
+  issues: write
+  pull-requests: write
+  contents: read
+
+jobs:
+  sync-status:
+    name: Sync Issue/PR Status & Failure Notifications
+    if: (github.event_name != 'pull_request' && github.event_name != 'pull_request_review') || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run status & notification sync
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PROJECT_PAT: ${{ secrets.PROJECT_PAT }}
+          GITHUB_OWNER: ${{ github.repository_owner }}
+          NPFS_PROJECT_OWNER: ${{ vars.NPFS_PROJECT_OWNER || github.repository_owner }}
+          NPFS_PROJECT_NUMBER: ${{ vars.NPFS_PROJECT_NUMBER || '1' }}
+          NPFS_PROJECT_TITLE: ${{ vars.NPFS_PROJECT_TITLE || 'NPFS - Development and QA Management' }}
+          INPUT_ISSUE_NUMBER: ${{ inputs.issue_number }}
+          INPUT_STATUS_LABEL: ${{ inputs.status_label }}
+        run: python scripts/devops/sync_project_status.py

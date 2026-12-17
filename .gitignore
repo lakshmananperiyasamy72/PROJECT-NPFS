@@ -5,7 +5,10 @@ npfs-main/
 test_auth.py
 test_db.py
 token.txt
-scripts/
+/scripts/*
+!/scripts/devops/
+!/scripts/local_qa.ps1
+backend/scripts/
 backend/test_flow.py
 backend/test_realign.py
 tmp/
@@ -72,6 +75,9 @@ backend/tests/*.txt
 coverage.xml
 .coverage
 htmlcov/
+backend/reports/
+test-results/
+playwright-report/
 
 # Backend Python Ignores
 **/__pycache__/

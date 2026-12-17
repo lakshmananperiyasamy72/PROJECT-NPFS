@@ -1,0 +1,73 @@
+name: Institutional Policy Confirmation
+description: Record an unresolved NIT Trichy procurement rule awaiting Team Leader / Sir confirmation.
+title: "[POLICY] "
+labels: ["policy-confirmation", "status:blocked"]
+body:
+  - type: dropdown
+    id: module
+    attributes:
+      label: Module
+      options:
+        - Fund Ownership & Authority Routing
+        - Procurement Mode & Thresholds
+        - Administrative Section Workflow
+        - Post-Tender / Financial Sanction / GRN
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Policy Ambiguity / Open Question
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Proposed Options & Impact on Workflow
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance Criteria
+      value: |
+        - [ ] Written confirmation obtained from Sir / Team Leader
+        - [ ] Rule implemented in institutional_rules.py with boundary tests
+    validations:
+      required: true
+  - type: dropdown
+    id: developer
+    attributes:
+      label: Assigned Developer
+      options:
+        - lakshmananperiyasamy72
+        - ramanan-sethuraman
+        - rahulyadav54
+    validations:
+      required: true
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Priority
+      options:
+        - priority:p1-high
+        - priority:p0-critical
+        - priority:p2-medium
+    validations:
+      required: true
+  - type: textarea
+    id: testing
+    attributes:
+      label: Testing Requirements
+    validations:
+      required: true
+  - type: input
+    id: dependencies
+    attributes:
+      label: Dependencies
+  - type: input
+    id: policy_ref
+    attributes:
+      label: Forms1.zip / GFR Reference
+    validations:
+      required: true

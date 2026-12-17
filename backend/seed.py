@@ -414,6 +414,8 @@ async def _ensure_institutional_roles_users_and_modes(db) -> None:
     fund_names = (
         "CAPEX (OH-35)",
         "REVEX (OH-31)",
+        "OPEX",
+        "IRG",
         "R&C",
         "STUDENT-WELFARE",
         "ADMINISTRATIVE",
@@ -428,11 +430,11 @@ async def _ensure_institutional_roles_users_and_modes(db) -> None:
             funds[name] = fund
 
     ownership_matrix = (
-        ("dean_pd", ("CAPEX (OH-35)", "REVEX (OH-31)"), True, True, True),
+        ("dean_pd", ("CAPEX (OH-35)", "REVEX (OH-31)", "OPEX", "IRG"), True, True, True),
         ("dean_rc", ("R&C",), True, True, True),
         ("dean_sw", ("STUDENT-WELFARE",), True, True, True),
         ("registrar", ("ADMINISTRATIVE",), True, True, True),
-        ("dean_budget", ("CAPEX (OH-35)", "REVEX (OH-31)"), True, True, False),
+        ("dean_budget", ("CAPEX (OH-35)", "REVEX (OH-31)", "OPEX", "IRG"), True, True, False),
     )
     for authority_key, owned_funds, can_allocate, can_reallocate, is_aa_authority in ownership_matrix:
         for fund_name in owned_funds:

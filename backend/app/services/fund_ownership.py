@@ -41,9 +41,13 @@ def _canonical_fund(name: Optional[str]) -> str:
         return "capex"
     if value.startswith("revex"):
         return "revex"
-    if value.startswith("r&c") or value.startswith("research") or value.startswith("consultancy"):
+    if value.startswith("opex"):
+        return "opex"
+    if value.startswith("irg"):
+        return "irg"
+    if value.startswith("r&c") or value.startswith("research") or value.startswith("consultancy") or value.startswith("seed") or value.startswith("pmrf"):
         return "research"
-    if "student" in value and ("welfare" in value or "fund" in value):
+    if ("student" in value and ("welfare" in value or "fund" in value)) or value == "sw" or value.startswith("sw-"):
         return "student_welfare"
     if value.startswith("administrative") or value.startswith("admin"):
         return "administrative"
@@ -63,10 +67,14 @@ def fund_sql_patterns(configured_names: list[str]) -> list[str]:
             patterns.append("CAPEX%")
         elif canonical == "revex":
             patterns.append("REVEX%")
+        elif canonical == "opex":
+            patterns.append("OPEX%")
+        elif canonical == "irg":
+            patterns.append("IRG%")
         elif canonical == "research":
-            patterns.append("R&C%")
+            patterns.extend(["R&C%", "SEED%", "PMRF%"])
         elif canonical == "student_welfare":
-            patterns.append("STUDENT-WELFARE%")
+            patterns.extend(["STUDENT%", "SW%"])
         elif canonical == "administrative":
             patterns.append("ADMINISTRATIVE%")
     return patterns
