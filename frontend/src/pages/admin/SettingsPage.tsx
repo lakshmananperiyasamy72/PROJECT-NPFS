@@ -890,8 +890,18 @@ export const SettingsPage: React.FC = () => {
                             })),
                           });
                           setAaDraftSteps(null);
-                          queryClient.invalidateQueries({ queryKey: queryKeys.admin.aaWorkflows });
+                          await queryClient.invalidateQueries({ queryKey: queryKeys.admin.aaWorkflows });
                           refetchAudits();
+                          const pvRes = await adminApi.previewWorkflow({
+                            module: 'aa',
+                            procurement_id: selectedProc,
+                            category_id: selectedCat,
+                            purchase_type: selectedPurchaseType === 'all' ? 'others' : selectedPurchaseType,
+                            source_of_fund_id: selectedSofId,
+                            department_id: previewDeptId || (depts[0]?.id ?? null),
+                            amount: Number(previewAmount) || 300000,
+                          });
+                          setPreviewResult(pvRes.data);
                           toast.success(`Published AA rule v${res.data?.version || ''} by ${res.data?.published_by || 'Admin'}`);
                         } catch (err: any) {
                           toast.error(err?.response?.data?.detail || 'Publish failed');
@@ -928,7 +938,18 @@ export const SettingsPage: React.FC = () => {
                               skip_condition: s.skip_condition || null,
                             })),
                         });
+                        await queryClient.invalidateQueries({ queryKey: queryKeys.admin.aaWorkflows });
                         refetchAudits();
+                        const pvRes = await adminApi.previewWorkflow({
+                          module: 'aa',
+                          procurement_id: selectedProc,
+                          category_id: selectedCat,
+                          purchase_type: selectedPurchaseType === 'all' ? 'others' : selectedPurchaseType,
+                          source_of_fund_id: selectedSofId,
+                          department_id: previewDeptId || (depts[0]?.id ?? null),
+                          amount: Number(previewAmount) || 300000,
+                        });
+                        setPreviewResult(pvRes.data);
                         toast.success(`Published AA rule v${res.data?.version || ''}`);
                       } catch (err: any) {
                         toast.error(err?.response?.data?.detail || 'Publish failed');
@@ -1393,7 +1414,10 @@ export const SettingsPage: React.FC = () => {
                     className="input-field text-xs py-1.5"
                   >
                     <option value="aa">Administrative Approval</option>
-                    <option value="pr">Purchase Request</option>
+                    <option value="pr">Purchase Request (Indent → PO)</option>
+                    <option value="supporting_approval">Supporting Approvals</option>
+                    <option value="delivery_grn">Delivery / GRN</option>
+                    <option value="bill_passing">Bill Processing</option>
                   </select>
                   <select
                     aria-label="Preview department"
@@ -1444,10 +1468,16 @@ export const SettingsPage: React.FC = () => {
 
               {previewResult && (
                 <div className="bg-slate-50 border border-slate-200 rounded-lg p-4 space-y-3 text-xs">
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-slate-700">
-                      Matched Scope: {previewResult.matched_scope?.module?.toUpperCase()} · {previewResult.matched_scope?.procurement_name || 'Proc'} · ₹{Number(previewResult.matched_scope?.amount || 0).toLocaleString('en-IN')} ({previewResult.matched_scope?.source})
-                    </span>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${previewResult.matched_scope?.source === 'draft' ? 'bg-amber-100 text-amber-800' : 'bg-blue-100 text-[#1a3a6b]'}`}>
+                        {previewResult.matched_scope?.source === 'draft' ? 'Draft Preview' : 'Published Preview'}
+                      </span>
+                      <span className="font-semibold text-slate-700">
+                        {previewResult.matched_scope?.module?.toUpperCase()} · {previewResult.matched_scope?.procurement_name || 'Proc'} · ₹{Number(previewResult.matched_scope?.amount || 0).toLocaleString('en-IN')} · v{previewResult.matched_scope?.version ?? 1}
+                        {previewResult.matched_scope?.rule_ids?.length > 0 && ` (Rule IDs: ${previewResult.matched_scope.rule_ids.join(', ')})`}
+                      </span>
+                    </div>
                     <span className={`px-2 py-0.5 rounded-full font-bold ${previewResult.valid ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}`}>
                       {previewResult.valid ? 'Valid & Resolvable' : 'Warnings Found'}
                     </span>

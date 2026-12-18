@@ -3406,11 +3406,16 @@ async def preview_workflow_rule(
     db: AsyncSession = Depends(get_db),
     _=AdminDep,
 ):
-    """Preview matching rule, ordered steps, and resolved assignees for a sample file before publishing."""
+    """Preview matching rule, ordered steps, and resolved assignees using the runtime resolvers."""
+    from types import SimpleNamespace
     from app.models.administrative_approval import AdministrativeApprovalWorkflow
+    from app.models.budget import SourceOfFund
+    from app.models.workflow_config import WorkflowConfigAudit
     from app.services.workflow_engine import (
         WorkflowConfigurationError,
+        _select_winning_scope,
         resolve_aa_workflow_from_db,
+        resolve_module_workflow_from_db,
         resolve_purchase_category,
     )
 
@@ -3429,9 +3434,35 @@ async def preview_workflow_rule(
         department_id = budget_file.department_id
 
     proc = await db.get(ProcurementManager, int(procurement_id)) if procurement_id else None
+    if procurement_id and proc is None:
+        return {
+            "valid": False,
+            "matched_scope": {
+                "module": module,
+                "procurement_id": procurement_id,
+                "procurement_name": None,
+                "category_id": category_id,
+                "purchase_type": purchase_type,
+                "source_of_fund_id": source_of_fund_id,
+                "amount": amount,
+                "department_id": department_id,
+                "source": "draft" if isinstance(draft_steps, list) else "published",
+                "version": 1,
+                "rule_ids": [],
+            },
+            "steps": [],
+            "warnings": [f"Procurement method ID {procurement_id} is not configured."],
+        }
     if not category_id and proc:
         cat = await resolve_purchase_category(db, proc.id, amount)
         category_id = cat.id if cat else None
+
+    wf_type_for_audit = "aa" if module == "aa" else ("pr" if module == "pr" else "module")
+    latest_version = await db.scalar(
+        select(func.max(WorkflowConfigAudit.version)).where(
+            WorkflowConfigAudit.workflow_type == wf_type_for_audit
+        )
+    ) or 1
 
     warnings: list[str] = []
     steps_out: list[dict] = []
@@ -3445,6 +3476,8 @@ async def preview_workflow_rule(
         "amount": amount,
         "department_id": department_id,
         "source": "draft" if isinstance(draft_steps, list) else "published",
+        "version": latest_version,
+        "rule_ids": [],
     }
 
     if isinstance(draft_steps, list):
@@ -3455,11 +3488,14 @@ async def preview_workflow_rule(
             u_group = s.get("user_group")
             st_type = s.get("step_type") or s.get("user_type")
             assignees, warn = ([], None)
+            is_pending_sample = False
             if enabled:
                 assignees, warn = await _resolve_preview_assignees(
                     db, role_id=r_id, user_group=u_group, department_id=department_id, budget_file=budget_file, step_type=st_type
                 )
-                if warn:
+                if warn and budget_file is None and (st_type or "").lower() in ("purchase_initiator", "tech_evaluation", "da_assigner"):
+                    is_pending_sample = True
+                elif warn:
                     warnings.append(f"Step {idx} ({u_group or st_type}): {warn}")
             steps_out.append({
                 "step_order": idx,
@@ -3470,23 +3506,56 @@ async def preview_workflow_rule(
                 "is_enabled": enabled,
                 "skip_condition": s.get("skip_condition"),
                 "assignees": assignees,
+                "assignment_status": "pending" if is_pending_sample else ("resolved" if assignees else "unresolved"),
                 "warning": warn,
             })
         if not any(s["is_enabled"] for s in steps_out):
             warnings.append("No enabled steps in this draft rule.")
     elif module == "aa":
         try:
+            preview_budget_file = budget_file
+            if preview_budget_file is None and source_of_fund_id is not None:
+                sof_obj = await db.get(SourceOfFund, int(source_of_fund_id))
+                if sof_obj:
+                    preview_budget_file = SimpleNamespace(
+                        source_of_fund=sof_obj.name,
+                        remarks=None,
+                        project_code=None,
+                    )
+
             all_steps, meta = await resolve_aa_workflow_from_db(
                 db,
                 total_cost=amount,
                 mode_of_procurement=proc.name if proc else "GeM",
-                budget_file=budget_file,
+                budget_file=preview_budget_file,
                 form_details={"purchase_type": purchase_type},
                 department_id=department_id,
             )
             matched_scope["winning_key"] = meta.get("winning_key")
+            wk = meta.get("winning_key")
+            if isinstance(wk, (list, tuple)) and len(wk) == 4:
+                wk_proc, wk_cat, wk_pt, wk_sof = wk
+            elif isinstance(wk, dict):
+                wk_proc, wk_cat, wk_pt, wk_sof = wk.get("procurement_id"), wk.get("category_id"), wk.get("purchase_type"), wk.get("source_of_fund_id")
+            else:
+                wk_proc, wk_cat, wk_pt, wk_sof = procurement_id, category_id, purchase_type, source_of_fund_id
+            rule_rows = (
+                await db.execute(
+                    select(AdministrativeApprovalWorkflow.id).where(
+                        and_(
+                            AdministrativeApprovalWorkflow.procurement_id == wk_proc,
+                            AdministrativeApprovalWorkflow.category_id == wk_cat,
+                            AdministrativeApprovalWorkflow.purchase_type == wk_pt,
+                            AdministrativeApprovalWorkflow.source_of_fund_id == wk_sof,
+                            AdministrativeApprovalWorkflow.is_enabled == True,
+                        )
+                    ).order_by(AdministrativeApprovalWorkflow.step_order)
+                )
+            ).scalars().all()
+            matched_scope["rule_ids"] = list(rule_rows)
+
             for idx, s in enumerate(all_steps, start=1):
-                if not s.is_enabled:
+                if not s.is_enabled or s.is_skipped:
                     continue
                 assignees, warn = await _resolve_preview_assignees(
                     db, role_id=s.role_id, user_group=s.user_group, department_id=department_id, budget_file=budget_file
@@ -3501,46 +3570,93 @@ async def preview_workflow_rule(
                     "is_enabled": s.is_enabled,
                     "skip_condition": s.skip_condition,
                     "assignees": assignees,
+                    "assignment_status": "resolved" if assignees else "unresolved",
                     "warning": warn,
                 })
         except WorkflowConfigurationError as exc:
             warnings.append(str(exc))
-    else:
-        stmt = (
-            select(WorkFlowHierarchy)
-            .options(selectinload(WorkFlowHierarchy.phase), selectinload(WorkFlowHierarchy.role))
-            .where(
-                and_(
-                    WorkFlowHierarchy.procurement_id == procurement_id,
-                    WorkFlowHierarchy.category_id == category_id,
-                    WorkFlowHierarchy.purchase_type == purchase_type,
-                    WorkFlowHierarchy.source_of_fund_id == source_of_fund_id,
+    elif module == "pr":
+        from app.models.budget import PhaseManager
+        phases = (await db.execute(select(PhaseManager).order_by(PhaseManager.id))).scalars().all()
+        rule_ids: list[int] = []
+        for ph in phases:
+            all_rows = (
+                await db.execute(
+                    select(WorkFlowHierarchy)
+                    .options(selectinload(WorkFlowHierarchy.role), selectinload(WorkFlowHierarchy.user))
+                    .where(WorkFlowHierarchy.phase_id == ph.id)
+                    .order_by(WorkFlowHierarchy.step_order, WorkFlowHierarchy.id)
                 )
-            )
-            .order_by(WorkFlowHierarchy.phase_id, WorkFlowHierarchy.step_order)
-        )
-        rows = (await db.execute(stmt)).scalars().all()
-        if not rows:
-            warnings.append("No matching PR workflow steps found for the selected scope.")
-        for r in rows:
-            if not r.is_enabled:
+            ).scalars().all()
+            try:
+                winning_key, scope_rows = _select_winning_scope(
+                    all_rows,
+                    proc_id=procurement_id,
+                    cat_id=category_id,
+                    purchase_type=purchase_type,
+                    sof_id=source_of_fund_id,
+                    allow_global_default=True,
+                )
+            except WorkflowConfigurationError as exc:
+                warnings.append(f"{ph.phase_name}: {exc}")
                 continue
-            ug = r.user_group or (r.role.name if r.role else r.user_type)
-            assignees, warn = await _resolve_preview_assignees(
-                db, role_id=r.role_id, user_group=ug, department_id=department_id, budget_file=budget_file, step_type=r.user_type
+            for r in sorted((row for row in scope_rows if row.is_enabled), key=lambda x: x.step_order):
+                rule_ids.append(r.id)
+                ug = r.user_group or (r.role.name if r.role else r.user_type)
+                assignees, warn = await _resolve_preview_assignees(
+                    db, role_id=r.role_id, user_group=ug, department_id=department_id, budget_file=budget_file, step_type=r.user_type
+                )
+                is_pending_sample = False
+                if warn and budget_file is None and (r.user_type or "").lower() in ("purchase_initiator", "tech_evaluation", "da_assigner"):
+                    is_pending_sample = True
+                elif warn:
+                    warnings.append(f"{ph.phase_name} Step {r.step_order} ({ug}): {warn}")
+                steps_out.append({
+                    "step_order": r.step_order,
+                    "phase_name": ph.phase_name,
+                    "role_id": r.role_id,
+                    "user_group": ug,
+                    "step_type": r.user_type,
+                    "is_enabled": r.is_enabled,
+                    "assignees": assignees,
+                    "assignment_status": "pending" if is_pending_sample else ("resolved" if assignees else "unresolved"),
+                    "warning": warn,
+                })
+        matched_scope["rule_ids"] = rule_ids
+        if not steps_out:
+            warnings.append("No matching PR workflow steps found for the selected scope.")
+    else:
+        try:
+            mod_steps = await resolve_module_workflow_from_db(
+                db,
+                module_key=module,
+                procurement_id=procurement_id,
+                category_id=category_id,
+                source_of_fund_id=source_of_fund_id,
+                department_id=department_id,
             )
-            if warn:
-                warnings.append(f"{r.phase.phase_name if r.phase else ''} Step {r.step_order} ({ug}): {warn}")
-            steps_out.append({
-                "step_order": r.step_order,
-                "phase_name": r.phase.phase_name if r.phase else None,
-                "role_id": r.role_id,
-                "user_group": ug,
-                "step_type": r.user_type,
-                "is_enabled": r.is_enabled,
-                "assignees": assignees,
-                "warning": warn,
-            })
+            if not mod_steps:
+                warnings.append(f"No published module workflow steps configured for '{module}'.")
+            for s in mod_steps:
+                if s.is_skipped:
+                    continue
+                assignees, warn = await _resolve_preview_assignees(
+                    db, role_id=s.role_id, user_group=s.user_group, department_id=department_id, budget_file=budget_file
+                )
+                if warn:
+                    warnings.append(f"Step {s.step_order} ({s.user_group}): {warn}")
+                steps_out.append({
+                    "step_order": s.step_order,
+                    "phase_name": module.replace("_", " ").title(),
+                    "role_id": s.role_id,
+                    "user_group": s.user_group,
+                    "is_enabled": s.is_enabled,
+                    "assignees": assignees,
+                    "assignment_status": "resolved" if assignees else "unresolved",
+                    "warning": warn,
+                })
+        except WorkflowConfigurationError as exc:
+            warnings.append(str(exc))
 
     return {
         "valid": len(steps_out) > 0 and len(warnings) == 0,
