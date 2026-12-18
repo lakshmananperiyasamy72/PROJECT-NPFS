@@ -102,6 +102,11 @@ export const SettingsPage: React.FC = () => {
     queryKey: ['admin', 'workflowConfigAudits'],
     queryFn: () => adminApi.workflowConfigAudits().then(res => res.data),
   });
+  const { data: snapshotDiffData, refetch: refetchSnapshotDiff } = useQuery({
+    queryKey: ['admin', 'workflowSnapshotDiff'],
+    queryFn: () => adminApi.snapshotDiff().then(res => res.data),
+  });
+  const pendingSnapshotDiffs = (snapshotDiffData?.rules || []).filter((r: any) => r.status !== 'in_sync');
 
   const filteredWfs = workflows.filter((w: any) => 
     w.category_id === selectedCat && 
@@ -902,7 +907,7 @@ export const SettingsPage: React.FC = () => {
                             amount: Number(previewAmount) || 300000,
                           });
                           setPreviewResult(pvRes.data);
-                          toast.success(`Published AA rule v${res.data?.version || ''} by ${res.data?.published_by || 'Admin'}`);
+                          toast.success(`Published AA rule #${res.data?.rule_id || ''} v${res.data?.version || ''} by ${res.data?.published_by || 'Admin'}`);
                         } catch (err: any) {
                           toast.error(err?.response?.data?.detail || 'Publish failed');
                         }
@@ -950,7 +955,7 @@ export const SettingsPage: React.FC = () => {
                           amount: Number(previewAmount) || 300000,
                         });
                         setPreviewResult(pvRes.data);
-                        toast.success(`Published AA rule v${res.data?.version || ''}`);
+                        toast.success(`Published AA snapshot #${res.data?.rule_id || ''} v${res.data?.version || ''}`);
                       } catch (err: any) {
                         toast.error(err?.response?.data?.detail || 'Publish failed');
                       }
@@ -1507,7 +1512,25 @@ export const SettingsPage: React.FC = () => {
             </div>
 
             <div className="card p-6 bg-white border border-slate-200 shadow-sm rounded-xl space-y-3">
-              <h3 className="text-base font-bold text-slate-800">Workflow Publish &amp; Configuration Audit Log</h3>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-base font-bold text-slate-800">Workflow Publish &amp; Configuration Audit Log</h3>
+                {pendingSnapshotDiffs.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!confirm(`Bundled snapshot differs on ${pendingSnapshotDiffs.length} rule(s). Apply bundled snapshot rules to local DB?`)) return;
+                      const res = await adminApi.importSnapshot({ overwrite_existing: true });
+                      await queryClient.invalidateQueries({ queryKey: queryKeys.admin.aaWorkflows });
+                      refetchAudits();
+                      refetchSnapshotDiff();
+                      toast.success(`Imported ${res.data?.imported_count || 0} bundled workflow rule(s).`);
+                    }}
+                    className="btn-secondary text-xs py-1 px-2.5 border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                  >
+                    Apply Bundled Snapshot ({pendingSnapshotDiffs.length} diff)
+                  </button>
+                )}
+              </div>
               {workflowAudits.length === 0 ? (
                 <p className="text-xs text-slate-500">No workflow configuration changes recorded yet.</p>
               ) : (

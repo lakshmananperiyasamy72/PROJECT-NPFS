@@ -1,0 +1,134 @@
+{
+  "aa_rules": [
+    {
+      "published_at": "2026-12-18T00:00:00Z",
+      "published_by": "admin",
+      "scope": {
+        "category": {
+          "max_amount": 200000,
+          "max_inclusive": true,
+          "min_amount": 1,
+          "min_inclusive": true,
+          "requirement_type": null,
+          "title": "GeM: Upto Rs. 2,00,000"
+        },
+        "department": null,
+        "module": "administrative_approval",
+        "procurement_mode": "GeM",
+        "purchase_type": "others",
+        "source_of_fund": null
+      },
+      "steps": [
+        {
+          "is_enabled": true,
+          "role_value": "hod",
+          "skip_condition": null,
+          "step_order": 1,
+          "user_group": "HOD"
+        }
+      ],
+      "version": 1
+    },
+    {
+      "published_at": "2026-12-18T00:00:00Z",
+      "published_by": "admin",
+      "scope": {
+        "category": {
+          "max_amount": 1000000,
+          "max_inclusive": true,
+          "min_amount": 200001,
+          "min_inclusive": true,
+          "requirement_type": null,
+          "title": "GeM: Rs. 2,00,001 to Rs. 10,00,000"
+        },
+        "department": null,
+        "module": "administrative_approval",
+        "procurement_mode": "GeM",
+        "purchase_type": "others",
+        "source_of_fund": "CAPEX (OH-35)"
+      },
+      "steps": [
+        {
+          "is_enabled": true,
+          "role_value": "hod",
+          "skip_condition": null,
+          "step_order": 1,
+          "user_group": "HOD"
+        },
+        {
+          "is_enabled": true,
+          "role_value": "adpd",
+          "skip_condition": null,
+          "step_order": 2,
+          "user_group": "Associate Dean P&D"
+        },
+        {
+          "is_enabled": true,
+          "role_value": "dean_pd",
+          "skip_condition": null,
+          "step_order": 3,
+          "user_group": "Dean P&D"
+        },
+        {
+          "is_enabled": true,
+          "role_value": "director",
+          "skip_condition": null,
+          "step_order": 4,
+          "user_group": "Director"
+        }
+      ],
+      "version": 1
+    },
+    {
+      "published_at": "2026-12-18T00:00:00Z",
+      "published_by": "admin",
+      "scope": {
+        "category": {
+          "max_amount": 999999999,
+          "max_inclusive": true,
+          "min_amount": 3000001,
+          "min_inclusive": true,
+          "requirement_type": null,
+          "title": "GeM: Above Rs. 30,00,000"
+        },
+        "department": null,
+        "module": "administrative_approval",
+        "procurement_mode": "GeM",
+        "purchase_type": "others",
+        "source_of_fund": "CAPEX (OH-35)"
+      },
+      "steps": [
+        {
+          "is_enabled": true,
+          "role_value": "hod",
+          "skip_condition": null,
+          "step_order": 1,
+          "user_group": "HOD"
+        },
+        {
+          "is_enabled": true,
+          "role_value": "adpd",
+          "skip_condition": null,
+          "step_order": 2,
+          "user_group": "Associate Dean P&D"
+        },
+        {
+          "is_enabled": true,
+          "role_value": "dean_pd",
+          "skip_condition": null,
+          "step_order": 3,
+          "user_group": "Dean P&D"
+        },
+        {
+          "is_enabled": true,
+          "role_value": "director",
+          "skip_condition": null,
+          "step_order": 4,
+          "user_group": "Director"
+        }
+      ],
+      "version": 1
+    }
+  ],
+  "schema_version": 1
+}

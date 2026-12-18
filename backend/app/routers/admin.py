@@ -3660,7 +3660,10 @@ async def preview_workflow_rule(
 
     return {
         "valid": len(steps_out) > 0 and len(warnings) == 0,
-        "matched_scope": matched_scope,
+        "matched_scope": {
+            **matched_scope,
+            "rule_id": (matched_scope.get("rule_ids") or [None])[0],
+        },
         "steps": steps_out,
         "warnings": warnings,
     }
@@ -3672,9 +3675,10 @@ async def publish_aa_workflow_rule(
     db: AsyncSession = Depends(get_db),
     admin_user: User = AdminDep,
 ):
-    """Publish a draft AA workflow rule for a scope, preserving in-flight AAs and recording audit history."""
+    """Publish a draft AA workflow rule for a scope, export portable snapshot, and record audit history."""
     from app.models.administrative_approval import AdministrativeApprovalWorkflow, AdministrativeApproval
     from app.services.workflow_engine import record_workflow_config_audit
+    from workflow_snapshot_sync import export_aa_rule_to_snapshot
 
     category_id = body.get("category_id")
     procurement_id = body.get("procurement_id")
@@ -3683,6 +3687,16 @@ async def publish_aa_workflow_rule(
     steps_in = body.get("steps")
     if not isinstance(steps_in, list) or not any(bool(s.get("is_enabled", True)) for s in steps_in):
         raise HTTPException(status_code=400, detail="At least one enabled step is required to publish an AA workflow rule.")
+
+    for idx, s in enumerate(steps_in, start=1):
+        rid = s.get("role_id")
+        ug = (s.get("user_group") or "").strip()
+        if rid:
+            role_obj = await db.get(RoleManager, int(rid))
+            if not role_obj:
+                raise HTTPException(status_code=400, detail=f"Step {idx}: Role ID {rid} does not exist.")
+        elif not ug:
+            raise HTTPException(status_code=400, detail=f"Step {idx}: A role or user group is required.")
 
     existing_res = await db.execute(
         select(AdministrativeApprovalWorkflow).where(
@@ -3746,12 +3760,47 @@ async def publish_aa_workflow_rule(
         },
     )
     await db.commit()
+
+    snapshot_path = await export_aa_rule_to_snapshot(
+        db,
+        category_id=category_id,
+        procurement_id=procurement_id,
+        purchase_type=purchase_type,
+        source_of_fund_id=source_of_fund_id,
+        version=audit.version,
+        published_by_label=(admin_user.role.value if admin_user.role else "admin"),
+        published_at=audit.created_at,
+    )
     return {
         "message": "Administrative Approval workflow published",
+        "rule_id": created_ids[0] if created_ids else None,
         "version": audit.version,
         "published_by": admin_user.name,
+        "published_at": audit.created_at.isoformat() + "Z" if audit.created_at else None,
         "step_ids": created_ids,
+        "snapshot_path": str(snapshot_path),
     }
+
+
+@router.get("/workflows/snapshot-diff")
+async def get_workflow_snapshot_diff(db: AsyncSession = Depends(get_db), _=AdminDep):
+    from workflow_snapshot_sync import DEFAULT_SNAPSHOT_PATH, compute_snapshot_diff
+    diffs = await compute_snapshot_diff(db)
+    return {"snapshot_path": str(DEFAULT_SNAPSHOT_PATH), "rules": diffs}
+
+
+@router.post("/workflows/snapshot-import")
+async def import_workflow_snapshot(body: dict, db: AsyncSession = Depends(get_db), admin_user: User = AdminDep):
+    from workflow_snapshot_sync import import_published_snapshots
+    overwrite = bool(body.get("overwrite_existing", False))
+    target_indices = body.get("target_indices")
+    res = await import_published_snapshots(
+        db,
+        overwrite_existing=overwrite,
+        target_indices=target_indices,
+        changed_by_id=admin_user.id,
+    )
+    return res
 
 
 @router.post("/workflows/publish")

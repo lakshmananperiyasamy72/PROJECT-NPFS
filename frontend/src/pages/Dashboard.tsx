@@ -9,7 +9,7 @@ import { prApi, budgetApi, aaApi, inventoryApi, assetsApi, notificationsApi } fr
 import { useAuth } from '../context/AuthContext';
 import { PR_STATUS_LABELS, PRStatus, PurchaseRequest } from '../types';
 import { Link, useNavigate } from 'react-router-dom';
-import { formatCurrency } from '../utils/format';
+import { formatCurrency, formatStatusLabel } from '../utils/format';
 import { queryKeys } from '../config/queryKeys';
 
 interface PendingActionItem {
@@ -1237,7 +1237,7 @@ export const DashboardPage: React.FC = () => {
                           ? 'bg-rose-100 text-rose-800 border-rose-200'
                           : 'bg-slate-100 text-slate-700 border-slate-200'
                           }`}>
-                          {requiresAction ? 'Pending for Approval' : item.status}
+                          {requiresAction ? 'Pending for Approval' : formatStatusLabel(item.status)}
                         </span>
                       </td>
                       <td className="px-5 py-4 text-right">

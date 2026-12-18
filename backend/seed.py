@@ -537,6 +537,13 @@ async def seed():
                 if seeded_aa_count:
                     await db.commit()
                     print(f"  Seeded {seeded_aa_count} default category-specific Administrative Approval workflow steps in already populated DB.")
+            try:
+                from workflow_snapshot_sync import import_published_snapshots
+                snap_res = await import_published_snapshots(db, overwrite_existing=False)
+                if snap_res["imported_count"]:
+                    print(f"  Imported {snap_res['imported_count']} bundled published workflow rule(s).")
+            except Exception as exc:
+                print(f"  Note: bundled workflow snapshot sync skipped: {exc}")
             print("✓ Database is already populated. Skipping seeding to preserve user data.")
             return
 
