@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { formatStatusLabel } from '../utils/format';
 import { useQuery } from '@tanstack/react-query';
 import {
   CheckCircle2,
@@ -322,7 +323,7 @@ export const SupportingApprovalsPage: React.FC = () => {
                   <div className="flex items-center justify-between text-xs font-bold text-[#1a3a6b]">
                     <span>#SA-{rec.id} · {rec.form_type.toUpperCase()}</span>
                     <span className="px-2 py-0.5 rounded bg-slate-100 text-[10px] uppercase text-slate-700">
-                      {rec.status}
+                      {formatStatusLabel(rec.status)}
                     </span>
                   </div>
                   <div className="text-[11px] text-slate-600 mt-1">
@@ -348,7 +349,7 @@ export const SupportingApprovalsPage: React.FC = () => {
               </h2>
               {selectedRecord && (
                 <p className="text-xs text-slate-500">
-                  Status: <b>{selectedRecord.status}</b>
+                  Status: <b>{formatStatusLabel(selectedRecord.status)}</b>
                   {selectedRecord.pending_with ? ` · Pending with: ${selectedRecord.pending_with}` : ''}
                   {selectedRecord.is_frozen ? ' · Frozen (Signed Record)' : ''}
                 </p>

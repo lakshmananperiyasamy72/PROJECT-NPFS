@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { formatCurrency } from '../utils/format';
+import { formatCurrency, formatStatusLabel } from '../utils/format';
 import { Plus, Search, Filter, ArrowUpDown } from 'lucide-react';
 import { aaApi } from '../services/api';
 import { useAuth } from '../context/AuthContext';
@@ -126,8 +126,8 @@ export const AdministrativeApprovalsListPage: React.FC = () => {
           >
             <option value="">All Statuses</option>
             <option value="Submitted to HOD">Submitted to HOD</option>
-            <option value="Pending with ADPD">Pending with ADPD</option>
-            <option value="Pending with Director">Pending with Director</option>
+            <option value="Pending with ADPD">With ADPD</option>
+            <option value="Pending with Director">With Director</option>
             <option value="Returned to PI">Returned to PI</option>
             <option value="Administrative Approval Granted">Administrative Approval Granted</option>
             <option value="Rejected">Rejected</option>
@@ -261,7 +261,7 @@ export const AdministrativeApprovalsListPage: React.FC = () => {
                   <td className="px-5 py-4 text-right text-slate-800 font-bold">{formatCurrency(aa.total_cost)}</td>
                   <td className="px-5 py-4 text-center">
                     <span className={`px-2.5 py-1 rounded text-xs inline-block ${getStatusBadgeClass(aa.status)}`}>
-                      {aa.status}
+                      {formatStatusLabel(aa.status)}
                     </span>
                   </td>
                   <td className="px-5 py-4">
