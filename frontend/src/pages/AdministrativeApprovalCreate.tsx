@@ -72,7 +72,17 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
   const [justification, setJustification] = useState('');
   const [laboratoryOffice, setLaboratoryOffice] = useState('');
   const [natureOfItem, setNatureOfItem] = useState<'Goods' | 'Services' | ''>('');
-  const [basisOfEstimation, setBasisOfEstimation] = useState('');
+const BASIS_OPTIONS = ['Budgetary Quote', 'Previous Purchase', 'Market Survey', 'Others'] as const;
+
+const parseBasisList = (raw: string | string[] | null | undefined): string[] => {
+  if (!raw) return [];
+  const tokens = Array.isArray(raw)
+    ? raw.map((item) => String(item).trim())
+    : String(raw).split(',').map((item) => item.trim());
+  return BASIS_OPTIONS.filter((opt) => tokens.includes(opt));
+};
+
+  const [basisOfEstimation, setBasisOfEstimation] = useState<string[]>([]);
   const [estimatedAmount, setEstimatedAmount] = useState('');
   const [bogResolutionNumber, setBogResolutionNumber] = useState('');
   const [fcResolutionNumber, setFcResolutionNumber] = useState('');
@@ -91,7 +101,7 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
   const [basisOfEstimationFile, setBasisOfEstimationFile] = useState<File | null>(null);
   const [basisError, setBasisError] = useState<string>('');
   const [basisFileError, setBasisFileError] = useState<string>('');
-  const basisSelectRef = useRef<HTMLSelectElement | null>(null);
+  const basisSelectRef = useRef<HTMLDivElement | null>(null);
   const basisFileRef = useRef<HTMLInputElement | null>(null);
   const [existingDocuments, setExistingDocuments] = useState<Record<string, boolean>>({});
   const [gemNonAvailabilityFile, setGemNonAvailabilityFile] = useState<File | null>(null);
@@ -148,7 +158,7 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
     setDraftId(draftData.id);
     setLaboratoryOffice(draftData.laboratory_office || draftData.form_details?.laboratory_office || '');
     setNatureOfItem(draftData.nature_of_item || '');
-    setBasisOfEstimation(draftData.basis_of_estimation || '');
+    setBasisOfEstimation(parseBasisList(draftData.basis_of_estimation));
     setEstimatedAmount(draftData.estimated_amount != null ? String(draftData.estimated_amount) : '');
     setBogResolutionNumber(draftData.bog_resolution_number || '');
     setFcResolutionNumber(draftData.fc_resolution_number || '');
@@ -194,11 +204,17 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
   }, [calculatedValues.totalCost]);
 
   useEffect(() => {
-    if (!basisOfEstimation) return;
-    const estimateKey = basisFields[basisOfEstimation]?.find(label => label.includes('Estimated Amount Including GST'));
-    if (estimateKey) {
-      const key = `basis_${estimateKey.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
-      setFormDetails(current => ({ ...current, [key]: estimatedAmount || calculatedValues.totalCost.toFixed(2) }));
+    if (!basisOfEstimation.length) return;
+    const updates: Record<string, string> = {};
+    for (const basis of basisOfEstimation) {
+      const estimateKey = basisFields[basis]?.find(label => label.includes('Estimated Amount Including GST'));
+      if (estimateKey) {
+        const key = `basis_${estimateKey.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
+        updates[key] = estimatedAmount || calculatedValues.totalCost.toFixed(2);
+      }
+    }
+    if (Object.keys(updates).length > 0) {
+      setFormDetails(current => ({ ...current, ...updates }));
     }
   }, [basisOfEstimation, calculatedValues.totalCost, estimatedAmount]);
 
@@ -224,9 +240,9 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
     Others: ['Specify Basis of Estimation', 'Reference Details', 'Estimated Amount Including GST'],
   };
 
-  const sanitizeFormDetails = (details: Record<string, any>, basis: string) => {
+  const sanitizeFormDetails = (details: Record<string, any>, selectedBases: string[]) => {
     const cleaned = { ...details };
-    if (basis === 'Budgetary Quote') {
+    if (selectedBases.length === 1 && selectedBases[0] === 'Budgetary Quote') {
       delete cleaned.basis_quotation_reference_number;
       delete cleaned.basis_supplier_name;
       delete cleaned.basis_quoted_amount_including_gst;
@@ -256,7 +272,7 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
         items: itemsList.map(i => ({ description: i.description, quantity: i.qty, unit_cost: i.unitCost, gst_rate: i.gstRate })),
         laboratory_office: laboratoryOffice,
         nature_of_item: natureOfItem,
-        basis_of_estimation: basisOfEstimation,
+        basis_of_estimation: basisOfEstimation.join(', '),
         nature_of_requirement: formDetails.nature_of_requirement || '',
         estimated_amount: Number(estimatedAmount || 0),
         bog_resolution_number: calculatedValues.totalCost > 6000000 ? (bogResolutionNumber || null) : null,
@@ -360,20 +376,22 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
     // Basis of Estimation validation (separate inline errors + focus)
     setBasisError('');
     setBasisFileError('');
-    if (!basisOfEstimation) {
-      const msg = 'Estimation basis is required.';
+    if (basisOfEstimation.length === 0) {
+      const msg = 'Select at least one Estimation Basis.';
       setBasisError(msg);
       toast.error(msg);
       basisSelectRef.current?.focus();
       return;
     }
-    const requiredBasisLabels = basisFields[basisOfEstimation] || [];
-    for (const label of requiredBasisLabels) {
-      const key = `basis_${label.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
-      const val = label.includes('Estimated Amount Including GST') ? estimatedAmount : formDetails[key];
-      if (!String(val || '').trim()) {
-        toast.error(`Please enter ${label}.`);
-        return;
+    for (const basis of basisOfEstimation) {
+      const requiredBasisLabels = basisFields[basis] || [];
+      for (const label of requiredBasisLabels) {
+        const key = `basis_${label.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
+        const val = label.includes('Estimated Amount Including GST') ? estimatedAmount : formDetails[key];
+        if (!String(val || '').trim()) {
+          toast.error(`Please enter ${label} (${basis}).`);
+          return;
+        }
       }
     }
     if (!basisOfEstimationFile && !existingDocuments.basis_of_estimation) {
@@ -422,7 +440,7 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
         items: itemsList.map(i => ({ description: i.description, quantity: i.qty, unit_cost: i.unitCost, gst_rate: i.gstRate })),
         laboratory_office: laboratoryOffice,
         nature_of_item: natureOfItem,
-        basis_of_estimation: basisOfEstimation,
+        basis_of_estimation: basisOfEstimation.join(', '),
         nature_of_requirement: formDetails.nature_of_requirement || '',
         bog_resolution_number: bogResolutionNumber || null,
         fc_resolution_number: fcResolutionNumber || null,
@@ -919,59 +937,79 @@ export const AdministrativeApprovalCreatePage: React.FC = () => {
                 {/* Basis of Estimation: two distinct fields (Estimation Basis + Supporting Document) */}
                 <div className="border border-slate-200 rounded-lg p-4 bg-slate-50/50 space-y-3">
                   <div>
-                    <label htmlFor="basis-of-estimation-select" className="block text-sm font-semibold text-slate-800">
+                    <label className="block text-sm font-semibold text-slate-800">
                       Estimation Basis <span className="text-rose-500">*</span>
+                      <span className="ml-2 text-xs font-normal text-slate-500">(Select one or more)</span>
                     </label>
-                    <select
+                    <div
                       id="basis-of-estimation-select"
                       ref={basisSelectRef}
-                      value={basisOfEstimation}
-                      onChange={(e) => {
-                        const nextBasis = e.target.value;
-                        setBasisOfEstimation(nextBasis);
-                        if (nextBasis === 'Budgetary Quote') {
-                          setFormDetails((prev) => sanitizeFormDetails(prev, nextBasis));
-                        }
-                        if (nextBasis) setBasisError('');
-                      }}
-                      className={`mt-1 w-full border rounded-lg py-2 px-3 text-sm bg-white ${basisError ? 'border-rose-500 ring-1 ring-rose-500' : 'border-slate-300'}`}
-                      required
+                      tabIndex={-1}
+                      className={`mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2.5 rounded-lg p-1 ${basisError ? 'ring-1 ring-rose-500 bg-rose-50/40' : ''}`}
                     >
-                      <option value="">Select basis</option>
-                      <option value="Budgetary Quote">Budgetary Quote</option>
-                      <option value="Previous Purchase">Previous Purchase</option>
-                      <option value="Market Survey">Market Survey</option>
-                      <option value="Others">Others</option>
-                    </select>
-                    {basisError && <p className="mt-1 text-xs font-medium text-rose-600">{basisError}</p>}
-                  </div>
-
-                  {basisOfEstimation && (basisFields[basisOfEstimation]?.length || 0) > 0 && (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
-                      {basisFields[basisOfEstimation]?.map((label) => {
-                        const key = `basis_${label.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
-                        const isEstimatedTotal = label.includes('Estimated Amount Including GST');
+                      {BASIS_OPTIONS.map((option) => {
+                        const checked = basisOfEstimation.includes(option);
                         return (
-                          <label key={key} className="block text-xs font-semibold text-slate-700">
-                            {label} <span className="text-rose-500">*</span>
+                          <label
+                            key={option}
+                            className={`flex items-center gap-2.5 px-3 py-2.5 rounded-lg border text-sm cursor-pointer transition-colors ${
+                              checked
+                                ? 'border-blue-600 bg-blue-50 text-blue-900 font-medium'
+                                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                            }`}
+                          >
                             <input
-                              type={label.toLowerCase().includes('amount') ? 'number' : 'text'}
-                              min="0"
-                              step="0.01"
-                              value={isEstimatedTotal ? estimatedAmount : (formDetails[key] || '')}
-                              onChange={(e) =>
-                                isEstimatedTotal
-                                  ? (setEstimatedAmount(e.target.value), setFormDetails({ ...formDetails, [key]: e.target.value }))
-                                  : setFormDetails({ ...formDetails, [key]: e.target.value })
-                              }
-                              className="mt-1 w-full border border-slate-300 rounded-lg py-2 px-3 text-sm bg-white"
-                              required
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => {
+                                const nextBases = checked
+                                  ? basisOfEstimation.filter((b) => b !== option)
+                                  : BASIS_OPTIONS.filter((opt) => opt === option || basisOfEstimation.includes(opt));
+                                setBasisOfEstimation(nextBases);
+                                setFormDetails((prev) => sanitizeFormDetails(prev, nextBases));
+                                if (nextBases.length > 0) setBasisError('');
+                              }}
+                              className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
                             />
+                            <span>{option}</span>
                           </label>
                         );
                       })}
                     </div>
-                  )}
+                    {basisError && <p className="mt-1 text-xs font-medium text-rose-600">{basisError}</p>}
+                  </div>
+
+                  {basisOfEstimation
+                    .filter((basis) => (basisFields[basis]?.length || 0) > 0)
+                    .map((basis) => (
+                      <div key={basis} className="pt-2 space-y-2 border-t border-slate-200/70">
+                        <p className="text-xs font-bold uppercase tracking-wide text-slate-600">{basis} Details</p>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                          {basisFields[basis]?.map((label) => {
+                            const key = `basis_${label.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
+                            const isEstimatedTotal = label.includes('Estimated Amount Including GST');
+                            return (
+                              <label key={`${basis}-${key}`} className="block text-xs font-semibold text-slate-700">
+                                {label} <span className="text-rose-500">*</span>
+                                <input
+                                  type={label.toLowerCase().includes('amount') ? 'number' : 'text'}
+                                  min="0"
+                                  step="0.01"
+                                  value={isEstimatedTotal ? estimatedAmount : (formDetails[key] || '')}
+                                  onChange={(e) =>
+                                    isEstimatedTotal
+                                      ? (setEstimatedAmount(e.target.value), setFormDetails({ ...formDetails, [key]: e.target.value }))
+                                      : setFormDetails({ ...formDetails, [key]: e.target.value })
+                                  }
+                                  className="mt-1 w-full border border-slate-300 rounded-lg py-2 px-3 text-sm bg-white"
+                                  required
+                                />
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
 
                   <div className="pt-2 border-t border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-4">
                     <div>

@@ -508,6 +508,26 @@ async def _get_aa_workflow_steps(db: AsyncSession, total_cost: float, mode_of_pr
     return steps
 
 
+_VALID_BASIS_OPTIONS = ("Budgetary Quote", "Previous Purchase", "Market Survey", "Others")
+
+
+def _normalize_basis_of_estimation(raw_basis) -> tuple[Optional[str], list[str]]:
+    """Parse single or comma-separated/list basis_of_estimation into canonical order."""
+    if raw_basis is None:
+        return None, []
+    if isinstance(raw_basis, (list, tuple)):
+        tokens = [str(item).strip() for item in raw_basis if str(item).strip()]
+    else:
+        tokens = [part.strip() for part in str(raw_basis).split(",") if part.strip()]
+    if not tokens:
+        return None, []
+    invalid = [t for t in tokens if t not in _VALID_BASIS_OPTIONS]
+    if invalid:
+        raise HTTPException(status_code=422, detail="Select a valid basis of estimation.")
+    ordered = [opt for opt in _VALID_BASIS_OPTIONS if opt in tokens]
+    return ", ".join(ordered), ordered
+
+
 @router.post("/draft")
 async def save_aa_draft(
     body: dict,
@@ -554,7 +574,7 @@ async def save_aa_draft(
         present_stock=body.get("present_stock"),
         prev_file_no=body.get("prev_file_no"),
         justification_procurement=body.get("justification_procurement"),
-        basis_of_estimation=body.get("basis_of_estimation"),
+        basis_of_estimation=_normalize_basis_of_estimation(body.get("basis_of_estimation"))[0],
         estimated_amount=body.get("estimated_amount"),
         bog_resolution_number=body.get("bog_resolution_number"),
         fc_resolution_number=body.get("fc_resolution_number"),
@@ -598,6 +618,8 @@ async def update_aa_draft(
                     setattr(aa, source, normalized)
                     aa.gst_amount = float(draft_gst_sum)
                     aa.total_cost = float(draft_basic_sum + draft_gst_sum)
+                elif field == "basis_of_estimation":
+                    setattr(aa, source, _normalize_basis_of_estimation(body[field])[0])
                 else:
                     setattr(aa, source, body[field])
     if body.get("items"):
@@ -747,11 +769,9 @@ async def create_aa(
             raise HTTPException(status_code=422, detail="Estimated amount must match the item grand total including GST.")
         if total_cost > 6_000_000 and (not str(body.get("bog_resolution_number") or "").strip() or not str(body.get("fc_resolution_number") or "").strip()):
             raise HTTPException(status_code=422, detail="BoG and FC resolution numbers are required above Rs. 60,00,000.")
-        if not body.get("basis_of_estimation"):
+        normalized_basis_str, selected_bases = _normalize_basis_of_estimation(body.get("basis_of_estimation"))
+        if not selected_bases:
             raise HTTPException(status_code=422, detail="Basis of estimation is required.")
-        basis_kind = body.get("basis_of_estimation")
-        if basis_kind not in ("Budgetary Quote", "Previous Purchase", "Market Survey", "Others"):
-            raise HTTPException(status_code=422, detail="Select a valid basis of estimation.")
         if not item_category or item_category.strip() not in ("Assets", "Consumables"):
             raise HTTPException(status_code=400, detail="Item Category (Assets/Consumables) is mandatory.")
         if not body.get("nature_of_item") or body.get("nature_of_item") not in ("Goods", "Services"):
@@ -764,27 +784,35 @@ async def create_aa(
             "Market Survey": ["market_survey_reference", "estimated_amount_including_gst"],
             "Others": ["specify_basis_of_estimation", "reference_details", "estimated_amount_including_gst"],
         }
-        missing_basis = [key for key in basis_required_fields[basis_kind] if not str(form_details.get(f"basis_{key}") or "").strip()]
+        missing_basis = [
+            key
+            for basis_kind in selected_bases
+            for key in basis_required_fields[basis_kind]
+            if not str(form_details.get(f"basis_{key}") or "").strip()
+        ]
         if missing_basis:
             raise HTTPException(status_code=422, detail="Complete all required Basis of Estimation details.")
-        estimate_field = {
+        estimate_field_map = {
             "Previous Purchase": "current_estimated_amount_including_gst",
             "Market Survey": "estimated_amount_including_gst",
             "Others": "estimated_amount_including_gst",
-        }.get(basis_kind)
-        if estimate_field:
-            try:
-                basis_estimate = Decimal(str(form_details.get(f"basis_{estimate_field}"))).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-            except (InvalidOperation, TypeError):
-                raise HTTPException(status_code=422, detail="Basis estimate must be a valid amount.")
-            if basis_estimate != estimated_amount:
-                raise HTTPException(status_code=422, detail="Basis of Estimation amount must match the item grand total including GST.")
+        }
+        for basis_kind in selected_bases:
+            estimate_field = estimate_field_map.get(basis_kind)
+            if estimate_field:
+                try:
+                    basis_estimate = Decimal(str(form_details.get(f"basis_{estimate_field}"))).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                except (InvalidOperation, TypeError):
+                    raise HTTPException(status_code=422, detail="Basis estimate must be a valid amount.")
+                if basis_estimate != estimated_amount:
+                    raise HTTPException(status_code=422, detail="Basis of Estimation amount must match the item grand total including GST.")
         if stock_availability == "Yes" and not (form_details.get("stock_entry_details") or "").strip():
             raise HTTPException(status_code=422, detail="Stock entry details are required when stock is available.")
         if not str(form_details.get("laboratory_office") or "").strip():
             raise HTTPException(status_code=422, detail="Laboratory or office name is required.")
     else:
         estimated_amount = None
+        normalized_basis_str = None
     if stock_availability == "No":
         present_stock = prev_file_no = justification_procurement = None
         if calculated_items is not None:
@@ -952,7 +980,7 @@ async def create_aa(
         aa.nature_of_item = body.get("nature_of_item") if calculated_items is not None else None
         aa.bog_resolution_number = body.get("bog_resolution_number") if calculated_items is not None and total_cost > 6_000_000 else None
         aa.fc_resolution_number = body.get("fc_resolution_number") if calculated_items is not None and total_cost > 6_000_000 else None
-        aa.basis_of_estimation = body.get("basis_of_estimation") if calculated_items is not None else None
+        aa.basis_of_estimation = normalized_basis_str if calculated_items is not None else None
         aa.estimated_amount = estimated_amount
     else:
         aa = AdministrativeApproval(
@@ -980,7 +1008,7 @@ async def create_aa(
         nature_of_item=(body.get("nature_of_item") if calculated_items is not None else None),
         bog_resolution_number=(body.get("bog_resolution_number") if calculated_items is not None and total_cost > 6_000_000 else None),
         fc_resolution_number=(body.get("fc_resolution_number") if calculated_items is not None and total_cost > 6_000_000 else None),
-        basis_of_estimation=(body.get("basis_of_estimation") if calculated_items is not None else None),
+        basis_of_estimation=(normalized_basis_str if calculated_items is not None else None),
         estimated_amount=estimated_amount,
         )
         db.add(aa)

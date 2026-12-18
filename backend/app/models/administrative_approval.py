@@ -52,7 +52,7 @@ class AdministrativeApproval(Base):
     nature_of_item: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
     bog_resolution_number: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     fc_resolution_number: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
-    basis_of_estimation: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    basis_of_estimation: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     estimated_amount: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     
     created_at: Mapped[datetime] = mapped_column(DateTime, default=func.now())
