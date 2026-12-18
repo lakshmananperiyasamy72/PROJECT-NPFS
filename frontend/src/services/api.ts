@@ -310,6 +310,8 @@ export const adminApi = {
   previewWorkflow: (data: object) => api.post('/admin/workflows/preview', data),
   publishAaWorkflow: (data: object) => api.post('/admin/aa-workflows/publish', data),
   publishPrWorkflow: (data: object) => api.post('/admin/workflows/publish', data),
+  snapshotDiff: () => api.get('/admin/workflows/snapshot-diff'),
+  importSnapshot: (data: { overwrite_existing?: boolean; target_indices?: number[] }) => api.post('/admin/workflows/snapshot-import', data),
 };
 
 // Administrative Approvals
