@@ -126,6 +126,11 @@ def run_smoke():
         ui_login(page, "admin@nitt.edu")
         navigate_spa(page, "/admin/settings")
         page.wait_for_selector("#filter-purchase-type", timeout=15000)
+        proc_select = page.locator("div:has(> label:text-is('Procurement Method')) select").first
+        gem_opt = proc_select.locator("option", has_text="GeM").first
+        gem_val = gem_opt.get_attribute("value")
+        if gem_val:
+            proc_select.select_option(gem_val)
         page.select_option("#filter-purchase-type", "others")
         capex_opt = page.locator('#filter-source-of-fund option', has_text="CAPEX").first
         capex_val = capex_opt.get_attribute("value")
@@ -141,7 +146,7 @@ def run_smoke():
         page.get_by_role("button", name="Run Preview").click()
 
         page.wait_for_selector("text=Published Preview", timeout=10000)
-        preview_box = page.locator("text=Published Preview").locator("..").locator("..").locator("..")
+        preview_box = page.locator("div.bg-slate-50", has_text="Published Preview").first
         preview_text = preview_box.inner_text()
         for expected in ("HOD", "Dean P&D", "Director"):
             assert expected in preview_text, f"Missing '{expected}' in preview: {preview_text}"
