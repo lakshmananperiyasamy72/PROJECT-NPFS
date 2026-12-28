@@ -108,7 +108,8 @@ def navigate_spa(page, path: str):
             page.wait_for_selector(f'a[href="{path}"]', timeout=15000)
         except Exception:
             page.screenshot(path=str(SCREENSHOT_DIR / "failure_aa_list.png"), full_page=True)
-            raise
+            txt = " | ".join(line.strip() for line in page.locator("body").inner_text().splitlines()[:12] if line.strip())
+            raise AssertionError(f"Missing {path} on {page.url}; body={txt[:350]}")
         page.locator(f'a[href="{path}"]').first.evaluate("el => el.click()")
         page.wait_for_load_state("networkidle")
         return
