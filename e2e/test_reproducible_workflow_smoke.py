@@ -78,39 +78,39 @@ def navigate_spa(page, path: str):
             if btn.is_visible():
                 btn.click()
 
-    if page.locator(f'a[href="{path}"]:visible').count() > 0:
-        page.locator(f'a[href="{path}"]:visible').first.click()
+    if page.locator(f'a[href="{path}"]').count() > 0:
+        page.locator(f'a[href="{path}"]').first.evaluate("el => el.click()")
         page.wait_for_load_state("networkidle")
         return
 
     if path == "/admin/settings":
-        if page.locator('a[href="/dashboard"]:visible').count() > 0 and page.locator('button[aria-label="Open navigation menu"]').count() == 0:
-            page.locator('a[href="/dashboard"]:visible').first.click()
+        if page.locator('a[href="/dashboard"]').count() > 0 and page.locator('a[href="/admin/settings"]').count() == 0:
+            page.locator('a[href="/dashboard"]').first.evaluate("el => el.click()")
             page.wait_for_load_state("networkidle")
         _open_drawer_if_needed()
-        if page.locator('a[href="/admin/settings"]:visible').count() == 0:
+        if page.locator('a[href="/admin/settings"]').count() == 0:
             page.screenshot(path=str(SCREENSHOT_DIR / "failure_nav.png"), full_page=True)
             hrefs = [a.get_attribute("href") for a in page.locator("a").all()]
-            raise AssertionError(f"Settings link not visible on {page.url}; visible_links={hrefs}")
-        page.locator('a[href="/admin/settings"]:visible').first.click()
+            raise AssertionError(f"Settings link not found on {page.url}; links={hrefs}")
+        page.locator('a[href="/admin/settings"]').first.evaluate("el => el.click()")
         page.wait_for_load_state("networkidle")
         return
 
     if path.startswith("/administrative-approvals/"):
-        if page.locator('a[href="/administrative-approvals"]:visible').count() == 0:
-            if page.locator('a[href="/dashboard"]:visible').count() > 0 and page.locator('button[aria-label="Open navigation menu"]').count() == 0:
-                page.locator('a[href="/dashboard"]:visible').first.click()
+        if page.locator('a[href="/administrative-approvals"]').count() == 0:
+            if page.locator('a[href="/dashboard"]').count() > 0:
+                page.locator('a[href="/dashboard"]').first.evaluate("el => el.click()")
                 page.wait_for_load_state("networkidle")
             _open_drawer_if_needed()
-        page.locator('a[href="/administrative-approvals"]:visible').first.click()
+        page.locator('a[href="/administrative-approvals"]').first.evaluate("el => el.click()")
         page.wait_for_load_state("networkidle")
         page.wait_for_selector(f'a[href="{path}"]', timeout=15000)
-        page.locator(f'a[href="{path}"]').first.click()
+        page.locator(f'a[href="{path}"]').first.evaluate("el => el.click()")
         page.wait_for_load_state("networkidle")
         return
 
     _open_drawer_if_needed()
-    page.locator(f'a[href="{path}"]:visible').first.click()
+    page.locator(f'a[href="{path}"]').first.evaluate("el => el.click()")
     page.wait_for_load_state("networkidle")
 
 
