@@ -114,6 +114,7 @@ async def export_aa_rule_to_snapshot(
                 "user_group": r.user_group,
                 "is_enabled": bool(r.is_enabled),
                 "skip_condition": r.skip_condition,
+                "action_config": r.action_config,
             }
             for r in rows
         ],
@@ -193,6 +194,7 @@ def _normalize_steps(steps: List[Dict[str, Any]]) -> List[Tuple]:
             s.get("user_group"),
             bool(s.get("is_enabled", True)),
             s.get("skip_condition") or None,
+            json.dumps(s.get("action_config") or {}, sort_keys=True),
         )
         for idx, s in enumerate(sorted(steps, key=lambda x: int(x.get("step_order") or 0)))
     ]
@@ -234,6 +236,7 @@ async def compute_snapshot_diff(db, snapshot_path: Path = DEFAULT_SNAPSHOT_PATH)
                 "user_group": r.user_group,
                 "is_enabled": bool(r.is_enabled),
                 "skip_condition": r.skip_condition,
+                "action_config": r.action_config,
             }
             for r in local_rows
         ]
@@ -315,6 +318,7 @@ async def import_published_snapshots(
                 "user_group": r.user_group,
                 "is_enabled": bool(r.is_enabled),
                 "skip_condition": r.skip_condition,
+                "action_config": r.action_config,
             }
             for r in existing_rows
         ])
@@ -362,6 +366,7 @@ async def import_published_snapshots(
                 user_group=s.get("user_group") or (role_obj.name if role_obj else "Role"),
                 is_enabled=bool(s.get("is_enabled", True)),
                 skip_condition=s.get("skip_condition"),
+                action_config=s.get("action_config"),
             )
             db.add(row)
             await db.flush()

@@ -556,10 +556,13 @@ async def seed():
             "notifications",
             "asset_logs", "asset_movements", "assets", "payments", "discrepancies",
             "stores_asset_logs", "dept_asset_logs", "delivery_items", "deliveries",
-            "bill_passings", "tender_cancellations", "po_cancellations", "pr_referrals",
+            "bill_passings", "tender_cancellations", "po_cancellations", "purchase_orders", "pr_referrals",
+            "post_tender_form_events", "post_tender_forms",
+            "supporting_approval_referrals", "supporting_approval_history", "supporting_approvals",
             "purchase_request_assignments", "purchase_request_history", "purchase_request_flows",
             "technical_evaluations", "financial_evaluations", "commercial_evaluations",
             "documents", "purchase_request_items", "purchase_requests",
+            "administrative_approval_opinions", "administrative_approval_nominees",
             "administrative_approval_history", "administrative_approvals",
             "budget_reallocations", "budget_master"
         ]
@@ -1261,10 +1264,13 @@ async def seed():
                 "notifications",
                 "asset_logs", "asset_movements", "assets", "payments", "discrepancies",
                 "stores_asset_logs", "dept_asset_logs", "delivery_items", "deliveries",
-                "bill_passings", "tender_cancellations", "po_cancellations", "pr_referrals",
+                "bill_passings", "tender_cancellations", "po_cancellations", "purchase_orders", "pr_referrals",
+                "post_tender_form_events", "post_tender_forms",
+                "supporting_approval_referrals", "supporting_approval_history", "supporting_approvals",
                 "purchase_request_assignments", "purchase_request_history", "purchase_request_flows",
                 "technical_evaluations", "financial_evaluations", "commercial_evaluations",
                 "documents", "purchase_request_items", "purchase_requests",
+                "administrative_approval_opinions", "administrative_approval_nominees",
                 "administrative_approval_history", "administrative_approvals",
                 "budget_reallocations", "budget_master"
             ]

@@ -892,6 +892,7 @@ export const SettingsPage: React.FC = () => {
                               user_group: s.user_group,
                               is_enabled: s.is_enabled !== false,
                               skip_condition: s.skip_condition || null,
+                              action_config: s.action_config || null,
                             })),
                           });
                           setAaDraftSteps(null);
@@ -941,6 +942,7 @@ export const SettingsPage: React.FC = () => {
                               user_group: s.user_group,
                               is_enabled: s.is_enabled !== false,
                               skip_condition: s.skip_condition || null,
+                              action_config: s.action_config || null,
                             })),
                         });
                         await queryClient.invalidateQueries({ queryKey: queryKeys.admin.aaWorkflows });
@@ -1072,6 +1074,131 @@ export const SettingsPage: React.FC = () => {
                             className="w-full text-xs bg-white border border-slate-200 rounded px-2 py-0.5 focus:outline-none focus:border-[#1a3a6b] font-mono text-slate-700"
                           />
                         </div>
+                        <details className="mt-2 text-[11px] text-slate-600">
+                          <summary className="cursor-pointer font-semibold text-[#1a3a6b] hover:underline">
+                            Action Permissions &amp; Policies (Seek Opinion / Return / Resubmit)
+                          </summary>
+                          <div className="mt-2 p-2.5 bg-white border border-slate-200 rounded-lg grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                            <label className="flex items-center gap-1.5">
+                              <input
+                                type="checkbox"
+                                checked={wf.action_config?.seek_opinion_enabled !== false}
+                                onChange={(e) =>
+                                  updateAaWfMutation.mutate({
+                                    id: wf.id,
+                                    data: { action_config: { ...(wf.action_config || {}), seek_opinion_enabled: e.target.checked } },
+                                  })
+                                }
+                              />
+                              Enable Seek Opinion
+                            </label>
+                            <label className="flex items-center gap-1.5">
+                              <input
+                                type="checkbox"
+                                checked={wf.action_config?.allow_previous_members !== false}
+                                onChange={(e) =>
+                                  updateAaWfMutation.mutate({
+                                    id: wf.id,
+                                    data: { action_config: { ...(wf.action_config || {}), allow_previous_members: e.target.checked } },
+                                  })
+                                }
+                              />
+                              Allow Previous Members
+                            </label>
+                            <label className="flex items-center gap-1.5">
+                              <input
+                                type="checkbox"
+                                checked={wf.action_config?.allow_other_faculty !== false}
+                                onChange={(e) =>
+                                  updateAaWfMutation.mutate({
+                                    id: wf.id,
+                                    data: { action_config: { ...(wf.action_config || {}), allow_other_faculty: e.target.checked } },
+                                  })
+                                }
+                              />
+                              Allow Other Faculty
+                            </label>
+                            <label className="flex items-center gap-1.5">
+                              <input
+                                type="checkbox"
+                                checked={wf.action_config?.return_enabled !== false}
+                                onChange={(e) =>
+                                  updateAaWfMutation.mutate({
+                                    id: wf.id,
+                                    data: { action_config: { ...(wf.action_config || {}), return_enabled: e.target.checked } },
+                                  })
+                                }
+                              />
+                              Enable Return
+                            </label>
+                            <select
+                              value={wf.action_config?.opinion_response_policy || 'optional'}
+                              onChange={(e) =>
+                                updateAaWfMutation.mutate({
+                                  id: wf.id,
+                                  data: { action_config: { ...(wf.action_config || {}), opinion_response_policy: e.target.value } },
+                                })
+                              }
+                              className="border border-slate-200 rounded px-1.5 py-0.5 bg-white text-[11px]"
+                            >
+                              <option value="optional">Opinion: Optional</option>
+                              <option value="all_required">Opinion: All Required</option>
+                              <option value="min_required">Opinion: Min Required</option>
+                            </select>
+                            <select
+                              value={wf.action_config?.return_scope || 'any_previous'}
+                              onChange={(e) =>
+                                updateAaWfMutation.mutate({
+                                  id: wf.id,
+                                  data: { action_config: { ...(wf.action_config || {}), return_scope: e.target.value } },
+                                })
+                              }
+                              className="border border-slate-200 rounded px-1.5 py-0.5 bg-white text-[11px]"
+                            >
+                              <option value="any_previous">Return: Any Previous Member</option>
+                              <option value="immediate_previous">Return: Immediate Previous</option>
+                            </select>
+                            <select
+                              value={wf.action_config?.resubmission_policy || 'reapprove_workflow'}
+                              onChange={(e) =>
+                                updateAaWfMutation.mutate({
+                                  id: wf.id,
+                                  data: { action_config: { ...(wf.action_config || {}), resubmission_policy: e.target.value } },
+                                })
+                              }
+                              className="border border-slate-200 rounded px-1.5 py-0.5 bg-white text-[11px]"
+                            >
+                              <option value="reapprove_workflow">Resubmit: Full Workflow</option>
+                              <option value="direct_to_returner">Resubmit: Direct to Returner</option>
+                            </select>
+                            <select
+                              value={wf.action_config?.opinion_recipient_mode || 'multiple'}
+                              onChange={(e) =>
+                                updateAaWfMutation.mutate({
+                                  id: wf.id,
+                                  data: { action_config: { ...(wf.action_config || {}), opinion_recipient_mode: e.target.value } },
+                                })
+                              }
+                              className="border border-slate-200 rounded px-1.5 py-0.5 bg-white text-[11px]"
+                            >
+                              <option value="multiple">Recipients: Multiple</option>
+                              <option value="single">Recipients: Single</option>
+                            </select>
+                            <label className="flex items-center gap-1.5">
+                              <input
+                                type="checkbox"
+                                checked={wf.action_config?.material_change_reapproval !== false}
+                                onChange={(e) =>
+                                  updateAaWfMutation.mutate({
+                                    id: wf.id,
+                                    data: { action_config: { ...(wf.action_config || {}), material_change_reapproval: e.target.checked } },
+                                  })
+                                }
+                              />
+                              Reapprove on Material Change
+                            </label>
+                          </div>
+                        </details>
                       </div>
                     </div>
 
@@ -1480,8 +1607,14 @@ export const SettingsPage: React.FC = () => {
                       </span>
                       <span className="font-semibold text-slate-700">
                         {previewResult.matched_scope?.module?.toUpperCase()} · {previewResult.matched_scope?.procurement_name || 'Proc'} · ₹{Number(previewResult.matched_scope?.amount || 0).toLocaleString('en-IN')} · v{previewResult.matched_scope?.version ?? 1}
-                        {previewResult.matched_scope?.rule_ids?.length > 0 && ` (Rule IDs: ${previewResult.matched_scope.rule_ids.join(', ')})`}
+                        {previewResult.matched_scope?.rule_id && ` · Rule: ${previewResult.matched_scope.rule_id}`}
+                        {previewResult.matched_scope?.rule_ids?.length > 0 && ` (IDs: ${previewResult.matched_scope.rule_ids.join(', ')})`}
                       </span>
+                      {previewResult.matched_scope?.apex_role && (
+                        <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 font-bold text-[10px] uppercase">
+                          Apex: {previewResult.matched_scope.apex_role}
+                        </span>
+                      )}
                     </div>
                     <span className={`px-2 py-0.5 rounded-full font-bold ${previewResult.valid ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-800'}`}>
                       {previewResult.valid ? 'Valid & Resolvable' : 'Warnings Found'}
@@ -1494,10 +1627,24 @@ export const SettingsPage: React.FC = () => {
                   )}
                   <div className="space-y-1.5">
                     {(previewResult.steps || []).map((s: any, i: number) => (
-                      <div key={i} className="flex items-center justify-between bg-white border border-slate-200 rounded px-3 py-2">
-                        <div>
-                          <span className="font-bold text-[#1a3a6b] mr-2">{s.phase_name} #{s.step_order}</span>
+                      <div key={i} className="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-200 rounded px-3 py-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-bold text-[#1a3a6b]">{s.phase_name} #{s.step_order}</span>
                           <span className="font-semibold text-slate-800">{s.user_group}</span>
+                          {s.is_apex ? (
+                            <span className="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 text-[10px] font-bold uppercase">
+                              Apex Authority
+                            </span>
+                          ) : Array.isArray(s.available_actions) && s.available_actions.length > 0 ? (
+                            <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-semibold">
+                              Intermediate
+                            </span>
+                          ) : null}
+                          {Array.isArray(s.available_actions) && s.available_actions.length > 0 && (
+                            <span className="text-[10px] text-slate-500">
+                              [{s.available_actions.join(', ')}]
+                            </span>
+                          )}
                         </div>
                         <div className="text-slate-600">
                           {s.assignees?.length > 0

@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 import math
+import uuid
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from fastapi import APIRouter, Depends, HTTPException, Query, File, UploadFile
 from fastapi.responses import HTMLResponse, StreamingResponse, FileResponse
@@ -13,11 +14,18 @@ from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.models.user import User, RoleManager, Department
 from app.models.budget import BudgetMaster, FinancialYear
-from app.models.administrative_approval import AdministrativeApproval, AdministrativeApprovalHistory, AdministrativeApprovalNominee
+from app.models.administrative_approval import (
+    AdministrativeApproval,
+    AdministrativeApprovalHistory,
+    AdministrativeApprovalNominee,
+    AdministrativeApprovalOpinion,
+)
 from app.services.authority_assignment import resolve_authority_user, assigned_user_may_act, _role_matches
 from app.services.workflow_engine import (
     ResolvedWorkflowStep,
     WorkflowConfigurationError,
+    annotate_aa_steps_apex_and_actions,
+    normalize_action_config,
     resolve_aa_workflow_from_db,
     resolve_step_assigned_user,
 )
@@ -138,8 +146,12 @@ def _can_user_act_on_aa(user: User, aa: AdministrativeApproval) -> bool:
         return False
     if aa.status in ("Administrative Approval Granted", "Rejected", "Draft"):
         return False
-    if aa.status == "Returned to PI" and (aa.pending_with or "").upper() == "PI":
+    if aa.status in ("Returned to PI", "Returned for Correction") and (
+        (aa.pending_with or "").upper() == "PI" or aa.returned_to_user_id == aa.pi_id
+    ):
         return aa.pi_id == user.id
+    if aa.status == "Returned for Correction" and aa.returned_to_user_id:
+        return aa.returned_to_user_id == user.id
     if not aa.pending_with:
         return False
     if aa.pending_with.startswith("Nominee "):
@@ -156,8 +168,142 @@ def _can_user_act_on_aa(user: User, aa: AdministrativeApproval) -> bool:
     return assigned_user_may_act(user, aa.assigned_authority_id, aa.pending_with, dept_id)
 
 
+def _opinion_to_dict(op: AdministrativeApprovalOpinion) -> dict:
+    rec = op.recipient
+    req_by = op.requested_by
+    return {
+        "id": op.id,
+        "aa_id": op.aa_id,
+        "request_batch_id": op.request_batch_id,
+        "requested_by_user_id": op.requested_by_user_id,
+        "requested_by_name": req_by.name if req_by else None,
+        "requested_at_step_order": op.requested_at_step_order,
+        "requested_at_role": op.requested_at_role,
+        "recipient_user_id": op.recipient_user_id,
+        "recipient_name": rec.name if rec else None,
+        "recipient_role": rec.role.name if (rec and rec.role) else None,
+        "recipient_designation": rec.designation if rec else None,
+        "recipient_department": rec.department.name if (rec and rec.department) else None,
+        "recipient_email": rec.email if rec else None,
+        "recipient_source": op.recipient_source,
+        "subject": op.subject,
+        "request_remarks": op.request_remarks,
+        "request_attachments": op.request_attachments or [],
+        "response_policy": op.response_policy,
+        "min_required_responses": op.min_required_responses,
+        "status": op.status,
+        "response_remarks": op.response_remarks,
+        "response_attachments": op.response_attachments or [],
+        "responded_at": op.responded_at.isoformat() + "Z" if op.responded_at else None,
+        "created_at": op.created_at.isoformat() + "Z" if op.created_at else None,
+    }
+
+
+def _compute_opinion_blocking_state(
+    opinions: list[AdministrativeApprovalOpinion],
+) -> tuple[bool, list[dict], Optional[str]]:
+    if not opinions:
+        return False, [], None
+    batches: dict[str, list[AdministrativeApprovalOpinion]] = {}
+    for op in opinions:
+        if op.status == "cancelled":
+            continue
+        batches.setdefault(op.request_batch_id, []).append(op)
+
+    pending_out = [_opinion_to_dict(op) for op in opinions if op.status == "pending"]
+    blocking_reasons: list[str] = []
+    for batch_id, items in batches.items():
+        pending_items = [x for x in items if x.status == "pending"]
+        if not pending_items:
+            continue
+        policy = (items[0].response_policy or "optional").lower()
+        if policy == "all_required":
+            blocking_reasons.append(f"{len(pending_items)} mandatory opinion response(s) pending.")
+        elif policy == "min_required":
+            min_req = max(1, int(items[0].min_required_responses or 1))
+            submitted_cnt = sum(1 for x in items if x.status == "submitted")
+            if submitted_cnt < min_req:
+                blocking_reasons.append(
+                    f"At least {min_req} opinion response(s) required ({submitted_cnt} received)."
+                )
+    return bool(blocking_reasons), pending_out, (blocking_reasons[0] if blocking_reasons else None)
+
+
+def _compute_eligible_return_members(
+    aa: AdministrativeApproval,
+    steps: list[ResolvedWorkflowStep],
+    current_step_idx: int,
+    acting_user_id: int,
+    action_cfg: Optional[dict] = None,
+) -> list[dict]:
+    cfg = normalize_action_config(action_cfg)
+    if not cfg.get("return_enabled", True):
+        return []
+
+    eligible: list[dict] = []
+    seen_ids: set[int] = set()
+
+    pi = getattr(aa, "pi", None)
+    if pi and pi.is_active and pi.id != acting_user_id:
+        eligible.append({
+            "user_id": pi.id,
+            "name": pi.name,
+            "role": "PI",
+            "designation": pi.designation or "Principal Investigator",
+            "department": pi.department.name if pi.department else "-",
+            "email": pi.email,
+            "completed_stage": "Submitted / Initiator",
+            "step_order": 0,
+        })
+        seen_ids.add(pi.id)
+
+    sorted_hist = sorted(aa.history or [], key=lambda x: x.acted_at or datetime.min)
+    last_reset = -1
+    for i_h, h_item in enumerate(sorted_hist):
+        if h_item.status == "Submitted" and (h_item.approver_role or "").lower() == "pi":
+            last_reset = i_h
+    cycle_hist = sorted_hist[last_reset + 1 :]
+
+    limit_idx = current_step_idx if current_step_idx >= 0 else len(steps)
+    for idx, step in enumerate(steps[:limit_idx]):
+        if not step.is_enabled or step.is_skipped:
+            continue
+        step_label = step.display_label() if hasattr(step, "display_label") else (step.user_group or f"Step {step.step_order}")
+        matched_h = next(
+            (
+                h for h in reversed(cycle_hist)
+                if h.status in ("Approved", "Recommended & Forwarded")
+                and _step_matches_role(step, h.approver_role)
+            ),
+            None,
+        )
+        if not matched_h:
+            continue
+        u = getattr(matched_h, "approver", None)
+        uid = u.id if u else getattr(step, "assigned_authority_id", None)
+        if not uid or uid == acting_user_id or uid in seen_ids:
+            continue
+        if u and not u.is_active:
+            continue
+        eligible.append({
+            "user_id": uid,
+            "name": u.name if u else (step.assigned_authority_name or step_label),
+            "role": step_label,
+            "designation": (u.designation if u else None) or step_label,
+            "department": u.department.name if (u and u.department) else "-",
+            "email": u.email if u else None,
+            "completed_stage": step_label,
+            "step_order": step.step_order,
+        })
+        seen_ids.add(uid)
+
+    if cfg.get("return_scope") == "immediate_previous" and eligible:
+        return [eligible[-1]]
+    return eligible
+
+
 async def resolve_aa_pending_step(db: AsyncSession, aa: AdministrativeApproval, steps: list, aa_history: list) -> Optional[dict]:
-    # Trace history to find approved indices
+    # Trace history to find approved/recommended indices
     sorted_history = sorted(aa_history, key=lambda x: x.acted_at)
     approved_indices = set()
     for i, h in enumerate(sorted_history):
@@ -165,7 +311,7 @@ async def resolve_aa_pending_step(db: AsyncSession, aa: AdministrativeApproval, 
         role = (h.approver_role or "").lower()
         if status == "Submitted":
             approved_indices = set()
-        elif status == "Approved":
+        elif status in ("Approved", "Recommended & Forwarded"):
             found_idx = -1
             for idx, step in enumerate(steps):
                 if idx not in approved_indices and _step_matches_role(step, role):
@@ -173,10 +319,10 @@ async def resolve_aa_pending_step(db: AsyncSession, aa: AdministrativeApproval, 
                     break
             if found_idx != -1:
                 approved_indices.add(found_idx)
-        elif status in ("Returned", "Returned to PI", "Send Back"):
+        elif status in ("Returned", "Returned to PI", "Returned for Correction", "Send Back"):
             target_role = None
             for prev_h in reversed(sorted_history[:i]):
-                if prev_h.status in ("Approved", "Submitted") and (prev_h.approver_role or "").lower() != role:
+                if prev_h.status in ("Approved", "Recommended & Forwarded", "Submitted") and (prev_h.approver_role or "").lower() != role:
                     target_role = (prev_h.approver_role or "").lower()
                     break
             if target_role and target_role != "pi":
@@ -982,6 +1128,8 @@ async def create_aa(
         aa.fc_resolution_number = body.get("fc_resolution_number") if calculated_items is not None and total_cost > 6_000_000 else None
         aa.basis_of_estimation = normalized_basis_str if calculated_items is not None else None
         aa.estimated_amount = estimated_amount
+        aa.workflow_rule_id = wf_meta.get("rule_id") or wf_meta.get("winning_scope")
+        aa.workflow_version = int(wf_meta.get("version") or 1)
     else:
         aa = AdministrativeApproval(
         budget_file_id=budget_file.id,
@@ -1010,6 +1158,8 @@ async def create_aa(
         fc_resolution_number=(body.get("fc_resolution_number") if calculated_items is not None and total_cost > 6_000_000 else None),
         basis_of_estimation=(normalized_basis_str if calculated_items is not None else None),
         estimated_amount=estimated_amount,
+        workflow_rule_id=wf_meta.get("rule_id") or wf_meta.get("winning_scope"),
+        workflow_version=int(wf_meta.get("version") or 1),
         )
         db.add(aa)
     await db.flush()
@@ -1119,7 +1269,14 @@ async def list_aas(
         .options(
             selectinload(AdministrativeApproval.pi).selectinload(User.department),
             selectinload(AdministrativeApproval.budget_file).selectinload(BudgetMaster.financial_year),
-            selectinload(AdministrativeApproval.nominees).selectinload(AdministrativeApprovalNominee.nominee)
+            selectinload(AdministrativeApproval.nominees).selectinload(AdministrativeApprovalNominee.nominee),
+            selectinload(AdministrativeApproval.assigned_authority),
+            selectinload(AdministrativeApproval.returned_by_user),
+            selectinload(AdministrativeApproval.returned_to_user),
+            selectinload(AdministrativeApproval.opinions).selectinload(AdministrativeApprovalOpinion.recipient).selectinload(User.role),
+            selectinload(AdministrativeApproval.opinions).selectinload(AdministrativeApprovalOpinion.recipient).selectinload(User.department),
+            selectinload(AdministrativeApproval.opinions).selectinload(AdministrativeApprovalOpinion.requested_by),
+            selectinload(AdministrativeApproval.history),
         )
     )
 
@@ -1132,10 +1289,18 @@ async def list_aas(
                 AdministrativeApprovalNominee.nominee_id == user.id
             )
         )
+        op_exists = exists().where(
+            and_(
+                AdministrativeApprovalOpinion.aa_id == AdministrativeApproval.id,
+                AdministrativeApprovalOpinion.recipient_user_id == user.id,
+            )
+        )
         query = query.where(
             or_(
                 AdministrativeApproval.pi_id == user.id,
-                nom_exists
+                AdministrativeApproval.returned_to_user_id == user.id,
+                nom_exists,
+                op_exists,
             )
         )
     elif group_key == "hod":
@@ -1146,11 +1311,19 @@ async def list_aas(
                 AdministrativeApprovalNominee.nominee_id == user.id
             )
         )
+        op_exists = exists().where(
+            and_(
+                AdministrativeApprovalOpinion.aa_id == AdministrativeApproval.id,
+                AdministrativeApprovalOpinion.recipient_user_id == user.id,
+            )
+        )
         query = query.where(
             or_(
                 BudgetMaster.department_id == user.department_id,
                 and_(BudgetMaster.department_id.is_(None), User.department_id == user.department_id),
-                nom_exists
+                AdministrativeApproval.returned_to_user_id == user.id,
+                nom_exists,
+                op_exists,
             )
         )
     # ADPD and Director see all
@@ -1197,6 +1370,26 @@ async def list_aas(
     
     serialized = []
     for aa in aas:
+      op_req, pending_ops, _ = _compute_opinion_blocking_state(list(aa.opinions or []))
+      my_pending_op = next((o for o in (aa.opinions or []) if o.recipient_user_id == user.id and o.status == "pending"), None)
+      my_submitted_op = next((o for o in (aa.opinions or []) if o.recipient_user_id == user.id and o.status == "submitted"), None)
+      can_act_val = _can_user_act_on_aa(user, aa)
+      fd = aa.form_details or {}
+      snap_steps = [ResolvedWorkflowStep.from_snapshot_dict(s) for s in fd.get("_workflow_snapshot", [])] if isinstance(fd.get("_workflow_snapshot"), list) else []
+      if snap_steps:
+          annotate_aa_steps_apex_and_actions(snap_steps)
+      cur_step_snap = next((s for s in snap_steps if (s.display_label() or "").lower() == (aa.pending_with or "").lower() or (s.user_group or "").lower() == (aa.pending_with or "").lower()), None)
+      is_apex_val = bool(cur_step_snap.is_apex) if cur_step_snap and aa.status not in ("Draft", "Administrative Approval Granted", "Rejected") else False
+      avail_actions: list[str] = []
+      if aa.status == "Draft" and aa.pi_id == user.id:
+          avail_actions = ["submit"]
+      elif aa.status in ("Returned to PI", "Returned for Correction") and ((aa.pending_with or "").upper() == "PI" or aa.returned_to_user_id == aa.pi_id):
+          avail_actions = ["resubmit"] if aa.pi_id == user.id else []
+      elif can_act_val and cur_step_snap:
+          avail_actions = list(cur_step_snap.available_actions or [])
+      if my_pending_op and "submit_opinion" not in avail_actions:
+          avail_actions.append("submit_opinion")
+      wf_meta = fd.get("_workflow_meta") or {}
       serialized.append({
           'id': aa.id,
           'aa_number': aa.aa_number or '-',
@@ -1220,7 +1413,19 @@ async def list_aas(
           'status': aa.status,
           'pending_with': _resolve_pending_with(aa),
           'assigned_authority_id': aa.assigned_authority_id,
-          'can_act': _can_user_act_on_aa(user, aa),
+          'assigned_user': aa.assigned_authority.name if aa.assigned_authority else None,
+          'workflow_rule_id': aa.workflow_rule_id or wf_meta.get("rule_id") or wf_meta.get("winning_scope"),
+          'workflow_version': aa.workflow_version or wf_meta.get("version") or 1,
+          'is_apex': is_apex_val,
+          'can_act': can_act_val,
+          'available_actions': avail_actions,
+          'pending_opinions': pending_ops,
+          'opinion_response_required': op_req,
+          'my_pending_opinion_id': my_pending_op.id if my_pending_op else None,
+          'my_submitted_opinion': bool(my_submitted_op),
+          'returned_by_name': aa.returned_by_user.name if aa.returned_by_user else None,
+          'returned_to_name': aa.returned_to_user.name if aa.returned_to_user else None,
+          'return_reason': aa.return_reason,
           'submitted_date': (
               aa.created_at.isoformat() + 'Z' if aa.created_at else None
           ),
@@ -1287,6 +1492,12 @@ async def get_aa_detail(
             selectinload(AdministrativeApproval.budget_file).selectinload(BudgetMaster.director_faculty),
             selectinload(AdministrativeApproval.history).selectinload(AdministrativeApprovalHistory.approver).selectinload(User.department),
             selectinload(AdministrativeApproval.nominees).selectinload(AdministrativeApprovalNominee.nominee).selectinload(User.department),
+            selectinload(AdministrativeApproval.assigned_authority),
+            selectinload(AdministrativeApproval.returned_by_user),
+            selectinload(AdministrativeApproval.returned_to_user),
+            selectinload(AdministrativeApproval.opinions).selectinload(AdministrativeApprovalOpinion.recipient).selectinload(User.role),
+            selectinload(AdministrativeApproval.opinions).selectinload(AdministrativeApprovalOpinion.recipient).selectinload(User.department),
+            selectinload(AdministrativeApproval.opinions).selectinload(AdministrativeApprovalOpinion.requested_by),
         )
         .where(AdministrativeApproval.id == aa_id)
     )
@@ -1307,21 +1518,18 @@ async def get_aa_detail(
     await db.refresh(user, ["role"])
     group_key = user.role.group_key if user.role else None
     
-    # Allow active nominees to view the detail page
-    is_active_nominee = False
-    for nom in aa.nominees:
-        if nom.nominee_id == user.id:
-            is_active_nominee = True
-            break
+    # Allow active nominees or opinion recipients to view the detail page (read-only for opinion)
+    is_active_nominee = any(nom.nominee_id == user.id for nom in aa.nominees)
+    is_opinion_recipient = any(op.recipient_user_id == user.id for op in (aa.opinions or []))
 
     aa_dept_id = (
         aa.budget_file.department_id
         if aa.budget_file and aa.budget_file.department_id
         else (aa.pi.department_id if aa.pi else None)
     )
-    if group_key == "faculty" and aa.pi_id != user.id and not is_active_nominee:
+    if group_key == "faculty" and aa.pi_id != user.id and not is_active_nominee and not is_opinion_recipient:
         raise HTTPException(status_code=403, detail="Access denied.")
-    elif group_key == "hod" and aa_dept_id != user.department_id:
+    elif group_key == "hod" and aa_dept_id != user.department_id and not is_opinion_recipient:
         raise HTTPException(status_code=403, detail="Access denied.")
         
     history_trail = []
@@ -1371,14 +1579,15 @@ async def get_aa_detail(
                 aa_obj=aa,
             )
         active_only = [s for s in raw_steps if not s.is_skipped]
+        annotate_aa_steps_apex_and_actions(raw_steps)
         pending_step_data = await resolve_aa_pending_step(db, aa, active_only, list(aa.history or []))
         pending_idx = pending_step_data["idx"] if pending_step_data else None
         sorted_hist = sorted(aa.history or [], key=lambda x: x.acted_at or datetime.min)
         last_reset = -1
         for i_h, h_item in enumerate(sorted_hist):
-            if h_item.status in ("Submitted", "Returned", "Returned to PI", "Send Back") and (h_item.approver_role or "").lower() == "pi":
+            if h_item.status in ("Submitted", "Returned", "Returned to PI", "Returned for Correction", "Send Back") and (h_item.approver_role or "").lower() == "pi":
                 last_reset = i_h
-        valid_approvals = [h_item for h_item in sorted_hist[last_reset + 1 :] if h_item.status == "Approved"]
+        valid_approvals = [h_item for h_item in sorted_hist[last_reset + 1 :] if h_item.status in ("Approved", "Recommended & Forwarded")]
         used_hist_ids = set()
         active_pos = 0
         for s in raw_steps:
@@ -1390,6 +1599,8 @@ async def get_aa_detail(
                     "role_value": s.role_value,
                     "assigned_authority_id": s.assigned_authority_id,
                     "assigned_authority_name": s.assigned_authority_name,
+                    "is_apex": False,
+                    "available_actions": [],
                     "status": "Skipped",
                     "acted_by": None,
                     "acted_at": None,
@@ -1401,12 +1612,12 @@ async def get_aa_detail(
             )
             if matched_h:
                 used_hist_ids.add(matched_h.id)
-                st_label = "Approved"
+                st_label = matched_h.status or "Approved"
             elif aa.status == "Administrative Approval Granted":
                 st_label = "Approved"
             elif aa.status == "Rejected":
                 st_label = "Rejected" if pending_idx == active_pos else "Upcoming"
-            elif pending_idx == active_pos and aa.status != "Returned to PI":
+            elif pending_idx == active_pos and aa.status not in ("Returned to PI", "Returned for Correction"):
                 st_label = "Pending"
             else:
                 st_label = "Upcoming"
@@ -1417,6 +1628,8 @@ async def get_aa_detail(
                 "role_value": s.role_value,
                 "assigned_authority_id": s.assigned_authority_id,
                 "assigned_authority_name": s.assigned_authority_name,
+                "is_apex": bool(getattr(s, "is_apex", False)),
+                "available_actions": list(getattr(s, "available_actions", []) or []),
                 "status": st_label,
                 "acted_by": matched_h.approver.name if matched_h and matched_h.approver else None,
                 "acted_at": matched_h.acted_at.isoformat() + "Z" if matched_h and matched_h.acted_at else None,
@@ -1424,6 +1637,55 @@ async def get_aa_detail(
             active_pos += 1
     except Exception:
         workflow_steps_out = []
+        raw_steps = []
+        pending_step_data = None
+
+    can_act_val = _can_user_act_on_aa(user, aa)
+    op_req, pending_ops, op_block_reason = _compute_opinion_blocking_state(list(aa.opinions or []))
+    all_opinions_out = [_opinion_to_dict(op) for op in sorted(aa.opinions or [], key=lambda x: x.created_at or datetime.min, reverse=True)]
+    my_pending_op = next((o for o in (aa.opinions or []) if o.recipient_user_id == user.id and o.status == "pending"), None)
+
+    cur_step_obj = None
+    cur_step_idx = -1
+    if raw_steps:
+        for idx_s, s_obj in enumerate(raw_steps):
+            if not s_obj.is_skipped and (
+                (s_obj.display_label() or "").lower() == (aa.pending_with or "").lower()
+                or (s_obj.user_group or "").lower() == (aa.pending_with or "").lower()
+            ):
+                cur_step_obj = s_obj
+                cur_step_idx = idx_s
+                break
+        if cur_step_obj is None and pending_step_data:
+            cur_step_obj = pending_step_data.get("step")
+            cur_step_idx = next((i for i, s_obj in enumerate(raw_steps) if s_obj is cur_step_obj), -1)
+
+    is_apex_val = bool(cur_step_obj and cur_step_obj.is_apex) if aa.status not in ("Draft", "Administrative Approval Granted", "Rejected", "Returned to PI") else False
+    if aa.status == "Returned for Correction" and ((aa.pending_with or "").upper() == "PI" or aa.returned_to_user_id == aa.pi_id):
+        is_apex_val = False
+
+    available_actions: list[str] = []
+    if aa.status == "Draft" and aa.pi_id == user.id:
+        available_actions = ["submit"]
+    elif aa.status in ("Returned to PI", "Returned for Correction") and ((aa.pending_with or "").upper() == "PI" or aa.returned_to_user_id == aa.pi_id):
+        available_actions = ["resubmit"] if aa.pi_id == user.id else []
+    elif can_act_val and cur_step_obj:
+        available_actions = list(cur_step_obj.available_actions or [])
+    if my_pending_op and "submit_opinion" not in available_actions:
+        available_actions.append("submit_opinion")
+
+    eligible_return_members = (
+        _compute_eligible_return_members(
+            aa,
+            raw_steps,
+            cur_step_idx,
+            user.id,
+            cur_step_obj.action_config if cur_step_obj else None,
+        )
+        if "return" in available_actions
+        else []
+    )
+    wf_meta = (aa.form_details or {}).get("_workflow_meta") or {}
 
     dir_nom_meta = (aa.form_details or {}).get("_director_nomination")
     if not dir_nom_meta:
@@ -1453,8 +1715,32 @@ async def get_aa_detail(
         "justification": aa.justification,
         "status": aa.status,
         "pending_with": _resolve_pending_with(aa),
+        "current_step": {
+            "step_order": cur_step_obj.step_order if cur_step_obj else None,
+            "label": cur_step_obj.display_label() if cur_step_obj else aa.pending_with,
+            "role_value": cur_step_obj.role_value if cur_step_obj else None,
+            "is_apex": is_apex_val,
+            "action_config": cur_step_obj.action_config if cur_step_obj else normalize_action_config(None),
+        } if cur_step_obj or aa.pending_with else None,
         "assigned_authority_id": aa.assigned_authority_id,
-        "can_act": _can_user_act_on_aa(user, aa),
+        "assigned_user": aa.assigned_authority.name if aa.assigned_authority else None,
+        "workflow_rule_id": aa.workflow_rule_id or wf_meta.get("rule_id") or wf_meta.get("winning_scope"),
+        "workflow_version": aa.workflow_version or wf_meta.get("version") or 1,
+        "is_apex": is_apex_val,
+        "can_act": can_act_val,
+        "available_actions": available_actions,
+        "eligible_return_members": eligible_return_members,
+        "opinions": all_opinions_out,
+        "pending_opinions": pending_ops,
+        "opinion_response_required": op_req,
+        "opinion_blocking_reason": op_block_reason,
+        "my_pending_opinion_id": my_pending_op.id if my_pending_op else None,
+        "returned_by": aa.returned_by_user.name if aa.returned_by_user else None,
+        "returned_to": aa.returned_to_user.name if aa.returned_to_user else None,
+        "returned_to_user_id": aa.returned_to_user_id,
+        "return_reason": aa.return_reason,
+        "return_attachments": aa.return_attachments or [],
+        "resubmission_policy": aa.resubmission_policy,
         "requires_director_nominee": requires_director_nominee,
         "director_nominee": dir_nom_meta,
         "workflow_steps": workflow_steps_out,
@@ -1544,11 +1830,11 @@ async def action_aa(
     group_key = user.role.group_key if user.role else None
     role_value = user.role.value if user.role else None
     
-    action = body.get("action")  # "Approve", "Send Back", "Reject"
+    action = body.get("action")  # "Approve", "Recommend & Forward", "Return", "Send Back", "Reject"
     remarks = body.get("remarks")
     
-    if not action or action not in ("Approve", "Send Back", "Reject"):
-        raise HTTPException(status_code=400, detail="Invalid action. Must be Approve, Send Back, or Reject.")
+    if not action or action not in ("Approve", "Recommend & Forward", "Send Back", "Return", "Reject"):
+        raise HTTPException(status_code=400, detail="Invalid action. Must be Approve, Recommend & Forward, Return, Send Back, or Reject.")
     if not remarks or not remarks.strip():
         raise HTTPException(status_code=400, detail="Remarks are mandatory.")
         
@@ -1569,7 +1855,8 @@ async def action_aa(
             selectinload(AdministrativeApproval.pi).selectinload(User.department),
             selectinload(AdministrativeApproval.budget_file).selectinload(BudgetMaster.financial_year),
             selectinload(AdministrativeApproval.budget_file).selectinload(BudgetMaster.department),
-            selectinload(AdministrativeApproval.history)
+            selectinload(AdministrativeApproval.history).selectinload(AdministrativeApprovalHistory.approver).selectinload(User.department),
+            selectinload(AdministrativeApproval.opinions),
         )
         .where(AdministrativeApproval.id == aa_id)
         .with_for_update()
@@ -1616,6 +1903,7 @@ async def action_aa(
     if not steps:
         raise HTTPException(status_code=422, detail="No Administrative Approval workflow configured. Please configure one in Admin Settings → Workflows.")
 
+    annotate_aa_steps_apex_and_actions(steps)
     current_idx = -1
 
     next_step_data = await resolve_aa_pending_step(db, aa, steps, aa_history)
@@ -1637,18 +1925,30 @@ async def action_aa(
                     current_idx = idx
                     break
 
-    is_pi_resub = (aa.status == "Returned to PI" and aa.pending_with and aa.pending_with.upper() == "PI")
+    is_pi_resub = (
+        aa.status in ("Returned to PI", "Returned for Correction")
+        and ((aa.pending_with or "").upper() == "PI" or aa.returned_to_user_id == aa.pi_id)
+    )
 
     if not is_pi_resub and aa.pending_with and not aa.pending_with.startswith("Nominee"):
-        if not assigned_user_may_act(user, aa.assigned_authority_id, aa.pending_with, aa.pi.department_id):
+        if aa.status == "Returned for Correction" and aa.returned_to_user_id:
+            if user.id != aa.returned_to_user_id:
+                raise HTTPException(status_code=403, detail="Only the selected return recipient may act on this returned request.")
+        elif not assigned_user_may_act(user, aa.assigned_authority_id, aa.pending_with, aa.pi.department_id):
             raise HTTPException(status_code=403, detail="Only the assigned authority for the current workflow step may act.")
 
     if is_pi_resub:
         if aa.pi_id != user.id:
             raise HTTPException(status_code=403, detail="Only the initiator PI can resubmit this request.")
             
-        if action != "Approve":
-            raise HTTPException(status_code=400, detail="Only 'Approve' action is allowed for PI resubmission.")
+        if action not in ("Approve", "Resubmit"):
+            raise HTTPException(status_code=400, detail="Only Resubmit/Approve action is allowed for PI resubmission.")
+
+        prev_total_cost = float(aa.total_cost or 0)
+        prev_gst_rate = float(aa.gst_rate or 0)
+        prev_mode = aa.mode_of_procurement
+        prev_policy = aa.resubmission_policy or "reapprove_workflow"
+        prev_returner_id = aa.returned_by_user_id
             
         if "quantity" in body:
             try:
@@ -1707,19 +2007,60 @@ async def action_aa(
         except WorkflowConfigurationError as exc:
             raise HTTPException(status_code=422, detail=str(exc))
 
-        # Determine next active step starting from -1 using resolve_aa_pending_step with simulated history
-        simulated_history = list(aa_history)
-        new_hist_entry = AdministrativeApprovalHistory(
-            approval_id=aa.id,
-            approver_role="PI",
-            approver_id=user.id,
-            status="Submitted",
-            remarks=body.get("remarks"),
-            acted_at=datetime.now()
+        # Determine next active step: support direct_to_returner if no material change
+        material_changed = (
+            abs(float(aa.total_cost or 0) - prev_total_cost) > 0.01
+            or abs(float(aa.gst_rate or 0) - prev_gst_rate) > 0.01
+            or (aa.mode_of_procurement or "") != (prev_mode or "")
         )
-        simulated_history.append(new_hist_entry)
-        next_step_data = await resolve_aa_pending_step(db, aa, steps, simulated_history)
-        if next_step_data:
+        annotate_aa_steps_apex_and_actions(steps)
+        direct_step = None
+        if prev_policy == "direct_to_returner" and prev_returner_id and not material_changed:
+            # Route directly back to the authority who returned the file
+            ret_hist = next(
+                (h for h in sorted(aa_history, key=lambda x: x.acted_at or datetime.min, reverse=True)
+                 if h.status in ("Returned", "Returned to PI", "Returned for Correction") and h.approver_id == prev_returner_id),
+                None,
+            )
+            if ret_hist:
+                direct_step = next((s for s in steps if _step_matches_role(s, ret_hist.approver_role)), None)
+
+        if direct_step is not None:
+            first_role = direct_step.display_label() if hasattr(direct_step, "display_label") else direct_step.user_group
+            aa.status = f"Pending with {first_role}"
+            aa.pending_with = first_role
+            aa.assigned_authority_id = prev_returner_id
+            aa.returned_to_user_id = None
+            aa.returned_by_user_id = None
+            aa.return_target_step_order = None
+            aa.return_reason = None
+            aa.return_attachments = None
+            await send_notification(
+                db,
+                prev_returner_id,
+                "Administrative Approval Request Resubmitted",
+                f"Administrative Approval request REQ-{aa.id} has been corrected and resubmitted directly to you by {user.name}.",
+                f"/administrative-approvals/{aa.id}"
+            )
+            next_step_data = {"step": direct_step, "idx": steps.index(direct_step)}
+        else:
+            aa.returned_to_user_id = None
+            aa.returned_by_user_id = None
+            aa.return_target_step_order = None
+            aa.return_reason = None
+            aa.return_attachments = None
+            simulated_history = list(aa_history)
+            new_hist_entry = AdministrativeApprovalHistory(
+                approval_id=aa.id,
+                approver_role="PI",
+                approver_id=user.id,
+                status="Submitted",
+                remarks=body.get("remarks"),
+                acted_at=datetime.now()
+            )
+            simulated_history.append(new_hist_entry)
+            next_step_data = await resolve_aa_pending_step(db, aa, steps, simulated_history)
+        if next_step_data and direct_step is None:
             first_step = next_step_data["step"]
             first_role = first_step.display_label() if hasattr(first_step, "display_label") else first_step.user_group
             aa.status = f"Submitted to {first_role}"
@@ -1741,7 +2082,7 @@ async def action_aa(
                 f"Administrative Approval request REQ-{aa.id} has been resubmitted by {user.name} and is pending your action.",
                 f"/administrative-approvals/{aa.id}"
             )
-        else:
+        elif direct_step is None:
             aa.status = "Administrative Approval Granted"
             aa.pending_with = None
             aa.assigned_authority_id = None
@@ -1963,8 +2304,34 @@ async def action_aa(
             raise HTTPException(status_code=403, detail=f"Only the assigned authority ({req_group.upper()}) can act on this request.")
                 
         approver_role = current_step.display_label() if hasattr(current_step, "display_label") else current_step.user_group
-        
-        if action == "Approve":
+        step_cfg = normalize_action_config(getattr(current_step, "action_config", None))
+
+        if action in ("Approve", "Recommend & Forward"):
+            op_req, _, op_reason = _compute_opinion_blocking_state(list(aa.opinions or []))
+            if op_req:
+                raise HTTPException(
+                    status_code=409,
+                    detail=op_reason or "Mandatory opinion responses are still pending before this file can proceed.",
+                )
+
+        if action in ("Approve", "Reject") and not getattr(current_step, "is_apex", False):
+            raise HTTPException(
+                status_code=403,
+                detail="Intermediate workflow authorities cannot Approve or Reject. Use 'Recommend & Forward', 'Seek Opinion', or 'Return'.",
+            )
+        if action == "Recommend & Forward" and getattr(current_step, "is_apex", False):
+            raise HTTPException(
+                status_code=400,
+                detail="Final Apex authority must Approve or Reject this request.",
+            )
+
+        if action in ("Approve", "Recommend & Forward"):
+            aa.returned_to_user_id = None
+            aa.returned_by_user_id = None
+            aa.return_target_step_order = None
+            aa.return_reason = None
+            aa.return_attachments = None
+            step_hist_status = "Recommended & Forwarded" if action == "Recommend & Forward" else "Approved"
             if "hod" in req_group:
                 # Optional: HOD can override the budget-propagated nominee_ids
                 nominee_ids = body.get("nominee_ids", [])
@@ -2023,7 +2390,7 @@ async def action_aa(
                     approval_id=aa.id,
                     approver_role=approver_role,
                     approver_id=user.id,
-                    status="Approved",
+                    status=step_hist_status,
                     remarks=remarks,
                     acted_at=datetime.now()
                 )
@@ -2041,7 +2408,7 @@ async def action_aa(
                     if not assigned_id:
                         raise HTTPException(status_code=409, detail=f"No active authority is configured for {next_role}.")
                     aa.assigned_authority_id = assigned_id
-                    hist_status = "Approved"
+                    hist_status = step_hist_status
                     await notify_group(
                         db,
                         next_role,
@@ -2167,7 +2534,7 @@ async def action_aa(
                     approval_id=aa.id,
                     approver_role=approver_role,
                     approver_id=user.id,
-                    status="Approved",
+                    status=step_hist_status,
                     remarks=remarks,
                     acted_at=datetime.now()
                 )
@@ -2185,7 +2552,7 @@ async def action_aa(
                     if not assigned_id:
                         raise HTTPException(status_code=409, detail=f"No active authority is configured for {next_role}.")
                     aa.assigned_authority_id = assigned_id
-                    hist_status = "Approved"
+                    hist_status = step_hist_status
                     
                     # Notify next role group
                     await notify_group(
@@ -2220,79 +2587,61 @@ async def action_aa(
                         f"/administrative-approvals/{aa.id}"
                     )
                 
-        elif action == "Send Back":
-            # Search history in reverse for the last Approved/Submitted action from a different role
-            prev_role = None
-            sorted_history = sorted(aa_history, key=lambda x: x.acted_at, reverse=True)
-            for h in sorted_history:
-                if h.status in ("Approved", "Submitted") and h.approver_role != approver_role:
-                    prev_role = h.approver_role
-                    break
-            
-            if prev_role:
-                if prev_role == "PI":
-                    aa.status = "Returned to PI"
-                    aa.pending_with = "PI"
-                    aa.assigned_authority_id = aa.pi_id
-                    hist_status = "Returned"
-                    await send_notification(
-                        db,
-                        aa.pi_id,
-                        "Administrative Approval Request Returned",
-                        f"Your Administrative Approval request REQ-{aa.id} has been returned by {user.name} for correction: {remarks}",
-                        f"/administrative-approvals/{aa.id}"
+        elif action in ("Return", "Send Back"):
+            if not step_cfg.get("return_enabled", True):
+                raise HTTPException(status_code=403, detail="Return action is disabled for this workflow step.")
+
+            eligible_members = _compute_eligible_return_members(aa, steps, current_idx, user.id, step_cfg)
+            raw_target_uid = body.get("return_to_user_id")
+            return_attachments = body.get("attachments") or body.get("return_attachments")
+            selected_member = None
+
+            if raw_target_uid is not None:
+                try:
+                    target_uid = int(raw_target_uid)
+                except (TypeError, ValueError):
+                    raise HTTPException(status_code=400, detail="Invalid return_to_user_id.")
+                if target_uid == user.id:
+                    raise HTTPException(status_code=400, detail="Cannot return a file to yourself.")
+                selected_member = next((m for m in eligible_members if m["user_id"] == target_uid), None)
+                if selected_member is None:
+                    raise HTTPException(
+                        status_code=403,
+                        detail="Selected return recipient is not an eligible previous participant for this file.",
                     )
-                elif prev_role.startswith("Nominee"):
-                    try:
-                        nom_order = int(prev_role.split()[-1])
-                    except Exception:
-                        nom_order = 1
-                    aa.status = f"Pending with Nominee {nom_order}"
-                    aa.pending_with = f"Nominee {nom_order}"
-                    hist_status = "Returned"
-                    
-                    # Reset nominee statuses
-                    await db.execute(
-                        update(AdministrativeApprovalNominee)
-                        .where(and_(AdministrativeApprovalNominee.approval_id == aa.id, AdministrativeApprovalNominee.step_order >= nom_order))
-                        .values(status="Pending", acted_at=None, remarks=None)
-                    )
-                    
-                    nom_res = await db.execute(
-                        select(AdministrativeApprovalNominee).where(and_(AdministrativeApprovalNominee.approval_id == aa.id, AdministrativeApprovalNominee.step_order == nom_order))
-                    )
-                    nom_obj = nom_res.scalar_one_or_none()
-                    aa.assigned_authority_id = nom_obj.nominee_id if nom_obj else None
-                    if nom_obj:
-                        await send_notification(
-                            db,
-                            nom_obj.nominee_id,
-                            "Administrative Approval Request Returned",
-                            f"Administrative Approval request REQ-{aa.id} has been returned to you by {user.name}: {remarks}",
-                            f"/administrative-approvals/{aa.id}"
-                        )
-                else:
-                    aa.status = f"Returned to {prev_role}"
-                    aa.pending_with = prev_role
-                    prev_step = next((s for s in steps if _step_matches_role(s, prev_role)), None)
-                    assigned_id = getattr(prev_step, "assigned_authority_id", None) if prev_step else None
-                    if not assigned_id:
-                        assigned = await resolve_authority_user(db, prev_role, aa.pi.department_id if aa.pi else None)
-                        assigned_id = assigned.id if assigned else None
-                    aa.assigned_authority_id = assigned_id
-                    hist_status = "Returned"
-                    await notify_group(
-                        db,
-                        prev_role,
-                        aa.pi.department_id,
-                        "Administrative Approval Request Returned",
-                        f"Administrative Approval request REQ-{aa.id} has been returned by {user.name} and is pending your correction/review: {remarks}",
-                        f"/administrative-approvals/{aa.id}"
-                    )
+            elif eligible_members:
+                selected_member = eligible_members[-1]
+
+            if selected_member:
+                target_uid = selected_member["user_id"]
+                target_role = selected_member["role"]
+                aa.status = "Returned for Correction"
+                aa.pending_with = target_role
+                aa.assigned_authority_id = target_uid
+                aa.returned_to_user_id = target_uid
+                aa.returned_by_user_id = user.id
+                aa.return_target_step_order = selected_member.get("step_order")
+                aa.return_reason = remarks
+                aa.return_attachments = return_attachments
+                aa.resubmission_policy = step_cfg.get("resubmission_policy", "reapprove_workflow")
+                hist_status = "Returned"
+                await send_notification(
+                    db,
+                    target_uid,
+                    "Administrative Approval Request Returned",
+                    f"Administrative Approval request REQ-{aa.id} has been returned to you by {user.name} for correction: {remarks}",
+                    f"/administrative-approvals/{aa.id}"
+                )
             else:
-                aa.status = "Returned to PI"
+                aa.status = "Returned for Correction"
                 aa.pending_with = "PI"
                 aa.assigned_authority_id = aa.pi_id
+                aa.returned_to_user_id = aa.pi_id
+                aa.returned_by_user_id = user.id
+                aa.return_target_step_order = 0
+                aa.return_reason = remarks
+                aa.return_attachments = return_attachments
+                aa.resubmission_policy = step_cfg.get("resubmission_policy", "reapprove_workflow")
                 hist_status = "Returned"
                 await send_notification(
                     db,
@@ -2611,3 +2960,342 @@ async def print_aa(
             "Cache-Control": "private, no-store",
         },
     )
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Seek Opinion Endpoints (AA)
+# ─────────────────────────────────────────────────────────────────────────────
+
+@router.get("/opinion/faculty-directory")
+async def search_opinion_faculty_directory(
+    department_id: Optional[int] = None,
+    search: Optional[str] = None,
+    designation: Optional[str] = None,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Searchable, paginated directory of active approved faculty/staff for Seek Opinion Option B."""
+    from sqlalchemy import func as sql_func
+
+    conditions = [
+        User.is_active == True,
+        User.is_approved == True,
+        User.id != user.id,
+    ]
+    if department_id is not None:
+        conditions.append(User.department_id == department_id)
+    if designation and designation.strip():
+        conditions.append(User.designation.ilike(f"%{designation.strip()}%"))
+    if search and search.strip():
+        pat = f"%{search.strip()}%"
+        conditions.append(
+            or_(
+                User.name.ilike(pat),
+                User.email.ilike(pat),
+                User.designation.ilike(pat),
+                User.employee_id.ilike(pat),
+            )
+        )
+
+    total = await db.scalar(select(sql_func.count(User.id)).where(and_(*conditions))) or 0
+    rows = (
+        await db.execute(
+            select(User)
+            .options(selectinload(User.department), selectinload(User.role))
+            .where(and_(*conditions))
+            .order_by(User.name.asc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        )
+    ).scalars().all()
+
+    return {
+        "items": [
+            {
+                "user_id": u.id,
+                "name": u.name,
+                "employee_id": getattr(u, "employee_id", None),
+                "designation": u.designation or (u.role.name if u.role else "-"),
+                "role": u.role.name if u.role else "-",
+                "department_id": u.department_id,
+                "department": u.department.name if u.department else "-",
+                "email": u.email,
+            }
+            for u in rows
+        ],
+        "total": int(total),
+        "page": page,
+        "page_size": page_size,
+    }
+
+
+@router.get("/{aa_id}/opinion/eligible-recipients")
+async def get_aa_opinion_eligible_recipients(
+    aa_id: int,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Return actual previous workflow members for Option A and opinion policy settings."""
+    result = await db.execute(
+        select(AdministrativeApproval)
+        .options(
+            selectinload(AdministrativeApproval.pi).selectinload(User.department),
+            selectinload(AdministrativeApproval.pi).selectinload(User.role),
+            selectinload(AdministrativeApproval.history).selectinload(AdministrativeApprovalHistory.approver).selectinload(User.department),
+            selectinload(AdministrativeApproval.history).selectinload(AdministrativeApprovalHistory.approver).selectinload(User.role),
+            selectinload(AdministrativeApproval.budget_file),
+        )
+        .where(AdministrativeApproval.id == aa_id)
+    )
+    aa = result.scalar_one_or_none()
+    if not aa:
+        raise HTTPException(status_code=404, detail="Administrative Approval request not found.")
+    if not _can_user_act_on_aa(user, aa):
+        raise HTTPException(status_code=403, detail="Only the current acting authority can seek an opinion.")
+
+    fd = aa.form_details or {}
+    raw_steps = [ResolvedWorkflowStep.from_snapshot_dict(s) for s in fd.get("_workflow_snapshot", [])] if isinstance(fd.get("_workflow_snapshot"), list) else []
+    if raw_steps:
+        annotate_aa_steps_apex_and_actions(raw_steps)
+    cur_step = next(
+        (s for s in raw_steps if not s.is_skipped and ((s.display_label() or "").lower() == (aa.pending_with or "").lower() or (s.user_group or "").lower() == (aa.pending_with or "").lower())),
+        None,
+    )
+    cfg = normalize_action_config(cur_step.action_config if cur_step else None)
+
+    previous_members: list[dict] = []
+    seen_ids: set[int] = set()
+    if aa.pi and aa.pi.is_active and aa.pi_id != user.id:
+        previous_members.append({
+            "user_id": aa.pi.id,
+            "name": aa.pi.name,
+            "role": aa.pi.role.name if aa.pi.role else "PI",
+            "designation": aa.pi.designation or "Principal Investigator",
+            "department": aa.pi.department.name if aa.pi.department else "-",
+            "email": aa.pi.email,
+            "completed_stage": "Initiator / Submitted",
+        })
+        seen_ids.add(aa.pi.id)
+
+    for h in sorted(aa.history or [], key=lambda x: x.acted_at or datetime.min):
+        if h.status not in ("Submitted", "Approved", "Recommended & Forwarded"):
+            continue
+        u = h.approver
+        if not u or not u.is_active or u.id == user.id or u.id in seen_ids:
+            continue
+        previous_members.append({
+            "user_id": u.id,
+            "name": u.name,
+            "role": h.approver_role,
+            "designation": u.designation or h.approver_role,
+            "department": u.department.name if u.department else "-",
+            "email": u.email,
+            "completed_stage": f"{h.approver_role} ({h.status})",
+        })
+        seen_ids.add(u.id)
+
+    return {
+        "previous_members": previous_members if cfg.get("allow_previous_members", True) else [],
+        "action_config": cfg,
+    }
+
+
+@router.post("/{aa_id}/opinion")
+async def seek_aa_opinion(
+    aa_id: int,
+    body: dict,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Request opinion from selected previous workflow members and/or other faculty without transferring ownership."""
+    result = await db.execute(
+        select(AdministrativeApproval)
+        .options(
+            selectinload(AdministrativeApproval.pi),
+            selectinload(AdministrativeApproval.budget_file),
+            selectinload(AdministrativeApproval.opinions),
+        )
+        .where(AdministrativeApproval.id == aa_id)
+        .with_for_update()
+    )
+    aa = result.scalar_one_or_none()
+    if not aa:
+        raise HTTPException(status_code=404, detail="Administrative Approval request not found.")
+    if aa.status in ("Administrative Approval Granted", "Rejected", "Draft"):
+        raise HTTPException(status_code=400, detail="Cannot seek opinion on a finalized or draft request.")
+    if not _can_user_act_on_aa(user, aa):
+        raise HTTPException(status_code=403, detail="Only the current approval authority may seek an opinion.")
+
+    fd = aa.form_details or {}
+    raw_steps = [ResolvedWorkflowStep.from_snapshot_dict(s) for s in fd.get("_workflow_snapshot", [])] if isinstance(fd.get("_workflow_snapshot"), list) else []
+    if raw_steps:
+        annotate_aa_steps_apex_and_actions(raw_steps)
+    cur_step = next(
+        (s for s in raw_steps if not s.is_skipped and ((s.display_label() or "").lower() == (aa.pending_with or "").lower() or (s.user_group or "").lower() == (aa.pending_with or "").lower())),
+        None,
+    )
+    cfg = normalize_action_config(cur_step.action_config if cur_step else None)
+    if not cfg.get("seek_opinion_enabled", True):
+        raise HTTPException(status_code=403, detail="Seek Opinion is disabled for this workflow step.")
+
+    recipient_ids_raw = body.get("recipient_user_ids") or []
+    if not isinstance(recipient_ids_raw, list) or not recipient_ids_raw:
+        raise HTTPException(status_code=400, detail="At least one recipient must be selected.")
+    recipient_ids = list(dict.fromkeys(int(uid) for uid in recipient_ids_raw if uid is not None))
+    if cfg.get("opinion_recipient_mode") == "single" and len(recipient_ids) > 1:
+        raise HTTPException(status_code=400, detail="Only a single opinion recipient is allowed by Admin policy.")
+    if user.id in recipient_ids:
+        raise HTTPException(status_code=400, detail="Cannot request an opinion from yourself.")
+
+    remarks = (body.get("remarks") or "").strip()
+    if not remarks:
+        raise HTTPException(status_code=400, detail="Opinion request remarks are mandatory.")
+
+    recipient_source = (body.get("recipient_source") or "previous_member").strip()
+    subject = (body.get("subject") or f"Opinion Requested on REQ-{aa.id}").strip()
+    attachments = body.get("attachments") or []
+    if attachments and not cfg.get("opinion_attachments_enabled", True):
+        raise HTTPException(status_code=400, detail="Attachments are disabled for opinion requests.")
+
+    response_policy = (body.get("response_policy") or cfg.get("opinion_response_policy") or "optional").strip()
+    if response_policy not in ("optional", "all_required", "min_required"):
+        raise HTTPException(status_code=400, detail="Invalid response_policy.")
+    min_req = body.get("min_required_responses")
+    if response_policy == "min_required":
+        min_req = max(1, min(len(recipient_ids), int(min_req or cfg.get("opinion_min_required") or 1)))
+    else:
+        min_req = None
+
+    rec_users = (
+        await db.execute(
+            select(User)
+            .options(selectinload(User.department), selectinload(User.role))
+            .where(and_(User.id.in_(recipient_ids), User.is_active == True, User.is_approved == True))
+        )
+    ).scalars().all()
+    if len(rec_users) != len(recipient_ids):
+        raise HTTPException(status_code=400, detail="One or more selected recipients are invalid or inactive.")
+
+    batch_id = uuid.uuid4().hex
+    created_opinions: list[AdministrativeApprovalOpinion] = []
+    for rec_u in rec_users:
+        op = AdministrativeApprovalOpinion(
+            aa_id=aa.id,
+            request_batch_id=batch_id,
+            requested_by_user_id=user.id,
+            requested_at_step_order=cur_step.step_order if cur_step else None,
+            requested_at_role=aa.pending_with,
+            recipient_user_id=rec_u.id,
+            recipient_source=recipient_source,
+            subject=subject,
+            request_remarks=remarks,
+            request_attachments=attachments,
+            response_policy=response_policy,
+            min_required_responses=min_req,
+            status="pending",
+        )
+        db.add(op)
+        created_opinions.append(op)
+        await send_notification(
+            db,
+            rec_u.id,
+            "Opinion Requested",
+            f"{user.name} requested your opinion on Administrative Approval REQ-{aa.id}: {subject}",
+            f"/administrative-approvals/{aa.id}",
+        )
+
+    rec_names = ", ".join(u.name for u in rec_users)
+    db.add(
+        AdministrativeApprovalHistory(
+            approval_id=aa.id,
+            approver_role=aa.pending_with or (user.role.name if user.role else "Authority"),
+            approver_id=user.id,
+            status="Opinion Requested",
+            remarks=f"Requested opinion from {rec_names} ({response_policy}): {remarks}",
+        )
+    )
+    await db.commit()
+    for op in created_opinions:
+        await db.refresh(op, ["recipient", "requested_by"])
+
+    return {
+        "message": "Opinion request sent successfully.",
+        "request_batch_id": batch_id,
+        "opinions": [_opinion_to_dict(op) for op in created_opinions],
+        "status": aa.status,
+        "pending_with": aa.pending_with,
+    }
+
+
+@router.post("/{aa_id}/opinion/respond")
+async def submit_aa_opinion_response(
+    aa_id: int,
+    body: dict,
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Submit an opinion response for the logged-in recipient without granting approval/rejection rights."""
+    remarks = (body.get("remarks") or "").strip()
+    if not remarks:
+        raise HTTPException(status_code=400, detail="Opinion response remarks are mandatory.")
+
+    opinion_id = body.get("opinion_id")
+    conds = [
+        AdministrativeApprovalOpinion.aa_id == aa_id,
+        AdministrativeApprovalOpinion.recipient_user_id == user.id,
+    ]
+    if opinion_id is not None:
+        conds.append(AdministrativeApprovalOpinion.id == int(opinion_id))
+
+    ops = (
+        await db.execute(
+            select(AdministrativeApprovalOpinion)
+            .options(
+                selectinload(AdministrativeApprovalOpinion.recipient).selectinload(User.department),
+                selectinload(AdministrativeApprovalOpinion.recipient).selectinload(User.role),
+                selectinload(AdministrativeApprovalOpinion.requested_by),
+            )
+            .where(and_(*conds))
+            .order_by(AdministrativeApprovalOpinion.created_at.desc())
+            .with_for_update()
+        )
+    ).scalars().all()
+
+    if not ops:
+        raise HTTPException(status_code=403, detail="You do not have an opinion request on this file.")
+
+    pending_op = next((o for o in ops if o.status == "pending"), None)
+    if pending_op is None:
+        raise HTTPException(status_code=409, detail="Opinion has already been submitted for this request.")
+
+    pending_op.status = "submitted"
+    pending_op.response_remarks = remarks
+    pending_op.response_attachments = body.get("attachments") or []
+    pending_op.responded_at = datetime.now(timezone.utc).replace(tzinfo=None)
+
+    await db.refresh(user, ["role"])
+    db.add(
+        AdministrativeApprovalHistory(
+            approval_id=aa_id,
+            approver_role=user.role.name if user.role else "Opinion Member",
+            approver_id=user.id,
+            status="Opinion Received",
+            remarks=remarks,
+        )
+    )
+    if pending_op.requested_by_user_id:
+        await send_notification(
+            db,
+            pending_op.requested_by_user_id,
+            "Opinion Received",
+            f"{user.name} submitted an opinion on Administrative Approval REQ-{aa_id}.",
+            f"/administrative-approvals/{aa_id}",
+        )
+
+    await db.commit()
+    return {
+        "message": "Opinion submitted successfully.",
+        "opinion": _opinion_to_dict(pending_op),
+    }

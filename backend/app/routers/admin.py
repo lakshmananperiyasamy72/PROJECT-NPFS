@@ -2670,6 +2670,7 @@ async def list_aa_workflows(db: AsyncSession = Depends(get_db), _=AdminDep):
             "is_enabled": s.is_enabled,
             "skip_condition": s.skip_condition,
             "source_of_fund_id": s.source_of_fund_id,
+            "action_config": s.action_config,
         }
         for s in steps
     ]
@@ -2723,6 +2724,7 @@ async def create_aa_workflow(body: dict, db: AsyncSession = Depends(get_db), _=A
         purchase_type=purchase_type,
         skip_condition=skip_condition,
         source_of_fund_id=source_of_fund_id,  # None = any fund (default)
+        action_config=body.get("action_config"),
     )
     db.add(s)
     await db.commit()
@@ -2762,6 +2764,8 @@ async def update_aa_workflow(step_id: int, body: dict, db: AsyncSession = Depend
         s.skip_condition = sc
     if "source_of_fund_id" in body:
         s.source_of_fund_id = body["source_of_fund_id"]
+    if "action_config" in body:
+        s.action_config = body["action_config"]
         
     await db.commit()
     return {"message": "Workflow step updated"}
@@ -3122,6 +3126,7 @@ async def list_module_workflows(
             "skip_condition": r.skip_condition,
             "version": r.version,
             "is_published": r.is_published,
+            "action_config": r.action_config,
         }
         for r in rows
     ]
@@ -3182,6 +3187,7 @@ async def create_module_workflow_step(body: dict, db: AsyncSession = Depends(get
         is_enabled=bool(body.get("is_enabled", True)),
         skip_condition=skip_condition,
         is_published=True,
+        action_config=body.get("action_config"),
     )
     db.add(step)
     await db.flush()
@@ -3213,7 +3219,7 @@ async def update_module_workflow_step(step_id: int, body: dict, db: AsyncSession
         except SyntaxError as exc:
             raise HTTPException(status_code=400, detail=f"Invalid skip_condition syntax: {exc}")
 
-    for field in ("sub_type", "procurement_id", "category_id", "source_of_fund_id", "department_id", "step_order", "role_id", "user_group", "user_id", "is_enabled", "skip_condition", "is_published"):
+    for field in ("sub_type", "procurement_id", "category_id", "source_of_fund_id", "department_id", "step_order", "role_id", "user_group", "user_id", "is_enabled", "skip_condition", "is_published", "action_config"):
         if field in body:
             setattr(step, field, body[field])
     step.version = int(step.version or 1) + 1
@@ -3481,7 +3487,33 @@ async def preview_workflow_rule(
     }
 
     if isinstance(draft_steps, list):
+        from app.services.workflow_engine import ResolvedWorkflowStep, annotate_aa_steps_apex_and_actions, normalize_action_config
         ordered = sorted(draft_steps, key=lambda s: int(s.get("step_order") or 0))
+        draft_resolved = []
+        if module == "aa":
+            for idx, s in enumerate(ordered, start=1):
+                r_id = s.get("role_id")
+                role_obj = await db.get(RoleManager, int(r_id)) if r_id else None
+                draft_resolved.append(
+                    ResolvedWorkflowStep(
+                        step_order=idx,
+                        role_id=r_id,
+                        role_value=role_obj.value if role_obj else None,
+                        role_name=role_obj.name if role_obj else None,
+                        user_group=s.get("user_group") or (role_obj.name if role_obj else None),
+                        skip_condition=s.get("skip_condition"),
+                        is_enabled=bool(s.get("is_enabled", True)),
+                        is_skipped=False,
+                        action_config=normalize_action_config(s.get("action_config")),
+                    )
+                )
+            apex_draft = annotate_aa_steps_apex_and_actions(draft_resolved)
+            if apex_draft:
+                matched_scope["apex_role"] = apex_draft.role_value or apex_draft.user_group
+                matched_scope["apex_step_order"] = apex_draft.step_order
+            elif ordered:
+                warnings.append("No valid Administrative Approval authority exists in this draft workflow.")
+
         for idx, s in enumerate(ordered, start=1):
             enabled = bool(s.get("is_enabled", True))
             r_id = s.get("role_id")
@@ -3497,6 +3529,7 @@ async def preview_workflow_rule(
                     is_pending_sample = True
                 elif warn:
                     warnings.append(f"Step {idx} ({u_group or st_type}): {warn}")
+            d_res = draft_resolved[idx - 1] if module == "aa" and idx - 1 < len(draft_resolved) else None
             steps_out.append({
                 "step_order": idx,
                 "phase_name": s.get("phase_name") or ("Administrative Approval" if module == "aa" else "Purchase Request"),
@@ -3505,6 +3538,9 @@ async def preview_workflow_rule(
                 "step_type": st_type,
                 "is_enabled": enabled,
                 "skip_condition": s.get("skip_condition"),
+                "is_apex": bool(d_res.is_apex) if d_res else False,
+                "available_actions": list(d_res.available_actions) if d_res else [],
+                "action_config": d_res.action_config if d_res else s.get("action_config"),
                 "assignees": assignees,
                 "assignment_status": "pending" if is_pending_sample else ("resolved" if assignees else "unresolved"),
                 "warning": warn,
@@ -3553,6 +3589,10 @@ async def preview_workflow_rule(
                 )
             ).scalars().all()
             matched_scope["rule_ids"] = list(rule_rows)
+            matched_scope["rule_id"] = meta.get("rule_id") or meta.get("winning_scope")
+            matched_scope["version"] = meta.get("version") or latest_version
+            matched_scope["apex_role"] = meta.get("apex_role")
+            matched_scope["apex_step_order"] = meta.get("apex_step_order")
 
             for idx, s in enumerate(all_steps, start=1):
                 if not s.is_enabled or s.is_skipped:
@@ -3569,6 +3609,9 @@ async def preview_workflow_rule(
                     "user_group": s.user_group,
                     "is_enabled": s.is_enabled,
                     "skip_condition": s.skip_condition,
+                    "is_apex": bool(getattr(s, "is_apex", False)),
+                    "available_actions": list(getattr(s, "available_actions", []) or []),
+                    "action_config": getattr(s, "action_config", None),
                     "assignees": assignees,
                     "assignment_status": "resolved" if assignees else "unresolved",
                     "warning": warn,
@@ -3736,6 +3779,7 @@ async def publish_aa_workflow_rule(
             user_group=s.get("user_group") or "Role",
             is_enabled=bool(s.get("is_enabled", True)),
             skip_condition=(s.get("skip_condition") or "").strip() or None,
+            action_config=s.get("action_config"),
         )
         db.add(new_step)
         await db.flush()

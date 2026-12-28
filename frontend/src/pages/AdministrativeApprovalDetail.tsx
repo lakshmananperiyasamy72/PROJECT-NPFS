@@ -2,13 +2,15 @@ import React, { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
-import { ArrowLeft, Loader2, CheckCircle2, XCircle, AlertCircle, Edit, Send } from 'lucide-react';
+import { ArrowLeft, Loader2, CheckCircle2, XCircle, AlertCircle, Edit, Send, MessageSquarePlus, RotateCcw } from 'lucide-react';
 import { DocumentActions } from '../components/common/DocumentViewer';
 import { aaApi, budgetApi } from '../services/api';
 import { formatCurrency } from '../utils/format';
 import { useAuth } from '../context/AuthContext';
 import { AASummaryTable } from '../components/aa/detail/AASummaryTable';
 import { DirectorNomineeModal, FacultyNomineeOption } from '../components/aa/DirectorNomineeModal';
+import { SeekOpinionModal } from '../components/aa/SeekOpinionModal';
+import { ReturnMemberModal } from '../components/aa/ReturnMemberModal';
 import { SearchableSelect } from '../components/common/SearchableSelect';
 import { RemarksCell } from '../components/common/RemarksCell';
 import { documentUrl } from '../services/api';
@@ -23,6 +25,10 @@ export const AdministrativeApprovalDetailPage: React.FC = () => {
   const [actionLoading, setActionLoading] = useState(false);
   const [selectedDirectorNominee, setSelectedDirectorNominee] = useState<FacultyNomineeOption | null>(null);
   const [isNomineeModalOpen, setIsNomineeModalOpen] = useState(false);
+  const [isSeekOpinionOpen, setIsSeekOpinionOpen] = useState(false);
+  const [isReturnModalOpen, setIsReturnModalOpen] = useState(false);
+  const [opinionRemarks, setOpinionRemarks] = useState('');
+  const [opinionSubmitting, setOpinionSubmitting] = useState(false);
 
   // Editing states if returned to PI
   const [isEditing, setIsEditing] = useState(false);
@@ -132,25 +138,40 @@ export const AdministrativeApprovalDetailPage: React.FC = () => {
     return { gstAmount, totalCost, baseCost };
   }, [aa, quantity, gstRate]);
 
-  const handleAction = async (action: 'Approve' | 'Send Back' | 'Reject') => {
+  const handleAction = async (
+    action: 'Approve' | 'Recommend & Forward' | 'Return' | 'Send Back' | 'Reject',
+    extraOverride?: any,
+    remarksOverride?: string
+  ) => {
     if (action === 'Approve' && aa?.requires_director_nominee && !selectedDirectorNominee) {
       toast.error('Please select a Director nominee before approving this request.');
       return;
     }
-    if (!remarks.trim()) {
+    const finalRemarks = (remarksOverride ?? remarks).trim();
+    if (!finalRemarks) {
       toast.error('Remarks are mandatory to perform an action.');
       return;
     }
 
     setActionLoading(true);
     try {
-      const extraData =
-        action === 'Approve' && aa?.requires_director_nominee && selectedDirectorNominee
+      const extraData = {
+        ...(action === 'Approve' && aa?.requires_director_nominee && selectedDirectorNominee
           ? { director_nominee_id: selectedDirectorNominee.id }
-          : undefined;
-      await aaApi.action(aaId, action, remarks, extraData);
-      toast.success(`Request ${action === 'Approve' ? 'approved' : action === 'Send Back' ? 'returned' : 'rejected'} successfully.`);
+          : {}),
+        ...(extraOverride || {}),
+      };
+      await aaApi.action(aaId, action, finalRemarks, Object.keys(extraData).length ? extraData : undefined);
+      const labelMap: Record<string, string> = {
+        Approve: 'approved',
+        'Recommend & Forward': 'recommended and forwarded',
+        Return: 'returned',
+        'Send Back': 'returned',
+        Reject: 'rejected',
+      };
+      toast.success(`Request ${labelMap[action] || 'updated'} successfully.`);
       setRemarks('');
+      setIsReturnModalOpen(false);
       refetch();
       queryClient.invalidateQueries({ queryKey: ['administrative-approvals'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard-aas'] });
@@ -164,6 +185,30 @@ export const AdministrativeApprovalDetailPage: React.FC = () => {
       toast.error(detail || 'Failed to complete action.');
     } finally {
       setActionLoading(false);
+    }
+  };
+
+  const handleSubmitOpinion = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!opinionRemarks.trim()) {
+      toast.error('Opinion remarks are mandatory.');
+      return;
+    }
+    setOpinionSubmitting(true);
+    try {
+      await aaApi.respondOpinion(aaId, {
+        opinion_id: aa?.my_pending_opinion_id || undefined,
+        remarks: opinionRemarks.trim(),
+      });
+      toast.success('Opinion submitted successfully.');
+      setOpinionRemarks('');
+      refetch();
+      queryClient.invalidateQueries({ queryKey: ['administrative-approvals'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard-aas'] });
+    } catch (err: any) {
+      toast.error(err?.response?.data?.detail || 'Failed to submit opinion.');
+    } finally {
+      setOpinionSubmitting(false);
     }
   };
 
@@ -268,6 +313,25 @@ export const AdministrativeApprovalDetailPage: React.FC = () => {
             <p className="text-xs text-emerald-600 font-medium mt-0.5">
               Director has approved the procurement request. Standard file number allocated: <span className="font-mono font-bold">{aa.aa_number}</span>
             </p>
+          </div>
+        </div>
+      )}
+
+      {/* Returned for Correction Banner */}
+      {(aa.status === 'Returned for Correction' || aa.status === 'Returned to PI') && (
+        <div className="flex items-start gap-3 p-4 bg-amber-50 border border-amber-300 rounded-xl text-amber-900">
+          <RotateCcw className="text-amber-600 shrink-0 mt-0.5" size={20} />
+          <div className="text-xs space-y-1">
+            <h4 className="text-sm font-bold">Returned for Correction</h4>
+            {aa.returned_by && (
+              <div>
+                Returned By: <strong>{aa.returned_by}</strong>
+                {aa.returned_to ? <> · Pending With: <strong>{aa.returned_to}</strong></> : null}
+              </div>
+            )}
+            {aa.return_reason && (
+              <div className="text-amber-800">Reason: {aa.return_reason}</div>
+            )}
           </div>
         </div>
       )}
@@ -416,13 +480,13 @@ export const AdministrativeApprovalDetailPage: React.FC = () => {
             </div>
           ) : (
             <div className="space-y-4">
-              {isReturnedToPI && (
+              {(isReturnedToPI || (Array.isArray(aa.available_actions) && aa.available_actions.includes('resubmit'))) && (
                 <div className="flex justify-end">
                   <button
                     onClick={startEditing}
                     className="flex items-center gap-1.5 text-xs text-white bg-[#1a3a6b] hover:bg-[#1a3a6b]/95 px-4 py-2 rounded-lg font-bold shadow transition-all"
                   >
-                    <Edit size={14} /> Correct & Edit Fields
+                    <Edit size={14} /> Correct & Resubmit
                   </button>
                 </div>
               )}
@@ -495,12 +559,101 @@ export const AdministrativeApprovalDetailPage: React.FC = () => {
             </div>
           )}
 
-          {/* Approver Action Panel */}
-          {canReview && (
-            <div className="card p-6 bg-amber-50 shadow rounded-lg border border-amber-300 space-y-4">
-              <h2 className="text-sm font-bold text-amber-900 uppercase tracking-wider">
-                Awaiting Your Decision
+          {/* Opinion History */}
+          {Array.isArray(aa.opinions) && aa.opinions.length > 0 && (
+            <div className="card p-6 bg-white shadow rounded-lg border border-slate-200 space-y-3">
+              <div className="flex items-center justify-between border-b pb-2">
+                <h2 className="text-sm font-bold text-slate-700 uppercase tracking-wider">
+                  Opinions & Consultations ({aa.opinions.length})
+                </h2>
+                {aa.opinion_response_required && (
+                  <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-semibold">
+                    Mandatory Response Pending
+                  </span>
+                )}
+              </div>
+              <div className="space-y-2.5">
+                {aa.opinions.map((op: any) => (
+                  <div key={op.id} className="p-3 rounded-lg border border-slate-200 bg-slate-50 text-xs space-y-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="font-semibold text-slate-900">{op.recipient_name || 'Member'}</span>
+                        <span className="text-slate-500"> · {op.recipient_designation || op.recipient_role} ({op.recipient_department || '-'})</span>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                          op.status === 'submitted'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {op.status === 'submitted' ? 'Opinion Received' : 'Opinion Requested'}
+                      </span>
+                    </div>
+                    {op.subject && <div className="font-medium text-slate-700">{op.subject}</div>}
+                    <div className="text-slate-600">
+                      <span className="font-semibold">Query ({op.requested_by_name || op.requested_at_role}):</span> {op.request_remarks}
+                    </div>
+                    {op.status === 'submitted' && (
+                      <div className="mt-1.5 p-2 rounded bg-white border border-emerald-200 text-slate-800">
+                        <span className="font-semibold text-emerald-700">Opinion:</span> {op.response_remarks}
+                        {op.responded_at && (
+                          <span className="block text-[10px] text-slate-400 mt-0.5">
+                            Submitted on {new Date(op.responded_at).toLocaleString()}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Submit Opinion Card for Opinion Recipient */}
+          {Array.isArray(aa.available_actions) && aa.available_actions.includes('submit_opinion') && (
+            <div className="card p-6 bg-blue-50 shadow rounded-lg border border-blue-200 space-y-3">
+              <h2 className="text-sm font-bold text-blue-900 uppercase tracking-wider">
+                Submit Your Opinion (Read-Only Consultation)
               </h2>
+              <form onSubmit={handleSubmitOpinion} className="space-y-3">
+                <textarea
+                  rows={3}
+                  required
+                  value={opinionRemarks}
+                  onChange={(e) => setOpinionRemarks(e.target.value)}
+                  placeholder="Enter your opinion remarks..."
+                  className="w-full border border-blue-300 rounded-lg py-2 px-3 text-sm bg-white"
+                />
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={opinionSubmitting}
+                    className="py-2 px-5 rounded bg-[#1a3a6b] hover:bg-[#1a3a6b]/95 text-white font-semibold text-sm disabled:opacity-50"
+                  >
+                    {opinionSubmitting ? 'Submitting...' : 'Submit Opinion'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          {/* Approver Action Panel */}
+          {canReview && Array.isArray(aa.available_actions) && aa.available_actions.some((a: string) => ['approve', 'reject', 'recommend_and_forward', 'seek_opinion', 'return'].includes(a)) && (
+            <div className="card p-6 bg-amber-50 shadow rounded-lg border border-amber-300 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-bold text-amber-900 uppercase tracking-wider">
+                  Awaiting Your Decision
+                </h2>
+                <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${aa.is_apex ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-100 text-slate-700'}`}>
+                  {aa.is_apex ? 'Apex Authority' : 'Intermediate Authority'}
+                </span>
+              </div>
+              {aa.opinion_response_required && (
+                <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800 font-medium">
+                  {aa.opinion_blocking_reason || 'Mandatory opinion responses are still pending before this file can be forwarded or approved.'}
+                </div>
+              )}
               <div className="space-y-4">
                 {aa.requires_director_nominee && (
                   <div className="bg-white border border-amber-200 rounded-lg p-4 space-y-2">
@@ -556,7 +709,7 @@ export const AdministrativeApprovalDetailPage: React.FC = () => {
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Remarks / Comments <span className="text-rose-500">*</span></label>
                   <textarea
                     rows={3}
-                    placeholder="Enter approval details or return reasons here..."
+                    placeholder="Enter recommendation, approval details, or return reasons here..."
                     value={remarks}
                     onChange={(e) => setRemarks(e.target.value)}
                     className="w-full border border-slate-300 rounded-lg py-2 px-3 text-sm focus:outline-none focus:ring-1 focus:ring-[#1a3a6b] bg-white"
@@ -564,47 +717,96 @@ export const AdministrativeApprovalDetailPage: React.FC = () => {
                   />
                 </div>
 
-
-
-                <div className="flex gap-3 items-center justify-end">
-                  <button
-                    type="button"
-                    disabled={actionLoading}
-                    onClick={() => handleAction('Send Back')}
-                    className="py-2 px-4 rounded border border-amber-400 bg-white hover:bg-amber-100/50 text-amber-800 font-semibold text-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-                  >
-                    {actionLoading ? 'Processing...' : 'Send Back'}
-                  </button>
-                  {(!aa.pending_with || aa.pending_with.toLowerCase() === 'director') && (
+                <div className="flex flex-wrap gap-3 items-center justify-end">
+                  {aa.available_actions.includes('seek_opinion') && (
+                    <button
+                      type="button"
+                      disabled={actionLoading}
+                      onClick={() => setIsSeekOpinionOpen(true)}
+                      className="py-2 px-4 rounded border border-indigo-400 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 font-semibold text-sm transition-all flex items-center gap-1.5"
+                    >
+                      <MessageSquarePlus size={14} /> Seek Opinion
+                    </button>
+                  )}
+                  {aa.available_actions.includes('return') && (
+                    <button
+                      type="button"
+                      disabled={actionLoading}
+                      onClick={() => setIsReturnModalOpen(true)}
+                      className="py-2 px-4 rounded border border-amber-400 bg-white hover:bg-amber-100/50 text-amber-800 font-semibold text-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
+                    >
+                      <RotateCcw size={14} /> Return
+                    </button>
+                  )}
+                  {aa.available_actions.includes('reject') && (
                     <button
                       type="button"
                       disabled={actionLoading}
                       onClick={() => handleAction('Reject')}
                       className="py-2 px-4 rounded border border-rose-400 bg-rose-50 hover:bg-rose-100 text-rose-800 font-semibold text-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                     >
-                      {actionLoading ? 'Processing...' : 'Reject Procurement'}
+                      {actionLoading ? 'Processing...' : 'Reject'}
                     </button>
                   )}
-                  <button
-                    type="button"
-                    disabled={actionLoading}
-                    onClick={() => handleAction('Approve')}
-                    className="py-2 px-6 rounded bg-[#1a3a6b] hover:bg-[#1a3a6b]/95 text-white font-semibold text-sm shadow transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
-                  >
-                    {actionLoading ? (
-                      <>
-                        <Loader2 size={14} className="animate-spin" />
-                        Approving...
-                      </>
-                    ) : (
-                      'Approve Request'
-                    )}
-                  </button>
+                  {aa.available_actions.includes('recommend_and_forward') && (
+                    <button
+                      type="button"
+                      disabled={actionLoading || aa.opinion_response_required}
+                      onClick={() => handleAction('Recommend & Forward')}
+                      className="py-2 px-6 rounded bg-[#1a3a6b] hover:bg-[#1a3a6b]/95 text-white font-semibold text-sm shadow transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
+                    >
+                      {actionLoading ? (
+                        <>
+                          <Loader2 size={14} className="animate-spin" />
+                          Forwarding...
+                        </>
+                      ) : (
+                        'Recommend & Forward'
+                      )}
+                    </button>
+                  )}
+                  {aa.available_actions.includes('approve') && (
+                    <button
+                      type="button"
+                      disabled={actionLoading || aa.opinion_response_required}
+                      onClick={() => handleAction('Approve')}
+                      className="py-2 px-6 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm shadow transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
+                    >
+                      {actionLoading ? (
+                        <>
+                          <Loader2 size={14} className="animate-spin" />
+                          Approving...
+                        </>
+                      ) : (
+                        'Approve'
+                      )}
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
           )}
       </div>
+      <SeekOpinionModal
+        isOpen={isSeekOpinionOpen}
+        aaId={aaId}
+        onClose={() => setIsSeekOpinionOpen(false)}
+        onSubmitted={() => {
+          refetch();
+          queryClient.invalidateQueries({ queryKey: ['administrative-approvals'] });
+          queryClient.invalidateQueries({ queryKey: ['dashboard-aas'] });
+        }}
+      />
+      <ReturnMemberModal
+        isOpen={isReturnModalOpen}
+        members={aa.eligible_return_members || []}
+        initialReason={remarks}
+        loading={actionLoading}
+        onClose={() => setIsReturnModalOpen(false)}
+        onConfirm={async (targetUserId, reason) => {
+          await handleAction('Return', { return_to_user_id: targetUserId, return_reason: reason }, reason);
+        }}
+      />
       <DirectorNomineeModal
         isOpen={isNomineeModalOpen}
         initialSelectedId={selectedDirectorNominee?.id}

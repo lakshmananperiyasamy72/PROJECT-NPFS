@@ -12,7 +12,8 @@ from app.models.inventory import Delivery, DeliveryItem, DeptAssetLog, StoresAss
 from app.models.asset import Asset, AssetMovement, AssetLog, InstallationRecord
 from app.models.administrative_approval import (
     AdministrativeApproval, AdministrativeApprovalHistory,
-    AdministrativeApprovalWorkflow, AdministrativeApprovalNominee
+    AdministrativeApprovalWorkflow, AdministrativeApprovalNominee,
+    AdministrativeApprovalOpinion,
 )
 from app.models.notification import Notification
 from app.models.supporting_approval import SupportingApproval, SupportingApprovalHistory, SupportingApprovalReferral
@@ -32,7 +33,7 @@ __all__ = [
     "Delivery", "DeliveryItem", "DeptAssetLog", "StoresAssetLog",
     "Discrepancy", "Payment",
     "Asset", "AssetMovement", "AssetLog", "InstallationRecord",
-    "AdministrativeApproval", "AdministrativeApprovalHistory", "AdministrativeApprovalWorkflow", "AdministrativeApprovalNominee",
+    "AdministrativeApproval", "AdministrativeApprovalHistory", "AdministrativeApprovalWorkflow", "AdministrativeApprovalNominee", "AdministrativeApprovalOpinion",
     "Notification",
     "SupportingApproval", "SupportingApprovalHistory", "SupportingApprovalReferral",
     "PostTenderForm", "PostTenderFormEvent",

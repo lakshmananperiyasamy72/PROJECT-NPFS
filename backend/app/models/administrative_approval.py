@@ -57,16 +57,31 @@ class AdministrativeApproval(Base):
     
     created_at: Mapped[datetime] = mapped_column(DateTime, default=func.now())
     approved_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+    # Dynamic workflow version & targeted return tracking
+    workflow_rule_id: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    workflow_version: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    returned_to_user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    returned_by_user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    return_target_step_order: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    return_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    return_attachments: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
+    resubmission_policy: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
     
     # Relationships
     budget_file: Mapped["BudgetMaster"] = relationship("BudgetMaster")
     pi: Mapped["User"] = relationship("User", foreign_keys=[pi_id])
     assigned_authority: Mapped[Optional["User"]] = relationship("User", foreign_keys=[assigned_authority_id])
+    returned_to_user: Mapped[Optional["User"]] = relationship("User", foreign_keys=[returned_to_user_id])
+    returned_by_user: Mapped[Optional["User"]] = relationship("User", foreign_keys=[returned_by_user_id])
     history: Mapped[List["AdministrativeApprovalHistory"]] = relationship(
         "AdministrativeApprovalHistory", back_populates="approval", cascade="all, delete-orphan"
     )
     nominees: Mapped[List["AdministrativeApprovalNominee"]] = relationship(
         "AdministrativeApprovalNominee", back_populates="approval", cascade="all, delete-orphan", passive_deletes=True
+    )
+    opinions: Mapped[List["AdministrativeApprovalOpinion"]] = relationship(
+        "AdministrativeApprovalOpinion", back_populates="approval", cascade="all, delete-orphan", passive_deletes=True
     )
 
 
@@ -118,7 +133,36 @@ class AdministrativeApprovalWorkflow(Base):
     skip_condition: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     # Source of Fund routing: NULL = applies to any fund (fallback), set = fund-specific variant
     source_of_fund_id: Mapped[Optional[int]] = mapped_column(ForeignKey("source_of_funds.id", ondelete="SET NULL"), nullable=True)
+    # Per-step/workflow action configuration (Seek Opinion, Return, Resubmission policies)
+    action_config: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
 
     # Relationships
     role: Mapped[Optional["RoleManager"]] = relationship("RoleManager")
     source_of_fund: Mapped[Optional["SourceOfFund"]] = relationship("SourceOfFund")
+
+
+class AdministrativeApprovalOpinion(Base):
+    __tablename__ = "administrative_approval_opinions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    aa_id: Mapped[int] = mapped_column(ForeignKey("administrative_approvals.id", ondelete="CASCADE"), nullable=False, index=True)
+    request_batch_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    requested_by_user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    requested_at_step_order: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    requested_at_role: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    recipient_user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    recipient_source: Mapped[str] = mapped_column(String(32), default="previous_member", nullable=False)
+    subject: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
+    request_remarks: Mapped[str] = mapped_column(Text, nullable=False)
+    request_attachments: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
+    response_policy: Mapped[str] = mapped_column(String(32), default="optional", nullable=False)
+    min_required_responses: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    status: Mapped[str] = mapped_column(String(32), default="pending", nullable=False)
+    response_remarks: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    response_attachments: Mapped[Optional[list]] = mapped_column(JSON, nullable=True)
+    responded_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=func.now(), nullable=False)
+
+    approval: Mapped["AdministrativeApproval"] = relationship("AdministrativeApproval", back_populates="opinions")
+    requested_by: Mapped[Optional["User"]] = relationship("User", foreign_keys=[requested_by_user_id])
+    recipient: Mapped["User"] = relationship("User", foreign_keys=[recipient_user_id])

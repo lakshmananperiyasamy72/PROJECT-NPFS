@@ -69,6 +69,9 @@ class ResolvedWorkflowStep:
     assigned_authority_name: Optional[str] = None
     authority_key: Optional[str] = None
     source_scope: Optional[str] = None
+    action_config: Optional[Dict[str, Any]] = None
+    is_apex: bool = False
+    available_actions: List[str] = field(default_factory=list)
 
     def display_label(self) -> str:
         return self.role_name or self.user_group or self.role_value or self.user_type or f"Step {self.step_order}"
@@ -93,6 +96,9 @@ class ResolvedWorkflowStep:
             "assigned_authority_name": self.assigned_authority_name,
             "authority_key": self.authority_key,
             "source_scope": self.source_scope,
+            "action_config": self.action_config,
+            "is_apex": self.is_apex,
+            "available_actions": list(self.available_actions or []),
         }
 
     @classmethod
@@ -116,7 +122,107 @@ class ResolvedWorkflowStep:
             assigned_authority_name=data.get("assigned_authority_name"),
             authority_key=data.get("authority_key"),
             source_scope=data.get("source_scope"),
+            action_config=data.get("action_config"),
+            is_apex=bool(data.get("is_apex", False)),
+            available_actions=list(data.get("available_actions") or []),
         )
+
+
+DEFAULT_ACTION_CONFIG: Dict[str, Any] = {
+    "seek_opinion_enabled": True,
+    "allow_previous_members": True,
+    "allow_other_faculty": True,
+    "opinion_recipient_mode": "multiple",
+    "opinion_response_policy": "optional",
+    "opinion_min_required": 1,
+    "opinion_attachments_enabled": True,
+    "return_enabled": True,
+    "return_scope": "any_previous",
+    "resubmission_policy": "reapprove_workflow",
+    "editable_fields_after_return": [
+        "item_description",
+        "quantity",
+        "unit_cost",
+        "gst_rate",
+        "justification",
+        "attachments",
+    ],
+    "material_change_reapproval": True,
+}
+
+NON_APPROVAL_AA_ROLES = {
+    "FACULTY",
+    "PI",
+    "DA",
+    "NOMINEE",
+    "TECHNICAL_EXPERT",
+    "TECH_EXPERT",
+    "TC_MEMBER",
+    "TECHNICAL_COMMITTEE",
+    "INFO",
+    "INFORMATIONAL",
+}
+
+
+def normalize_action_config(cfg: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    merged = dict(DEFAULT_ACTION_CONFIG)
+    if isinstance(cfg, dict):
+        for k, v in cfg.items():
+            if v is not None:
+                merged[k] = v
+    return merged
+
+
+def is_aa_approval_step(step: ResolvedWorkflowStep) -> bool:
+    if not step.is_enabled or step.is_skipped:
+        return False
+    cfg = step.action_config or {}
+    if cfg.get("submission_only") or cfg.get("informational_only") or cfg.get("nomination_only"):
+        return False
+    role_token = (step.role_value or step.user_group or "").strip().upper()
+    if role_token in NON_APPROVAL_AA_ROLES:
+        return False
+    return True
+
+
+def annotate_aa_steps_apex_and_actions(steps: List[ResolvedWorkflowStep]) -> Optional[ResolvedWorkflowStep]:
+    """Identify the file-wise dynamic Apex step and assign backend-driven available_actions."""
+    approval_indices = [idx for idx, s in enumerate(steps) if is_aa_approval_step(s)]
+    apex_idx = approval_indices[-1] if approval_indices else None
+
+    for idx, step in enumerate(steps):
+        cfg = normalize_action_config(step.action_config)
+        step.action_config = cfg
+        role_token = (step.role_value or step.user_group or "").strip().upper()
+
+        if not step.is_enabled or step.is_skipped:
+            step.is_apex = False
+            step.available_actions = []
+            continue
+
+        if role_token in {"FACULTY", "PI", "DA"} or cfg.get("submission_only"):
+            step.is_apex = False
+            step.available_actions = ["submit", "resubmit"]
+            continue
+
+        if not is_aa_approval_step(step):
+            step.is_apex = False
+            step.available_actions = []
+            continue
+
+        is_apex = idx == apex_idx
+        step.is_apex = is_apex
+        if is_apex:
+            actions = ["approve", "reject"]
+        else:
+            actions = ["recommend_and_forward"]
+        if cfg.get("seek_opinion_enabled", True):
+            actions.append("seek_opinion")
+        if cfg.get("return_enabled", True):
+            actions.append("return")
+        step.available_actions = actions
+
+    return steps[apex_idx] if apex_idx is not None else None
 
 
 def derive_purchase_type(
@@ -599,6 +705,7 @@ async def resolve_aa_workflow_from_db(
             is_enabled=row.is_enabled,
             is_skipped=is_skipped,
             source_scope=scope_label,
+            action_config=normalize_action_config(getattr(row, "action_config", None)),
         )
         if not is_skipped:
             assigned_user = await resolve_step_assigned_user(
@@ -623,6 +730,26 @@ async def resolve_aa_workflow_from_db(
             f"All enabled AA workflow steps were skipped by skip_condition for scope {winning_key}."
         )
 
+    apex_step = annotate_aa_steps_apex_and_actions(resolved_steps)
+    if apex_step is None:
+        raise WorkflowConfigurationError(
+            f"No valid Administrative Approval authority exists in resolved workflow for scope {winning_key}."
+        )
+
+    latest_version = (
+        await db.execute(
+            select(WorkflowConfigAudit.version)
+            .where(
+                and_(
+                    WorkflowConfigAudit.workflow_type == "aa",
+                    WorkflowConfigAudit.module_key == "administrative_approval",
+                )
+            )
+            .order_by(WorkflowConfigAudit.id.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none() or 1
+
     meta = {
         "procurement_id": mop.id,
         "procurement_name": mop.name,
@@ -632,6 +759,12 @@ async def resolve_aa_workflow_from_db(
         "source_of_fund_id": sof_id,
         "source_of_fund": sof_name,
         "winning_scope": scope_label,
+        "rule_id": scope_label,
+        "version": int(latest_version),
+        "apex_step_order": apex_step.step_order,
+        "apex_role": apex_step.role_value or apex_step.user_group,
+        "apex_user_group": apex_step.user_group,
+        "apex_authority_name": apex_step.assigned_authority_name,
         "resolved_at": datetime.now(timezone.utc).isoformat(),
     }
     return resolved_steps, meta

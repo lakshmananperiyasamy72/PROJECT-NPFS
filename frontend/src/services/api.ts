@@ -349,8 +349,23 @@ export const aaApi = {
     ? api.put(`/administrative-approvals/${draftId}/draft`, data)
     : api.post('/administrative-approvals/draft', data),
   removeAttachment: (id: number, docType: string) => api.delete(`/administrative-approvals/${id}/attachments/${docType}`),
-  action: (id: number, action: 'Approve' | 'Send Back' | 'Reject', remarks: string, extraData?: any) =>
+  action: (id: number, action: 'Approve' | 'Recommend & Forward' | 'Return' | 'Send Back' | 'Reject' | 'Resubmit', remarks: string, extraData?: any) =>
     api.post(`/administrative-approvals/${id}/action`, { action, remarks, ...extraData }),
+  eligibleOpinionRecipients: (id: number) =>
+    api.get(`/administrative-approvals/${id}/opinion/eligible-recipients`),
+  facultyDirectory: (params?: { department_id?: number; search?: string; designation?: string; page?: number; page_size?: number }) =>
+    api.get('/administrative-approvals/opinion/faculty-directory', { params }),
+  seekOpinion: (id: number, data: {
+    recipient_user_ids: number[];
+    recipient_source?: string;
+    subject?: string;
+    remarks: string;
+    attachments?: any[];
+    response_policy?: 'optional' | 'all_required' | 'min_required';
+    min_required_responses?: number;
+  }) => api.post(`/administrative-approvals/${id}/opinion`, data),
+  respondOpinion: (id: number, data: { opinion_id?: number; remarks: string; attachments?: any[] }) =>
+    api.post(`/administrative-approvals/${id}/opinion/respond`, data),
   uploadAttachment: (id: number, file: File, docType?: string) => {
     const formData = new FormData();
     formData.append('file', file);
