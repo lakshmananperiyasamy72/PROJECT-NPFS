@@ -287,10 +287,28 @@ export const AdministrativeApprovalDetailPage: React.FC = () => {
             <ArrowLeft size={20} />
           </button>
           <div>
-            <h1 className="text-2xl font-bold text-slate-800">
-              {aa.aa_number !== '-' ? aa.aa_number : `Admin Approval Request REQ-${aa.id}`}
-            </h1>
-            <p className="text-slate-500 text-sm">Detailed overview of administrative approval request.</p>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="text-2xl font-bold text-slate-800">
+                {aa.aa_number !== '-' ? aa.aa_number : `Admin Approval Request REQ-${aa.id}`}
+              </h1>
+              <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                aa.status === 'Administrative Approval Granted'
+                  ? 'bg-emerald-100 text-emerald-800'
+                  : aa.status === 'Rejected'
+                  ? 'bg-rose-100 text-rose-800'
+                  : String(aa.status || '').toLowerCase().includes('return')
+                  ? 'bg-amber-100 text-amber-800'
+                  : 'bg-blue-100 text-blue-800'
+              }`}>
+                {aa.status}
+              </span>
+            </div>
+            <p className="text-slate-500 text-sm">
+              Detailed overview of administrative approval request.
+              {aa.pending_with ? (
+                <> · Pending With: <strong className="text-slate-700">{aa.assigned_user ? `${aa.assigned_user} (${aa.pending_with})` : aa.pending_with}</strong></>
+              ) : null}
+            </p>
           </div>
         </div>
         
