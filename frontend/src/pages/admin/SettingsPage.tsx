@@ -135,7 +135,7 @@ export const SettingsPage: React.FC = () => {
 
   React.useEffect(() => {
     if (selectedProc !== null && categories.length > 0) {
-      const matchingCats = categories.filter((c: any) => c.procurement_id === selectedProc);
+      const matchingCats = categories.filter((c: any) => c.procurement_id === selectedProc && c.is_active !== false);
       if (matchingCats.length > 0) {
         if (selectedCat === null || !matchingCats.some((c: any) => c.id === selectedCat)) {
           setSelectedCat(matchingCats[0].id);
@@ -787,7 +787,7 @@ export const SettingsPage: React.FC = () => {
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-2">Purchase Category</label>
                 <div className="flex flex-wrap gap-2">
-                  {categories.filter((c: any) => c.procurement_id === selectedProc).map((c: any) => (
+                  {categories.filter((c: any) => c.procurement_id === selectedProc && c.is_active !== false).map((c: any) => (
                     <button key={c.id} onClick={() => setSelectedCat(c.id)} className={`px-3 py-1.5 rounded text-sm font-medium transition-colors ${selectedCat === c.id ? 'bg-[#1a3a6b] text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}>
                       {c.title} {c.requirement_type ? `(${c.requirement_type})` : '(Any Requirement)'}
                     </button>
