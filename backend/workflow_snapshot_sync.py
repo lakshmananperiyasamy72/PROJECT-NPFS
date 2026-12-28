@@ -146,9 +146,10 @@ async def _resolve_scope_ids(db, scope: Dict[str, Any], *, create_missing_catego
         min_amt = int(cat_spec["min_amount"])
         max_amt = int(cat_spec["max_amount"])
         req_type = cat_spec.get("requirement_type")
-        cat = (
+        candidates = (
             await db.execute(
-                select(PurchaseCategory).where(
+                select(PurchaseCategory)
+                .where(
                     and_(
                         PurchaseCategory.procurement_id == proc_id,
                         PurchaseCategory.min_amount == min_amt,
@@ -156,8 +157,13 @@ async def _resolve_scope_ids(db, scope: Dict[str, Any], *, create_missing_catego
                         PurchaseCategory.requirement_type == req_type,
                     )
                 )
+                .order_by(PurchaseCategory.is_active.desc(), PurchaseCategory.id.desc())
             )
-        ).scalar_one_or_none()
+        ).scalars().all()
+        target_title = cat_spec.get("title")
+        cat = next((c for c in candidates if c.is_active and target_title and c.title == target_title), None)
+        if not cat:
+            cat = next((c for c in candidates if c.is_active), None) or (candidates[0] if candidates else None)
         if not cat and create_missing_category:
             cat = PurchaseCategory(
                 title=cat_spec.get("title") or f"{proc_name}: Rs. {min_amt:,} to Rs. {max_amt:,}",
