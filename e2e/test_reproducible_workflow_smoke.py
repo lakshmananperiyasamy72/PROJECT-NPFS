@@ -110,6 +110,10 @@ def navigate_spa(page, path: str):
             page.locator('a[href="/administrative-approvals"]:visible').first.click()
             page.wait_for_url(lambda url: "/administrative-approvals" in url, timeout=10000)
         page.wait_for_load_state("networkidle")
+        if "/administrative-approvals" not in page.url:
+            page.locator('a[href="/administrative-approvals"]').first.evaluate("el => el.click()")
+            page.wait_for_url(lambda url: "/administrative-approvals" in url, timeout=10000)
+            page.wait_for_load_state("networkidle")
         try:
             page.wait_for_selector(f'a[href="{path}"]', timeout=15000)
         except Exception:
