@@ -103,6 +103,12 @@ def navigate_spa(page, path: str):
                 page.wait_for_load_state("networkidle")
             _open_drawer_if_needed()
         page.locator('a[href="/administrative-approvals"]').first.evaluate("el => el.click()")
+        try:
+            page.wait_for_url(lambda url: "/administrative-approvals" in url, timeout=8000)
+        except Exception:
+            _open_drawer_if_needed()
+            page.locator('a[href="/administrative-approvals"]:visible').first.click()
+            page.wait_for_url(lambda url: "/administrative-approvals" in url, timeout=10000)
         page.wait_for_load_state("networkidle")
         try:
             page.wait_for_selector(f'a[href="{path}"]', timeout=15000)
