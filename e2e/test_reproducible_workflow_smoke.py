@@ -72,25 +72,41 @@ def ui_login(page, email: str, password: str = "password"):
 
 def navigate_spa(page, path: str):
     """Navigate client-side via React Router links so RefreshRedirect on hard reload does not bounce to /home."""
-    direct = page.locator(f'a[href="{path}"]').first
-    if direct.count() > 0:
-        direct.click()
+    def _open_drawer_if_needed():
+        if page.locator('button[aria-label="Open navigation menu"]').count() > 0:
+            btn = page.locator('button[aria-label="Open navigation menu"]').first
+            if btn.is_visible():
+                btn.click()
+
+    if page.locator(f'a[href="{path}"]:visible').count() > 0:
+        page.locator(f'a[href="{path}"]:visible').first.click()
         page.wait_for_load_state("networkidle")
         return
-    # If on /home without sidebar, enter dashboard first
-    dash = page.locator('a[href="/dashboard"], button:has-text("Dashboard"), text=Dashboard').first
-    if dash.count() > 0:
-        dash.click()
-        page.wait_for_load_state("networkidle")
-    link = page.locator(f'a[href="{path}"]').first
-    if link.count() > 0:
-        link.click()
+
+    if path == "/admin/settings":
+        if page.locator('a[href="/dashboard"]:visible').count() > 0 and page.locator('button[aria-label="Open navigation menu"]').count() == 0:
+            page.locator('a[href="/dashboard"]:visible').first.click()
+            page.wait_for_load_state("networkidle")
+        _open_drawer_if_needed()
+        page.locator('a[href="/admin/settings"]:visible').first.click()
         page.wait_for_load_state("networkidle")
         return
-    page.evaluate(
-        "(p) => { window.history.pushState({}, '', p); window.dispatchEvent(new PopStateEvent('popstate')); }",
-        path,
-    )
+
+    if path.startswith("/administrative-approvals/"):
+        if page.locator('a[href="/administrative-approvals"]:visible').count() == 0:
+            if page.locator('a[href="/dashboard"]:visible').count() > 0 and page.locator('button[aria-label="Open navigation menu"]').count() == 0:
+                page.locator('a[href="/dashboard"]:visible').first.click()
+                page.wait_for_load_state("networkidle")
+            _open_drawer_if_needed()
+        page.locator('a[href="/administrative-approvals"]:visible').first.click()
+        page.wait_for_load_state("networkidle")
+        page.wait_for_selector(f'a[href="{path}"]', timeout=15000)
+        page.locator(f'a[href="{path}"]').first.click()
+        page.wait_for_load_state("networkidle")
+        return
+
+    _open_drawer_if_needed()
+    page.locator(f'a[href="{path}"]:visible').first.click()
     page.wait_for_load_state("networkidle")
 
 
