@@ -163,12 +163,12 @@ def run_smoke():
         page.wait_for_selector("text=Published Preview", timeout=10000)
         preview_box = page.locator("div.bg-slate-50", has_text="Published Preview").first
         preview_text = preview_box.inner_text()
-        for expected in ("HOD", "Dean P&D", "Director"):
+        for expected in ("HOD", "Dean P&D", "Registrar"):
             assert expected in preview_text, f"Missing '{expected}' in preview: {preview_text}"
         assert ("Associate Dean P&D" in preview_text or "ADPD" in preview_text), f"Missing ADPD in preview: {preview_text}"
         assert "Internal Auditor" not in preview_text, f"Unexpected IA in preview: {preview_text}"
         page.screenshot(path=str(SCREENSHOT_DIR / "admin_preview_3l.png"), full_page=True)
-        print("Verified Admin Settings Published Preview: HOD -> Associate Dean P&D -> Dean P&D -> Director")
+        print("Verified Admin Settings Published Preview: HOD -> Associate Dean P&D -> Dean P&D -> Registrar")
 
         # 2. Create fresh matching 3L GeM CSE CAPEX budget & AA, then verify Pending With in UI
         dean_op, _ = api_login("dean.pd@nitt.edu")
@@ -176,7 +176,7 @@ def run_smoke():
         pi_op, pi_u = api_login("faculty.cse@nitt.edu")
         adpd_op, _ = api_login("vg.pd@nitt.edu")
         ia_op, _ = api_login("ia@nitt.edu")
-        dir_op, _ = api_login("director@nitt.edu")
+        reg_op, _ = api_login("registrar@nitt.edu")
 
         _, depts = api_json(dean_op, "GET", "/api/admin/departments")
         cse_id = next(d["id"] for d in depts if d["short_code"] == "CSE")
@@ -234,11 +234,11 @@ def run_smoke():
         p_hod = ctx_hod.new_page()
         ui_login(p_hod, "hod.cse@nitt.edu")
         navigate_spa(p_hod, f"/administrative-approvals/{aa_id}")
-        p_hod.wait_for_selector("text=Pending with HOD", timeout=15000)
+        p_hod.wait_for_selector("text=With HOD", timeout=15000)
         p_hod.screenshot(path=str(SCREENSHOT_DIR / "aa_pending_hod.png"), full_page=True)
         ctx_hod.close()
 
-        # Progress HOD -> ADPD -> Dean P&D, verify Pending with Director in UI & IA blocked
+        # Progress HOD -> ADPD -> Dean P&D, verify With Registrar in UI & IA blocked
         for lbl, op in [("HOD", hod_op), ("ADPD", adpd_op), ("Dean P&D", dean_op)]:
             st_a, res_a = api_json(op, "POST", f"/api/administrative-approvals/{aa_id}/action", {"action": "Recommend & Forward", "remarks": lbl})
             assert st_a == 200, f"{lbl} failed: {st_a} {res_a}"
@@ -246,20 +246,20 @@ def run_smoke():
         st_ia, _ = api_json(ia_op, "POST", f"/api/administrative-approvals/{aa_id}/action", {"action": "Approve", "remarks": "IA blocked"})
         assert st_ia == 403, f"Expected IA 403, got {st_ia}"
 
-        ctx_dir = browser.new_context(viewport={"width": 1440, "height": 900})
-        p_dir = ctx_dir.new_page()
-        ui_login(p_dir, "director@nitt.edu")
-        navigate_spa(p_dir, f"/administrative-approvals/{aa_id}")
-        p_dir.wait_for_selector("text=Pending with Director", timeout=15000)
-        p_dir.screenshot(path=str(SCREENSHOT_DIR / "aa_pending_director.png"), full_page=True)
-        ctx_dir.close()
+        ctx_reg = browser.new_context(viewport={"width": 1440, "height": 900})
+        p_reg = ctx_reg.new_page()
+        ui_login(p_reg, "registrar@nitt.edu")
+        navigate_spa(p_reg, f"/administrative-approvals/{aa_id}")
+        p_reg.wait_for_selector("text=With Registrar", timeout=15000)
+        p_reg.screenshot(path=str(SCREENSHOT_DIR / "aa_pending_registrar.png"), full_page=True)
+        ctx_reg.close()
 
-        st_dir, _ = api_json(dir_op, "POST", f"/api/administrative-approvals/{aa_id}/action", {"action": "Approve", "remarks": "Director ok"})
-        assert st_dir == 200
+        st_reg, _ = api_json(reg_op, "POST", f"/api/administrative-approvals/{aa_id}/action", {"action": "Approve", "remarks": "Registrar ok"})
+        assert st_reg == 200
         _, aa_end = api_json(pi_op, "GET", f"/api/administrative-approvals/{aa_id}")
         assert aa_end["status"] == "Administrative Approval Granted"
         assert aa_end["budget_info"]["file_no"] == fno
-        print(f"Verified AA ID={aa_id} ({fno}): Pending with HOD -> ADPD -> Dean P&D -> Pending with Director -> Administrative Approval Granted")
+        print(f"Verified AA ID={aa_id} ({fno}): With HOD -> ADPD -> Dean P&D -> With Registrar -> Administrative Approval Granted")
 
         browser.close()
 
