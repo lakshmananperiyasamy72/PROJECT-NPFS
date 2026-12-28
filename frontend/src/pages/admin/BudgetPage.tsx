@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Plus, Edit2, Filter, Upload, Download, Loader2, AlertCircle, CheckCircle, Users, Award, ShieldAlert, Lock, Paperclip, RefreshCw, CalendarDays, X } from 'lucide-react';
@@ -72,6 +72,15 @@ export const BudgetPage: React.FC = () => {
     queryKey: queryKeys.admin.financialYears, 
     queryFn: () => adminApi.financialYears().then(res => res.data) 
   });
+
+  useEffect(() => {
+    if (fyFilter === 'all' && fys.length > 0) {
+      const activeFy = fys.find((f: any) => f.is_active);
+      if (activeFy) {
+        setFyFilter(String(activeFy.id));
+      }
+    }
+  }, [fys]);
 
   // Nominee Options Queries
   const { data: faculties = [] } = useQuery({

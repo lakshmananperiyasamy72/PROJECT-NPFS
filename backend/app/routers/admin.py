@@ -3430,6 +3430,10 @@ async def preview_workflow_rule(
     category_id = body.get("category_id")
     purchase_type = body.get("purchase_type") or "others"
     source_of_fund_id = body.get("source_of_fund_id")
+    fund = body.get("fund")
+    department_type = body.get("department_type")
+    item_type = body.get("item_type")
+    purpose = body.get("purpose")
     department_id = body.get("department_id")
     amount = float(body.get("amount") or 300000.0)
     budget_file_id = body.get("budget_file_id")

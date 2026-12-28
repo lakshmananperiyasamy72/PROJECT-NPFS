@@ -1,4 +1,4 @@
-﻿"""
+"""
 Versioned Institutional Rule Resolver for NIT Tiruchirappalli Stores & Purchase (NPFS).
 Derived from Forms1.zip (Administrative Approval, Specifications, LPC, PAC, Nomination,
 Single/Two-Bid Evaluation, Financial Approval, Negotiation, Cancellation, LD Waiver).
@@ -394,9 +394,9 @@ def validate_procurement_eligibility(
     """Enforce distinct procurement eligibility rules (separate from AA thresholds)."""
     amt = Decimal(str(estimated_amount))
     canonical = canonicalize_procurement_mode(procurement_mode)
-    if canonical == MODE_DIRECT and amt > THRESHOLD_GFR154:
+    if canonical == MODE_DIRECT and amt > THRESHOLD_1L:
         raise ValueError(
-            f"Direct Purchase (GFR 154) is only eligible up to Rs. {THRESHOLD_GFR154:,.0f}."
+            f"Direct Purchase (GFR 154) is only eligible up to Rs. {THRESHOLD_1L:,.0f}."
         )
     if canonical == MODE_GTE:
         raise UnresolvedPolicyError(
