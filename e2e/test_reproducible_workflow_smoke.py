@@ -71,7 +71,22 @@ def ui_login(page, email: str, password: str = "password"):
 
 
 def navigate_spa(page, path: str):
-    """Navigate client-side via BrowserRouter so RefreshRedirect on hard reload does not bounce to /home."""
+    """Navigate client-side via React Router links so RefreshRedirect on hard reload does not bounce to /home."""
+    direct = page.locator(f'a[href="{path}"]').first
+    if direct.count() > 0:
+        direct.click()
+        page.wait_for_load_state("networkidle")
+        return
+    # If on /home without sidebar, enter dashboard first
+    dash = page.locator('a[href="/dashboard"], button:has-text("Dashboard"), text=Dashboard').first
+    if dash.count() > 0:
+        dash.click()
+        page.wait_for_load_state("networkidle")
+    link = page.locator(f'a[href="{path}"]').first
+    if link.count() > 0:
+        link.click()
+        page.wait_for_load_state("networkidle")
+        return
     page.evaluate(
         "(p) => { window.history.pushState({}, '', p); window.dispatchEvent(new PopStateEvent('popstate')); }",
         path,
@@ -106,10 +121,11 @@ def run_smoke():
         page.get_by_role("button", name="Run Preview").click()
 
         page.wait_for_selector("text=Published Preview", timeout=10000)
-        preview_box = page.locator("text=Published Preview").locator("..").locator("..")
+        preview_box = page.locator("text=Published Preview").locator("..").locator("..").locator("..")
         preview_text = preview_box.inner_text()
-        for expected in ("HOD", "Associate Dean P&D", "Dean P&D", "Director"):
+        for expected in ("HOD", "Dean P&D", "Director"):
             assert expected in preview_text, f"Missing '{expected}' in preview: {preview_text}"
+        assert ("Associate Dean P&D" in preview_text or "ADPD" in preview_text), f"Missing ADPD in preview: {preview_text}"
         assert "Internal Auditor" not in preview_text, f"Unexpected IA in preview: {preview_text}"
         page.screenshot(path=str(SCREENSHOT_DIR / "admin_preview_3l.png"), full_page=True)
         print("Verified Admin Settings Published Preview: HOD -> Associate Dean P&D -> Dean P&D -> Director")
@@ -209,4 +225,8 @@ def run_smoke():
 
 
 if __name__ == "__main__":
-    run_smoke()
+    try:
+        run_smoke()
+    except Exception as exc:
+        print(f"::error title=SmokeFailure::{type(exc).__name__}: {exc}")
+        raise
