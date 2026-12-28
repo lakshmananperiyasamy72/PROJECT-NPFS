@@ -104,7 +104,11 @@ def navigate_spa(page, path: str):
             _open_drawer_if_needed()
         page.locator('a[href="/administrative-approvals"]').first.evaluate("el => el.click()")
         page.wait_for_load_state("networkidle")
-        page.wait_for_selector(f'a[href="{path}"]', timeout=15000)
+        try:
+            page.wait_for_selector(f'a[href="{path}"]', timeout=15000)
+        except Exception:
+            page.screenshot(path=str(SCREENSHOT_DIR / "failure_aa_list.png"), full_page=True)
+            raise
         page.locator(f'a[href="{path}"]').first.evaluate("el => el.click()")
         page.wait_for_load_state("networkidle")
         return
