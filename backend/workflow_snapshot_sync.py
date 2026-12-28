@@ -393,6 +393,48 @@ async def import_published_snapshots(
         imported.append({"index": idx, "scope": scope, "version": audit.version, "step_ids": created_ids})
 
     await db.commit()
+
+    if overwrite_existing and target_indices is None:
+        from app.models.budget import ProcurementManager, PurchaseCategory
+
+        proc_names = {
+            (r.get("scope") or {}).get("procurement_mode")
+            for r in data.get("aa_rules", [])
+            if (r.get("scope") or {}).get("procurement_mode")
+        }
+        active_keys = set()
+        for r in data.get("aa_rules", []):
+            sc = r.get("scope") or {}
+            cat_spec = sc.get("category")
+            if sc.get("procurement_mode") and isinstance(cat_spec, dict):
+                active_keys.add((
+                    sc["procurement_mode"],
+                    cat_spec.get("title"),
+                    int(cat_spec["min_amount"]),
+                    int(cat_spec["max_amount"]),
+                    cat_spec.get("requirement_type"),
+                ))
+        if proc_names:
+            procs = (await db.execute(select(ProcurementManager).where(ProcurementManager.name.in_(proc_names)))).scalars().all()
+            proc_id_to_name = {p.id: p.name for p in procs}
+            all_cats = (
+                await db.execute(
+                    select(PurchaseCategory)
+                    .where(PurchaseCategory.procurement_id.in_(list(proc_id_to_name.keys())))
+                    .order_by(PurchaseCategory.id)
+                )
+            ).scalars().all()
+            seen_active = set()
+            for c in all_cats:
+                pname = proc_id_to_name.get(c.procurement_id)
+                key = (pname, c.title, int(c.min_amount), int(c.max_amount), c.requirement_type)
+                if key in active_keys and key not in seen_active:
+                    c.is_active = True
+                    seen_active.add(key)
+                else:
+                    c.is_active = False
+            await db.commit()
+
     return {
         "imported_count": len(imported),
         "imported": imported,
