@@ -537,6 +537,13 @@ async def seed():
                 if seeded_aa_count:
                     await db.commit()
                     print(f"  Seeded {seeded_aa_count} default category-specific Administrative Approval workflow steps in already populated DB.")
+            try:
+                from workflow_snapshot_sync import import_published_snapshots
+                snap_res = await import_published_snapshots(db, overwrite_existing=False)
+                if snap_res["imported_count"]:
+                    print(f"  Imported {snap_res['imported_count']} bundled published workflow rule(s).")
+            except Exception as exc:
+                print(f"  Note: bundled workflow snapshot sync skipped: {exc}")
             print("✓ Database is already populated. Skipping seeding to preserve user data.")
             return
 
@@ -549,10 +556,13 @@ async def seed():
             "notifications",
             "asset_logs", "asset_movements", "assets", "payments", "discrepancies",
             "stores_asset_logs", "dept_asset_logs", "delivery_items", "deliveries",
-            "bill_passings", "tender_cancellations", "po_cancellations", "pr_referrals",
+            "bill_passings", "tender_cancellations", "po_cancellations", "purchase_orders", "pr_referrals",
+            "post_tender_form_events", "post_tender_forms",
+            "supporting_approval_referrals", "supporting_approval_history", "supporting_approvals",
             "purchase_request_assignments", "purchase_request_history", "purchase_request_flows",
             "technical_evaluations", "financial_evaluations", "commercial_evaluations",
             "documents", "purchase_request_items", "purchase_requests",
+            "administrative_approval_opinions", "administrative_approval_nominees",
             "administrative_approval_history", "administrative_approvals",
             "budget_reallocations", "budget_master"
         ]
@@ -1254,10 +1264,13 @@ async def seed():
                 "notifications",
                 "asset_logs", "asset_movements", "assets", "payments", "discrepancies",
                 "stores_asset_logs", "dept_asset_logs", "delivery_items", "deliveries",
-                "bill_passings", "tender_cancellations", "po_cancellations", "pr_referrals",
+                "bill_passings", "tender_cancellations", "po_cancellations", "purchase_orders", "pr_referrals",
+                "post_tender_form_events", "post_tender_forms",
+                "supporting_approval_referrals", "supporting_approval_history", "supporting_approvals",
                 "purchase_request_assignments", "purchase_request_history", "purchase_request_flows",
                 "technical_evaluations", "financial_evaluations", "commercial_evaluations",
                 "documents", "purchase_request_items", "purchase_requests",
+                "administrative_approval_opinions", "administrative_approval_nominees",
                 "administrative_approval_history", "administrative_approvals",
                 "budget_reallocations", "budget_master"
             ]

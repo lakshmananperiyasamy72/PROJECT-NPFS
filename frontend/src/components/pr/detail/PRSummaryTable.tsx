@@ -2,7 +2,7 @@ import React from 'react';
 import { FileText, Download, ChevronRight } from 'lucide-react';
 import { PurchaseRequest } from '../../../types';
 import { useAuth } from '../../../context/AuthContext';
-import { formatFileNo } from '../../../utils/format';
+import { formatFileNo, formatStatusLabel } from '../../../utils/format';
 import { DocumentActions } from '../../common/DocumentViewer';
 
 interface PRSummaryTableProps {
@@ -143,7 +143,7 @@ export const PRSummaryTable: React.FC<PRSummaryTableProps> = ({ pr, formatCurren
             <tbody>
               <SectionTitle num={2} title="Administrative Approval Reference" />
               <DocRow label="AA Reference No." value={linkedAA.reference_number || `AA-${linkedAA.id}`} />
-              <DocRow label="AA Status" value={linkedAA.status} />
+              <DocRow label="AA Status" value={formatStatusLabel(linkedAA.status)} />
               {linkedAA.budget_file && (
                 <DocRow label="Budget File" value={formatFileNo(linkedAA.budget_file.file_no, user?.role?.group_key)} />
               )}

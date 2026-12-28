@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { formatCurrency } from '../utils/format';
+import { formatCurrency, formatStatusLabel } from '../utils/format';
 import { Plus, Search, Filter, ArrowUpDown } from 'lucide-react';
 import { aaApi } from '../services/api';
 import { useAuth } from '../context/AuthContext';
@@ -9,7 +9,7 @@ import { useAuth } from '../context/AuthContext';
 export const AdministrativeApprovalsListPage: React.FC = () => {
   const { isRole } = useAuth();
   const [search, setSearch] = useState('');
-  const [activeTab, setActiveTab] = useState<'all' | 'pending' | 'approved' | 'returned' | 'rejected'>('all');
+  const [activeTab, setActiveTab] = useState<'all' | 'pending_my_action' | 'pending' | 'opinion_requested' | 'awaiting_opinion' | 'approved' | 'returned' | 'rejected'>('all');
   const [statusFilter, setStatusFilter] = useState('');
   const [fundFilter, setFundFilter] = useState('');
   const [sortBy, setSortBy] = useState('created_at');
@@ -33,6 +33,15 @@ export const AdministrativeApprovalsListPage: React.FC = () => {
   const filteredApprovals = React.useMemo(() => {
     return approvals.filter((aa: any) => {
       const status = aa.status || '';
+      if (activeTab === 'pending_my_action') {
+        return Boolean(aa.can_act) || Boolean(aa.my_pending_opinion_id);
+      }
+      if (activeTab === 'opinion_requested') {
+        return Boolean(aa.my_pending_opinion_id);
+      }
+      if (activeTab === 'awaiting_opinion') {
+        return Array.isArray(aa.pending_opinions) && aa.pending_opinions.length > 0;
+      }
       if (activeTab === 'approved') {
         return status === 'Administrative Approval Granted';
       }
@@ -69,6 +78,7 @@ export const AdministrativeApprovalsListPage: React.FC = () => {
       case 'Rejected':
         return 'bg-rose-50 border border-rose-200 text-rose-800 font-bold';
       case 'Returned to PI':
+      case 'Returned for Correction':
         return 'bg-amber-50 border border-amber-200 text-amber-800 font-bold';
       case 'Submitted to HOD':
         return 'bg-blue-50 border border-blue-200 text-blue-800 font-semibold';
@@ -126,8 +136,8 @@ export const AdministrativeApprovalsListPage: React.FC = () => {
           >
             <option value="">All Statuses</option>
             <option value="Submitted to HOD">Submitted to HOD</option>
-            <option value="Pending with ADPD">Pending with ADPD</option>
-            <option value="Pending with Director">Pending with Director</option>
+            <option value="Pending with ADPD">With ADPD</option>
+            <option value="Pending with Director">With Director</option>
             <option value="Returned to PI">Returned to PI</option>
             <option value="Administrative Approval Granted">Administrative Approval Granted</option>
             <option value="Rejected">Rejected</option>
@@ -150,15 +160,36 @@ export const AdministrativeApprovalsListPage: React.FC = () => {
       </div>
 
       {/* Tab Navigation */}
-      <div className="flex border-b border-slate-200 gap-0 px-1">
+      <div className="flex flex-wrap border-b border-slate-200 gap-0 px-1">
         {[
           { key: 'all', label: 'All Requests', count: approvals.length, color: 'border-[#1a3a6b] text-[#1a3a6b]', bg: 'bg-blue-100 text-[#1a3a6b]' },
+          {
+            key: 'pending_my_action',
+            label: 'Pending My Action',
+            count: approvals.filter((aa: any) => Boolean(aa.can_act) || Boolean(aa.my_pending_opinion_id)).length,
+            color: 'border-indigo-500 text-indigo-700',
+            bg: 'bg-indigo-50 text-indigo-700',
+          },
           { 
             key: 'pending', 
             label: 'Pending', 
             count: approvals.filter((aa: any) => (aa.status || '') !== 'Administrative Approval Granted' && (aa.status || '') !== 'Rejected' && !(aa.status || '').toLowerCase().includes('returned')).length,
             color: 'border-blue-500 text-blue-700',
             bg: 'bg-blue-50 text-blue-700' 
+          },
+          {
+            key: 'opinion_requested',
+            label: 'Opinion Requested',
+            count: approvals.filter((aa: any) => Boolean(aa.my_pending_opinion_id)).length,
+            color: 'border-cyan-500 text-cyan-700',
+            bg: 'bg-cyan-50 text-cyan-700',
+          },
+          {
+            key: 'awaiting_opinion',
+            label: 'Awaiting Opinion',
+            count: approvals.filter((aa: any) => Array.isArray(aa.pending_opinions) && aa.pending_opinions.length > 0).length,
+            color: 'border-violet-500 text-violet-700',
+            bg: 'bg-violet-50 text-violet-700',
           },
           { 
             key: 'approved', 
@@ -169,7 +200,7 @@ export const AdministrativeApprovalsListPage: React.FC = () => {
           },
           { 
             key: 'returned', 
-            label: 'Returned', 
+            label: 'Returned for Correction', 
             count: approvals.filter((aa: any) => (aa.status || '').toLowerCase().includes('returned')).length,
             color: 'border-amber-500 text-amber-700',
             bg: 'bg-amber-50 text-amber-800' 
@@ -261,13 +292,32 @@ export const AdministrativeApprovalsListPage: React.FC = () => {
                   <td className="px-5 py-4 text-right text-slate-800 font-bold">{formatCurrency(aa.total_cost)}</td>
                   <td className="px-5 py-4 text-center">
                     <span className={`px-2.5 py-1 rounded text-xs inline-block ${getStatusBadgeClass(aa.status)}`}>
-                      {aa.status}
+                      {formatStatusLabel(aa.status)}
                     </span>
+                    {aa.my_pending_opinion_id && (
+                      <span className="mt-1 px-2 py-0.5 rounded bg-cyan-50 border border-cyan-200 text-cyan-800 text-[10px] font-semibold block">
+                        Opinion Requested
+                      </span>
+                    )}
+                    {Array.isArray(aa.pending_opinions) && aa.pending_opinions.length > 0 && (
+                      <span className="mt-1 px-2 py-0.5 rounded bg-violet-50 border border-violet-200 text-violet-800 text-[10px] font-semibold block">
+                        Awaiting Opinion ({aa.pending_opinions.length})
+                      </span>
+                    )}
                   </td>
                   <td className="px-5 py-4">
-                    <span className="text-slate-700 font-semibold">
-                      {aa.pending_with === 'PI' ? 'PI (Initiator)' : aa.pending_with}
+                    <span className="text-slate-700 font-semibold block">
+                      {aa.assigned_user
+                        ? `${aa.assigned_user} (${aa.pending_with === 'PI' ? 'PI' : aa.pending_with})`
+                        : aa.pending_with === 'PI'
+                        ? 'PI (Initiator)'
+                        : aa.pending_with}
                     </span>
+                    {aa.returned_by_name && (
+                      <span className="text-[11px] text-amber-700 block">
+                        Returned by {aa.returned_by_name}
+                      </span>
+                    )}
                   </td>
                   <td className="px-5 py-4 text-xs text-slate-500 font-medium">
                     {aa.submitted_date ? new Date(aa.submitted_date).toLocaleDateString() : '—'}

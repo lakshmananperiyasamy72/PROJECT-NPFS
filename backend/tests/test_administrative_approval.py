@@ -613,19 +613,19 @@ async def test_duplicate_steps_and_nomineeless_routing(db_session):
     assert create_res["message"] == "Administrative Approval request created successfully."
     aa_id = create_res["id"]
 
-    # 6. Action 1: HOD Approves
+    # 6. Action 1: HOD Recommends & Forwards
     action_res = await action_aa(
         aa_id=aa_id,
-        body={"action": "Approve", "remarks": "HOD approval, no nominees"},
+        body={"action": "Recommend & Forward", "remarks": "HOD approval, no nominees"},
         db=db_session,
         user=hod
     )
     assert action_res["status"] == "Pending with ADPD"
 
-    # 7. Action 2: ADPD Approves -> Pending with Dean (idx 2)
+    # 7. Action 2: ADPD Recommends & Forwards -> Pending with Dean (idx 2)
     action_res = await action_aa(
         aa_id=aa_id,
-        body={"action": "Approve", "remarks": "ADPD approves"},
+        body={"action": "Recommend & Forward", "remarks": "ADPD approves"},
         db=db_session,
         user=adpd
     )
@@ -636,20 +636,20 @@ async def test_duplicate_steps_and_nomineeless_routing(db_session):
     aa = aa_res.scalar_one()
     assert aa.pending_with == "Dean"
 
-    # 8. Action 3: First Dean Approves -> Pending with Dean (idx 3)
+    # 8. Action 3: First Dean Recommends & Forwards -> Pending with Dean (idx 3)
     action_res = await action_aa(
         aa_id=aa_id,
-        body={"action": "Approve", "remarks": "First Dean approves"},
+        body={"action": "Recommend & Forward", "remarks": "First Dean approves"},
         db=db_session,
         user=dean
     )
     assert action_res["status"] == "Pending with Dean"
 
-    # 9. Action 4: Second Dean Approves -> Pending with Director
+    # 9. Action 4: Second Dean Recommends & Forwards -> Pending with Director
     # Since our state-machine history-tracing keeps track, it must advance to Director
     action_res = await action_aa(
         aa_id=aa_id,
-        body={"action": "Approve", "remarks": "Second Dean approves"},
+        body={"action": "Recommend & Forward", "remarks": "Second Dean approves"},
         db=db_session,
         user=dean
     )
@@ -787,10 +787,10 @@ async def test_dynamic_workflow_realignment(db_session):
     create_res = await create_aa(body, db_session, faculty)
     aa_id = create_res["id"]
 
-    # 6. HOD Approves
+    # 6. HOD Recommends & Forwards
     await action_aa(
         aa_id=aa_id,
-        body={"action": "Approve", "remarks": "HOD approves"},
+        body={"action": "Recommend & Forward", "remarks": "HOD approves"},
         db=db_session,
         user=hod
     )
@@ -814,10 +814,10 @@ async def test_dynamic_workflow_realignment(db_session):
     await db_session.refresh(aa)
     assert aa.pending_with == "Dean"
 
-    # 9. Dean approves
+    # 9. Dean Recommends & Forwards
     await action_aa(
         aa_id=aa_id,
-        body={"action": "Approve", "remarks": "Dean approves"},
+        body={"action": "Recommend & Forward", "remarks": "Dean approves"},
         db=db_session,
         user=dean
     )
@@ -961,10 +961,10 @@ async def test_workflow_realignment_insert_middle(db_session):
     create_res = await create_aa(body, db_session, faculty)
     aa_id = create_res["id"]
 
-    # 6. HOD Approves (routes to ADPD)
+    # 6. HOD Recommends & Forwards (routes to ADPD)
     await action_aa(
         aa_id=aa_id,
-        body={"action": "Approve", "remarks": "HOD approves"},
+        body={"action": "Recommend & Forward", "remarks": "HOD approves"},
         db=db_session,
         user=hod
     )
@@ -974,10 +974,10 @@ async def test_workflow_realignment_insert_middle(db_session):
     aa = aa_res.scalar_one()
     assert aa.pending_with == "ADPD"
 
-    # 7. ADPD Approves (routes to Dean)
+    # 7. ADPD Recommends & Forwards (routes to Dean)
     await action_aa(
         aa_id=aa_id,
-        body={"action": "Approve", "remarks": "ADPD approves"},
+        body={"action": "Recommend & Forward", "remarks": "ADPD approves"},
         db=db_session,
         user=adpd
     )
@@ -1005,10 +1005,10 @@ async def test_workflow_realignment_insert_middle(db_session):
     await db_session.refresh(aa)
     assert aa.pending_with == "IA"
 
-    # 10. IA Approves (since HOD and ADPD are already approved, it should skip ADPD and route to Dean!)
+    # 10. IA Recommends & Forwards (since HOD and ADPD are already approved, it should skip ADPD and route to Dean!)
     await action_aa(
         aa_id=aa_id,
-        body={"action": "Approve", "remarks": "IA approves"},
+        body={"action": "Recommend & Forward", "remarks": "IA approves"},
         db=db_session,
         user=ia_user
     )
@@ -1157,20 +1157,20 @@ async def test_administrative_approval_source_of_fund_workflow_merging(db_sessio
     aa = aa_res.scalar_one()
     assert aa.pending_with == "HOD"
 
-    # 7. HOD Approves (routes to ADPD)
+    # 7. HOD Recommends & Forwards (routes to ADPD)
     await action_aa(
         aa_id=aa_id,
-        body={"action": "Approve", "remarks": "HOD approves"},
+        body={"action": "Recommend & Forward", "remarks": "HOD approves"},
         db=db_session,
         user=hod
     )
     await db_session.refresh(aa)
     assert aa.pending_with == "ADPD"
 
-    # 8. ADPD Approves (routes to Dean)
+    # 8. ADPD Recommends & Forwards (routes to Dean)
     await action_aa(
         aa_id=aa_id,
-        body={"action": "Approve", "remarks": "ADPD approves"},
+        body={"action": "Recommend & Forward", "remarks": "ADPD approves"},
         db=db_session,
         user=adpd
     )

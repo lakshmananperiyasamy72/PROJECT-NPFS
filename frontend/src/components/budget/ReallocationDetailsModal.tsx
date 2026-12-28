@@ -13,6 +13,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { budgetApi } from '../../services/api';
+import { formatStatusLabel } from '../../utils/format';
 import { queryKeys } from '../../config/queryKeys';
 import { formatCurrency } from '../../utils/format';
 
@@ -186,7 +187,7 @@ export const ReallocationDetailsModal: React.FC<ReallocationDetailsModalProps> =
                           <div className="flex items-center gap-2">
                             <span className="font-mono font-bold text-[#1a3a6b]">{aa.aa_number || `AA #${aa.id}`}</span>
                             <span className="px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-semibold uppercase text-[10px]">
-                              {aa.status}
+                              {formatStatusLabel(aa.status)}
                             </span>
                           </div>
                           <span className="font-bold text-slate-900">{formatCurrency(aa.total_cost)}</span>

@@ -300,6 +300,20 @@ def _serialize_sa(sa: SupportingApproval) -> dict:
             }
             for r in (sa.referrals or [])
         ],
+        "pending_opinions": [
+            {
+                "id": r.id,
+                "recipient_user_id": r.referred_to_id,
+                "recipient_name": r.referred_to.name if r.referred_to else None,
+                "status": r.status,
+            }
+            for r in (sa.referrals or [])
+            if (r.status or "").lower() == "pending" and (r.referral_type or "") == "opinion"
+        ],
+        "opinion_response_required": any(
+            (r.status or "").lower() == "pending" and (r.referral_type or "") == "opinion"
+            for r in (sa.referrals or [])
+        ),
     }
 
 

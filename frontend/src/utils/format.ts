@@ -31,3 +31,8 @@ export const formatFileNo = (fileNo?: string | null, userRole?: string | null): 
   }
   return fileNo;
 };
+
+export const formatStatusLabel = (status?: string | null): string => {
+  if (!status) return '—';
+  return status.replace(/^Pending with\s+/i, 'With ');
+};

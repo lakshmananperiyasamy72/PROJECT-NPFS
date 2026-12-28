@@ -592,7 +592,7 @@ async def test_director_nominee_thresholds_and_actions(db_session: AsyncSession)
                 aa_id = r.json()["id"]
                 created_ids.append(aa_id)
                 current_actor = hod_user
-                r2 = await client.post(f"/api/administrative-approvals/{aa_id}/action", json={"action": "Approve", "remarks": "HOD ok"})
+                r2 = await client.post(f"/api/administrative-approvals/{aa_id}/action", json={"action": "Recommend & Forward", "remarks": "HOD ok"})
                 assert r2.status_code == 200, r2.text
                 return aa_id
 

@@ -159,7 +159,9 @@ async def apply_reproducible_workflows() -> None:
             )
 
         await db.commit()
-        print("✓ Reproducible Academic GeM AA workflows applied.")
+        from workflow_snapshot_sync import import_published_snapshots
+        snap_res = await import_published_snapshots(db, overwrite_existing=False)
+        print(f"✓ Reproducible Academic GeM AA workflows applied (snapshot sync: {snap_res['imported_count']} imported, {snap_res['skipped_in_sync']} in sync, {len(snap_res['preserved_conflicts'])} preserved).")
 
 
 if __name__ == "__main__":

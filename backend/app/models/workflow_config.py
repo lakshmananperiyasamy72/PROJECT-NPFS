@@ -33,6 +33,7 @@ class ModuleWorkflowStep(Base):
     skip_condition: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     is_published: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    action_config: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=func.now(), onupdate=func.now())
 
     role: Mapped[Optional["RoleManager"]] = relationship("RoleManager")

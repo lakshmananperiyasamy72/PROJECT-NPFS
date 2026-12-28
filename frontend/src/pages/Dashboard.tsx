@@ -9,7 +9,7 @@ import { prApi, budgetApi, aaApi, inventoryApi, assetsApi, notificationsApi } fr
 import { useAuth } from '../context/AuthContext';
 import { PR_STATUS_LABELS, PRStatus, PurchaseRequest } from '../types';
 import { Link, useNavigate } from 'react-router-dom';
-import { formatCurrency } from '../utils/format';
+import { formatCurrency, formatStatusLabel } from '../utils/format';
 import { queryKeys } from '../config/queryKeys';
 
 interface PendingActionItem {
@@ -149,6 +149,9 @@ const AuthorityDashboard: React.FC<{
   const approved = aas.filter(a => a.status === 'Administrative Approval Granted');
   const returned = aas.filter(a => String(a.status || '').toLowerCase().includes('return'));
   const rejected = aas.filter(a => a.status === 'Rejected');
+  const pendingMyAction = aas.filter(a => Boolean(a.can_act) || Boolean(a.my_pending_opinion_id));
+  const opinionRequested = aas.filter(a => Boolean(a.my_pending_opinion_id));
+  const awaitingOpinion = aas.filter(a => Array.isArray(a.pending_opinions) && a.pending_opinions.length > 0);
   const pending = aas.filter(a =>
     !['Administrative Approval Granted', 'Rejected', 'Cancelled'].includes(a.status)
   );
@@ -165,6 +168,9 @@ const AuthorityDashboard: React.FC<{
     ['Outstanding Commitments', safeBudget.committed, AlertTriangle],
     ['Available Balance', safeBudget.available, Layers],
     ['Pending Approvals', pending.length, Clock],
+    ['Pending My Action', pendingMyAction.length, Clock],
+    ['Opinion Requested', opinionRequested.length, AlertTriangle],
+    ['Awaiting Opinion', awaitingOpinion.length, Clock],
     ['Approved Requests', approved.length, CheckCircle],
     ['Returned Requests', returned.length, XCircle],
     ['Rejected Requests', rejected.length, ShieldAlert],
@@ -1237,7 +1243,7 @@ export const DashboardPage: React.FC = () => {
                           ? 'bg-rose-100 text-rose-800 border-rose-200'
                           : 'bg-slate-100 text-slate-700 border-slate-200'
                           }`}>
-                          {requiresAction ? 'Pending for Approval' : item.status}
+                          {requiresAction ? 'Pending for Approval' : formatStatusLabel(item.status)}
                         </span>
                       </td>
                       <td className="px-5 py-4 text-right">
