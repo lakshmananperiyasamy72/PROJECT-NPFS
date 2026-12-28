@@ -70,6 +70,15 @@ def ui_login(page, email: str, password: str = "password"):
     page.wait_for_url(lambda url: "/login" not in url, timeout=15000)
 
 
+def navigate_spa(page, path: str):
+    """Navigate client-side via BrowserRouter so RefreshRedirect on hard reload does not bounce to /home."""
+    page.evaluate(
+        "(p) => { window.history.pushState({}, '', p); window.dispatchEvent(new PopStateEvent('popstate')); }",
+        path,
+    )
+    page.wait_for_load_state("networkidle")
+
+
 def run_smoke():
     SCREENSHOT_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -80,7 +89,8 @@ def run_smoke():
 
         # 1. Verify Admin Settings Published Preview for GeM 3L CSE CAPEX
         ui_login(page, "admin@nitt.edu")
-        page.goto(f"{UI_URL}/admin/settings", wait_until="networkidle")
+        navigate_spa(page, "/admin/settings")
+        page.wait_for_selector("#filter-purchase-type", timeout=15000)
         page.select_option("#filter-purchase-type", "others")
         capex_opt = page.locator('#filter-source-of-fund option', has_text="CAPEX").first
         capex_val = capex_opt.get_attribute("value")
@@ -167,14 +177,14 @@ def run_smoke():
         ctx_hod = browser.new_context(viewport={"width": 1440, "height": 900})
         p_hod = ctx_hod.new_page()
         ui_login(p_hod, "hod.cse@nitt.edu")
-        p_hod.goto(f"{UI_URL}/administrative-approvals/{aa_id}", wait_until="networkidle")
-        p_hod.wait_for_selector("text=Pending with HOD", timeout=10000)
+        navigate_spa(p_hod, f"/administrative-approvals/{aa_id}")
+        p_hod.wait_for_selector("text=Pending with HOD", timeout=15000)
         p_hod.screenshot(path=str(SCREENSHOT_DIR / "aa_pending_hod.png"), full_page=True)
         ctx_hod.close()
 
         # Progress HOD -> ADPD -> Dean P&D, verify Pending with Director in UI & IA blocked
         for lbl, op in [("HOD", hod_op), ("ADPD", adpd_op), ("Dean P&D", dean_op)]:
-            st_a, res_a = api_json(op, "POST", f"/api/administrative-approvals/{aa_id}/action", {"action": "Approve", "remarks": lbl})
+            st_a, res_a = api_json(op, "POST", f"/api/administrative-approvals/{aa_id}/action", {"action": "Recommend & Forward", "remarks": lbl})
             assert st_a == 200, f"{lbl} failed: {st_a} {res_a}"
 
         st_ia, _ = api_json(ia_op, "POST", f"/api/administrative-approvals/{aa_id}/action", {"action": "Approve", "remarks": "IA blocked"})
@@ -183,8 +193,8 @@ def run_smoke():
         ctx_dir = browser.new_context(viewport={"width": 1440, "height": 900})
         p_dir = ctx_dir.new_page()
         ui_login(p_dir, "director@nitt.edu")
-        p_dir.goto(f"{UI_URL}/administrative-approvals/{aa_id}", wait_until="networkidle")
-        p_dir.wait_for_selector("text=Pending with Director", timeout=10000)
+        navigate_spa(p_dir, f"/administrative-approvals/{aa_id}")
+        p_dir.wait_for_selector("text=Pending with Director", timeout=15000)
         p_dir.screenshot(path=str(SCREENSHOT_DIR / "aa_pending_director.png"), full_page=True)
         ctx_dir.close()
 
