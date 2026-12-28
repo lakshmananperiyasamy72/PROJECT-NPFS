@@ -88,6 +88,10 @@ def navigate_spa(page, path: str):
             page.locator('a[href="/dashboard"]:visible').first.click()
             page.wait_for_load_state("networkidle")
         _open_drawer_if_needed()
+        if page.locator('a[href="/admin/settings"]:visible').count() == 0:
+            page.screenshot(path=str(SCREENSHOT_DIR / "failure_nav.png"), full_page=True)
+            hrefs = [a.get_attribute("href") for a in page.locator("a").all()]
+            raise AssertionError(f"Settings link not visible on {page.url}; visible_links={hrefs}")
         page.locator('a[href="/admin/settings"]:visible').first.click()
         page.wait_for_load_state("networkidle")
         return
@@ -244,5 +248,9 @@ if __name__ == "__main__":
     try:
         run_smoke()
     except Exception as exc:
-        print(f"::error title=SmokeFailure::{type(exc).__name__}: {exc}")
+        import traceback
+        tb = traceback.extract_tb(exc.__traceback__)
+        last_tb = tb[-1] if tb else None
+        loc = f"{last_tb.filename}:{last_tb.lineno}" if last_tb else "unknown"
+        print(f"::error title=SmokeFailure::{type(exc).__name__} at {loc}: {str(exc).splitlines()[0]}")
         raise
