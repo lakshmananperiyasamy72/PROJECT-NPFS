@@ -250,7 +250,7 @@ if __name__ == "__main__":
     except Exception as exc:
         import traceback
         tb = traceback.extract_tb(exc.__traceback__)
-        last_tb = tb[-1] if tb else None
-        loc = f"{last_tb.filename}:{last_tb.lineno}" if last_tb else "unknown"
-        print(f"::error title=SmokeFailure::{type(exc).__name__} at {loc}: {str(exc).splitlines()[0]}")
+        frames = [f"{Path(f.filename).name}:{f.lineno}" for f in tb if "test_reproducible_workflow_smoke" in f.filename]
+        msg = " | ".join(line.strip() for line in str(exc).splitlines()[:5] if line.strip())
+        print(f"::error title=SmokeFailure::{' -> '.join(frames)} :: {type(exc).__name__}: {msg}")
         raise
