@@ -256,8 +256,8 @@ async def test_demo_accounts_and_procurement_modes_end_to_end():
         assert aa_capex_b.status_code == 200, aa_capex_b.text
         aa_id = aa_capex_b.json()["id"]
 
-        # HOD approves -> must go to Dean P&D
-        r = await client.post(f"/api/administrative-approvals/{aa_id}/action", json={"action": "Approve", "remarks": "HOD ok"}, cookies=_cookies(hod))
+        # HOD recommends & forwards -> must go to Dean P&D
+        r = await client.post(f"/api/administrative-approvals/{aa_id}/action", json={"action": "Recommend & Forward", "remarks": "HOD ok"}, cookies=_cookies(hod))
         assert r.status_code == 200
         assert r.json()["pending_with"] == "Dean P&D"
 
@@ -290,12 +290,12 @@ async def test_demo_accounts_and_procurement_modes_end_to_end():
         )
         assert aa_sw.status_code == 200, aa_sw.text
         sw_id = aa_sw.json()["id"]
-        assert (await client.post(f"/api/administrative-approvals/{sw_id}/action", json={"action": "Approve", "remarks": "HOD"}, cookies=_cookies(hod))).json()["pending_with"] == "Dean SW"
+        assert (await client.post(f"/api/administrative-approvals/{sw_id}/action", json={"action": "Recommend & Forward", "remarks": "HOD"}, cookies=_cookies(hod))).json()["pending_with"] == "Dean SW"
         assert (await client.post(f"/api/administrative-approvals/{sw_id}/action", json={"action": "Approve", "remarks": "Wrong"}, cookies=_cookies(dean_pd))).status_code == 403
-        assert (await client.post(f"/api/administrative-approvals/{sw_id}/action", json={"action": "Approve", "remarks": "Dean SW"}, cookies=_cookies(dean_sw))).json()["pending_with"] == "Registrar"
+        assert (await client.post(f"/api/administrative-approvals/{sw_id}/action", json={"action": "Recommend & Forward", "remarks": "Dean SW"}, cookies=_cookies(dean_sw))).json()["pending_with"] == "Registrar"
         # Director cannot act on Registrar step!
         assert (await client.post(f"/api/administrative-approvals/{sw_id}/action", json={"action": "Approve", "remarks": "Wrong"}, cookies=_cookies(director))).status_code == 403
-        assert (await client.post(f"/api/administrative-approvals/{sw_id}/action", json={"action": "Approve", "remarks": "Registrar"}, cookies=_cookies(registrar))).json()["pending_with"] == "Director"
+        assert (await client.post(f"/api/administrative-approvals/{sw_id}/action", json={"action": "Recommend & Forward", "remarks": "Registrar"}, cookies=_cookies(registrar))).json()["pending_with"] == "Director"
         # Registrar cannot act on Director step!
         assert (await client.post(f"/api/administrative-approvals/{sw_id}/action", json={"action": "Approve", "remarks": "Wrong"}, cookies=_cookies(registrar))).status_code == 403
         sw_done = await client.post(f"/api/administrative-approvals/{sw_id}/action", json={"action": "Approve", "remarks": "Director"}, cookies=_cookies(director))
@@ -322,9 +322,9 @@ async def test_demo_accounts_and_procurement_modes_end_to_end():
         )
         assert aa_rnd.status_code == 200, aa_rnd.text
         rnd_id = aa_rnd.json()["id"]
-        assert (await client.post(f"/api/administrative-approvals/{rnd_id}/action", json={"action": "Approve", "remarks": "HOD"}, cookies=_cookies(hod))).json()["pending_with"] == "Dean P&D"
-        assert (await client.post(f"/api/administrative-approvals/{rnd_id}/action", json={"action": "Approve", "remarks": "Dean PD"}, cookies=_cookies(dean_pd))).json()["pending_with"] == "Dean R&C"
-        assert (await client.post(f"/api/administrative-approvals/{rnd_id}/action", json={"action": "Approve", "remarks": "Dean RC"}, cookies=_cookies(dean_rc))).json()["pending_with"] == "Director"
+        assert (await client.post(f"/api/administrative-approvals/{rnd_id}/action", json={"action": "Recommend & Forward", "remarks": "HOD"}, cookies=_cookies(hod))).json()["pending_with"] == "Dean P&D"
+        assert (await client.post(f"/api/administrative-approvals/{rnd_id}/action", json={"action": "Recommend & Forward", "remarks": "Dean PD"}, cookies=_cookies(dean_pd))).json()["pending_with"] == "Dean R&C"
+        assert (await client.post(f"/api/administrative-approvals/{rnd_id}/action", json={"action": "Recommend & Forward", "remarks": "Dean RC"}, cookies=_cookies(dean_rc))).json()["pending_with"] == "Director"
         rnd_done = await client.post(f"/api/administrative-approvals/{rnd_id}/action", json={"action": "Approve", "remarks": "Director"}, cookies=_cookies(director))
         assert rnd_done.json()["status"] == "Administrative Approval Granted"
 
@@ -462,7 +462,7 @@ async def test_demo_accounts_and_procurement_modes_end_to_end():
             )
             assert aa_res.status_code == 200, aa_res.text
             aid = aa_res.json()["id"]
-            assert (await client.post(f"/api/administrative-approvals/{aid}/action", json={"action": "Approve", "remarks": "HOD"}, cookies=_cookies(hod))).json()["pending_with"] == "Dean P&D"
+            assert (await client.post(f"/api/administrative-approvals/{aid}/action", json={"action": "Recommend & Forward", "remarks": "HOD"}, cookies=_cookies(hod))).json()["pending_with"] == "Dean P&D"
             done = await client.post(f"/api/administrative-approvals/{aid}/action", json={"action": "Approve", "remarks": "Dean"}, cookies=_cookies(dean_pd))
             assert done.json()["status"] == "Administrative Approval Granted"
 
@@ -607,9 +607,10 @@ async def test_amount_boundaries_committee_assignments_and_aa_pdf_signatures(tmp
             assert res.status_code == 200, res.text
             aid = res.json()["id"]
 
+            hod_act = "Recommend & Forward" if next_roles else "Approve"
             step_res = await client.post(
                 f"/api/administrative-approvals/{aid}/action",
-                json={"action": "Approve", "remarks": "HOD boundary"},
+                json={"action": hod_act, "remarks": "HOD boundary"},
                 cookies=_cookies(hod),
             )
             assert step_res.status_code == 200
@@ -618,9 +619,10 @@ async def test_amount_boundaries_committee_assignments_and_aa_pdf_signatures(tmp
             else:
                 for idx, role_name in enumerate(next_roles):
                     assert step_res.json()["pending_with"] == role_name
+                    act_name = "Recommend & Forward" if idx < len(next_roles) - 1 else "Approve"
                     step_res = await client.post(
                         f"/api/administrative-approvals/{aid}/action",
-                        json={"action": "Approve", "remarks": f"{role_name} ok"},
+                        json={"action": act_name, "remarks": f"{role_name} ok"},
                         cookies=_cookies(role_actor[role_name]),
                     )
                     assert step_res.status_code == 200
@@ -706,10 +708,11 @@ async def test_amount_boundaries_committee_assignments_and_aa_pdf_signatures(tmp
         )
         assert with_bog.status_code == 200, with_bog.text
         cat_e_id = with_bog.json()["id"]
-        for actor in (hod, dean_pd, director):
+        for idx_e, actor in enumerate((hod, dean_pd, director)):
+            act_e = "Recommend & Forward" if idx_e < 2 else "Approve"
             res_e = await client.post(
                 f"/api/administrative-approvals/{cat_e_id}/action",
-                json={"action": "Approve", "remarks": "Cat E ok"},
+                json={"action": act_e, "remarks": "Cat E ok"},
                 cookies=_cookies(actor),
             )
             assert res_e.status_code == 200

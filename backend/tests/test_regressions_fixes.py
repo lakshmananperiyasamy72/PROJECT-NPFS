@@ -264,11 +264,11 @@ async def test_aa_report_sanction_authority_distinct_sigs_and_adpd_ia_print(db_s
 
     # HoD approves -> Pending with Dean P&D (Forms1.zip Category C: HoD -> Dean P&D -> Director)
     # ADPD and IA can still print AA in view/audit roles.
-    await action_aa(aa_id, {"action": "Approve", "remarks": "HoD ok"}, db_session, hod)
+    await action_aa(aa_id, {"action": "Recommend & Forward", "remarks": "HoD ok"}, db_session, hod)
     adpd_print_res = await print_aa(aa_id, db_session, adpd)
     assert adpd_print_res.status_code == 200
 
-    await action_aa(aa_id, {"action": "Approve", "remarks": "Dean ok"}, db_session, dean)
+    await action_aa(aa_id, {"action": "Recommend & Forward", "remarks": "Dean ok"}, db_session, dean)
 
     # IA can print AA before final Director grant
     ia_print_res = await print_aa(aa_id, db_session, ia)
